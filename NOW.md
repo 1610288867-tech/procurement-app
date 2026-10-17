@@ -90,10 +90,11 @@ testdata_cleanup    ✅ 干净
 
 | # | 事项 | 性质 | 说明 |
 | --- | --- | --- | --- |
-| 1 | 容灾第二步（PITR / 优雅停机 / 模型重试熔断 / 连接池上下限） | 你点名的"容灾" | 备份与演练已补（见上），剩下的是 [RISKS.md](RISKS.md) 第一节第 11 条与第五节 |
-| 2 | 混合检索 + 重排 | **补到业界基线** | 单路向量检索现在**低于**基线（Weaviate/Qdrant 默认即混合）；`Precision@5 = 0.500` 的靶子与基准已就位 |
-| 3 | 测试残留清理增强 | 工具卫生 | 库里 **30 个 `TAGT-*`「Agent 确认用例部门」**（集成测试残留），而 `testdata_cleanup.py` **不认这个前缀**；它自己也还缺 `AGENTS.md` 6.0 的 UTF-8 出口 |
-| 4 | 真债 5 条 | — | coordinators 直接 import `app.database`、没有建号 HTTP 端点、被拒尝试不留痕、`payments` 无退款冲正、履约可见性写在三处（见 [RISKS.md](RISKS.md) 第一节） |
+| 1 | **A′：条款 ID 贯通"制度 → 审批策略 → 实际审批 → 偏差核查"** | 主动做的差异化 | 已批准、排在 P2 之后。**先落一份"先例与定位"文档**（`docs/ai/先例与定位.md`，尚未创建），再建 `clauses` 表。**单点都有先例**（Policy-to-Tests、Rules as Code、过程挖掘的 conformance checking），差异化在"一个 ID 贯穿四个环节 + 可复核证据" |
+| 2 | 容灾第二步（PITR / 优雅停机 / 模型重试熔断 / 连接池上下限） | 你点名的"容灾" | 备份与演练已补（见上），剩下的是 [RISKS.md](RISKS.md) 第一节第 11 条与第五节 |
+| 3 | 混合检索 + 重排 | **补到业界基线** | 单路向量检索现在**低于**基线（Weaviate/Qdrant 默认即混合）；`Precision@5 = 0.500` 的靶子与基准已就位。⚠️ 是**补基线**，不是创新（PG 内 RRF 已有现成做法） |
+| 4 | 演示账号的聊天残留 | 工具卫生 | `requester`（种子演示账号）名下有 **53 个会话 / 15 条 `agent_runs`**，清理脚本只认 `t-*` 与 `admin`，所以清不掉。要不要把 `requester` 也纳入"演示账号"口径，需要你定（那会删掉演示账号的问答历史） |
+| 5 | 真债 5 条 | — | coordinators 直接 import `app.database`、没有建号 HTTP 端点、被拒尝试不留痕、`payments` 无退款冲正、履约可见性写在三处（见 [RISKS.md](RISKS.md) 第一节） |
 
 **不建议现在做**（已判定不值得）：M12 桌面壳与移动端、**多 Agent 协作**（自研单 agent + 显式状态机更好，见 [DECISIONS.md](DECISIONS.md) 第七节）、MCP。
 

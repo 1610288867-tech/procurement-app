@@ -25,8 +25,9 @@
 | --- | --- |
 | 条目 | `title` 以 `M6 页面实测` 开头（页面实测） |
 | 品类 | `code` 以 `TCAT-PAGE-`（页面实测）/ `SELFCHECK-`（浏览器自检）/ `TCAT-`（集成测试兜底）开头 |
-| 部门 | `code` 以 `TDEP-` 开头（集成测试兜底） |
+| 部门 | `code` 以 `TDEP-`（测试工厂）/ `TAGT-`（`test_api_knowledge.py` 的"Agent 确认用例部门"）开头 |
 | 账号 | `username` 以 `t-` 开头（测试工厂用的前缀） |
+| 会话 / 消息 / **Agent 运行** | 按"上面这些**要删的账号**"反查（含演示 admin，见 `DEMO_ADMIN_USERNAME`） |
 | 预算流水 | 不按前缀认：按"上面这些**要删的预算**"反查（M7 起预算行不能带着流水被删） |
 
 **保留**：种子数据（`CAT-OFFICE` / `CAT-IT` / `ADM` / `PUR` / `FIN` / …）、
@@ -49,8 +50,19 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import sys
 from pathlib import Path
+
+# ============================ 往终端打印,先钉住编码（`AGENTS.md` 6.0）============================
+# 本脚本会用 `✅` / `❌` 做结果标记,而 Windows 上 Python 的 stdout 默认按控制台代码页编码。
+# 输出被**重定向到文件**时（回归入口就是这么调它的）会直接 `UnicodeEncodeError`,
+# 而那一步恰好是"清理是否干净"的唯一输出 —— 崩在这里看起来像"清理失败"。
+# `errors="replace"` 兜住最差的终端：显示成问号,但**不中断**。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        with contextlib.suppress(OSError, ValueError):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
 
 sys.path.insert(0, ".")
 
@@ -59,6 +71,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.database import SessionFactory, engine  # noqa: E402
+from app.infrastructure.records.agent_run import AgentRunRecord  # noqa: E402
 from app.infrastructure.records.approval import (  # noqa: E402
     ApprovalFlowRecord,
     ApprovalTaskRecord,
@@ -98,7 +111,12 @@ KNOWLEDGE_SOURCE_PREFIXES = ("M11PAGE-%", "M11TEST-%", "PROBE%")
 
 #: 集成测试的兜底前缀（正常情况下测试自己会清，这里防漏）
 TEST_CATEGORY_PREFIX = "TCAT-%"
-TEST_DEPARTMENT_PREFIX = "TDEP-%"
+#: 部门有两个来源，**两个都要认**：
+#:   · `TDEP-` 测试工厂（`tests/conftest.py` 之类）；
+#:   · `TAGT-` `tests/test_api_knowledge.py` 造的"Agent 确认用例部门"。
+#: 只认前者的话后者会一直攒着（实测攒到 33 个，部门下拉框里全是噪声），
+#: 而且它们**每次跑集成测试都会新造一个**。
+TEST_DEPARTMENT_PREFIXES = ("TDEP-%", "TAGT-%")
 TEST_USERNAME_PREFIX = "t-%"
 
 #: **演示用的系统管理员账号名**。
@@ -197,7 +215,12 @@ async def _run(scope: str, dry_run: bool) -> int:
                 (
                     await session.scalars(
                         select(DepartmentRecord.id).where(
-                            DepartmentRecord.code.like(TEST_DEPARTMENT_PREFIX)
+                            or_(
+                                *[
+                                    DepartmentRecord.code.like(prefix)
+                                    for prefix in TEST_DEPARTMENT_PREFIXES
+                                ]
+                            )
                         )
                     )
                 ).all()
@@ -226,6 +249,40 @@ async def _run(scope: str, dry_run: bool) -> int:
                 )
             ).all()
         )
+        # 会话 / Agent 运行的清理范围 = 测试账号 ∪ 演示 admin。
+        # 后者见 `DEMO_ADMIN_USERNAME` 的说明：脚本与集成测试都用 admin 提问，
+        # 不按账号名清的话它们会一直攒着（实测几轮攒了 14 个）。
+        #
+        # ⚠️ 这一段**必须放在汇总行之前**：空跑时要能把"会删多少次运行"报出来，
+        # 否则"删了但没报"的清理是没法核对的。
+        chat_user_ids = list(
+            (
+                await session.scalars(
+                    select(UserRecord.id).where(
+                        or_(
+                            UserRecord.id.in_(user_ids or [None]),
+                            UserRecord.username == DEMO_ADMIN_USERNAME,
+                        )
+                    )
+                )
+            ).all()
+        )
+        # Agent 运行记录（M12++）的判据：**归属账号**或**挂在那批会话上**，两者取并集。
+        # 只按会话反查会漏掉"会话已删、运行还挂着 actor"的残行（那正是删账号时
+        # 被 `agent_runs.actor_id` 的 RESTRICT 挡住的原因，实测撞到过）。
+        agent_run_filter = or_(
+            AgentRunRecord.actor_id.in_(user_ids or [None]),
+            AgentRunRecord.session_id.in_(
+                select(ChatSessionRecord.id).where(
+                    ChatSessionRecord.user_id.in_(chat_user_ids or [None])
+                )
+            ),
+        )
+        agent_run_count = (
+            await session.execute(
+                select(func.count()).select_from(AgentRunRecord).where(agent_run_filter)
+            )
+        ).scalar_one()
         # 知识库文档（M11）：**在这里查**（而不是在后面删的那一段里），
         # 因为它要出现在下面的汇总行里，而空跑分支也会用到这个数 ——
         # 差值一多就会变成"删了但没报"，那种清理是没法核对的。
@@ -248,6 +305,7 @@ async def _run(scope: str, dry_run: bool) -> int:
         print(
             f"  匹配到：品类 {len(category_ids)} / 部门 {len(department_ids)} / "
             f"账号 {len(user_ids)} / 申请 {len(request_ids)} / 制度文档 {len(knowledge_doc_ids)}"
+            f" / Agent 运行 {agent_run_count}"
         )
         if dry_run:
             names = list(
@@ -261,6 +319,20 @@ async def _run(scope: str, dry_run: bool) -> int:
             )
             for name in names:
                 print(f"    会删品类：{name}")
+            if department_ids:
+                doomed_codes = list(
+                    (
+                        await session.scalars(
+                            select(DepartmentRecord.code)
+                            .where(DepartmentRecord.id.in_(department_ids))
+                            .order_by(DepartmentRecord.code)
+                            .limit(5)
+                        )
+                    ).all()
+                )
+                more = "" if len(department_ids) <= 5 else f" …（共 {len(department_ids)} 个）"
+                print(f"    会删部门：{', '.join(doomed_codes)}{more}")
+            print(f"    会删 Agent 运行：{agent_run_count} 条")
             dry_orphans = _list_orphan_files(await _registered_keys(session))
             print(f"    会删孤儿附件文件：{len(dry_orphans)} 个")
             return 0
@@ -288,26 +360,18 @@ async def _run(scope: str, dry_run: bool) -> int:
                 )
             ).rowcount or 0
 
-        # ---- ②a 知识库与问答（M11）----
+        # ---- ②a 知识库与问答（M11）与 Agent 运行（M12++）----
         # 顺序由外键决定，**不能调**：
         #   消息 → 会话（`chat_sessions.user_id` 是 RESTRICT，会话不清掉就删不了账号）；
-        #   片段 → 文档（片段是 CASCADE，但显式删一次让"清了多少"可核对，也免得
-        #   依赖"建表时写了 CASCADE"这件事）。
-        # 会话的清理范围 = 测试账号 ∪ 演示 admin。
-        # 后者见 `DEMO_ADMIN_USERNAME` 的说明：脚本与集成测试都用 admin 提问，
-        # 不按账号名清的话它们会一直攒着（实测几轮攒了 14 个）。
-        chat_user_ids = list(
-            (
-                await session.scalars(
-                    select(UserRecord.id).where(
-                        or_(
-                            UserRecord.id.in_(user_ids or [None]),
-                            UserRecord.username == DEMO_ADMIN_USERNAME,
-                        )
-                    )
-                )
-            ).all()
-        )
+        #   **Agent 运行 → 会话**（`agent_runs.session_id` 是 CASCADE，但显式删一次
+        #   让"清了多少次运行"可核对；而 `agent_runs.actor_id` 是 **RESTRICT** ——
+        #   漏了它，删测试账号会被外键挡住，表现为"账号删不掉、也不报错原因"）；
+        #   片段 → 文档（片段是 CASCADE，同样显式删一次让条数可核对）。
+        # 范围（`chat_user_ids` / `agent_run_filter`）在**汇总行之前**就按好了，
+        # 见那里的说明。
+        counts["Agent 运行"] = (
+            await session.execute(delete(AgentRunRecord).where(agent_run_filter))
+        ).rowcount or 0
         doomed_session_ids = select(ChatSessionRecord.id).where(
             ChatSessionRecord.user_id.in_(chat_user_ids or [None])
         )
@@ -486,7 +550,14 @@ async def _run(scope: str, dry_run: bool) -> int:
                 await session.execute(
                     select(func.count())
                     .select_from(DepartmentRecord)
-                    .where(DepartmentRecord.code.like(TEST_DEPARTMENT_PREFIX))
+                    .where(
+                        or_(
+                            *[
+                                DepartmentRecord.code.like(prefix)
+                                for prefix in TEST_DEPARTMENT_PREFIXES
+                            ]
+                        )
+                    )
                 )
             ).scalar_one()
             if scope == "all"
@@ -503,6 +574,27 @@ async def _run(scope: str, dry_run: bool) -> int:
                     select(func.count())
                     .select_from(PurchaseRequestRecord)
                     .where(PurchaseRequestRecord.title.like(PAGE_TITLE_PREFIX))
+                )
+            ).scalar_one(),
+            # Agent 运行也要回查：它是**唯一**一条"删不掉也不报错"的链路
+            # （`actor_id` 是 RESTRICT），不回查就只会看到"账号残留 0"却不知道为什么。
+            "Agent 运行": (
+                await session.execute(
+                    select(func.count()).select_from(AgentRunRecord).where(agent_run_filter)
+                )
+            ).scalar_one(),
+            "制度文档": (
+                await session.execute(
+                    select(func.count())
+                    .select_from(KnowledgeDocRecord)
+                    .where(
+                        or_(
+                            *[
+                                KnowledgeDocRecord.source_key.like(pattern)
+                                for pattern in KNOWLEDGE_SOURCE_PREFIXES
+                            ]
+                        )
+                    )
                 )
             ).scalar_one(),
         }
