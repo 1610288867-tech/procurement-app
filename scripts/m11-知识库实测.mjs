@@ -25,7 +25,7 @@
  * 免得看到一句"等待超时"还得回去猜停在哪一页。
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -36,7 +36,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const APP = "http://localhost:5173";
 //: 与 9222 刻意分开（见文件头）
@@ -101,6 +102,41 @@ const QUESTION_MISS = "年假有多少天？";
 const QUESTION_FOLLOW_UP = "验收不合格怎么办？";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ============================ 清掉自己上一轮留下的制度文档 ============================
+/**
+ * 制度文档**没有删除接口**（追加版本、删除属于运维动作），所以本脚本自己清不掉 ——
+ * 只能借 `testdata_cleanup.py` 新增的窄口径 `--knowledge-prefix M11PAGE-`：
+ * 只删自己这批，不碰浏览器自检的残留、也不碰测试账号的会话。
+ *
+ * **为什么必须有这一步（实测踩到）**：本脚本一旦失败，回归就中断在第 11 步，
+ * 第 14 步的全量清理不会跑 —— 那份 `M11PAGE-*` 就留在库里。下一轮再问同一个问题时，
+ * **上一轮那份**（相似度 0.67）会和新上传的这份抢位置，于是失败原因看起来像"模型答错了"。
+ * 提前清一次，就把"上一轮的残渣"这个变量从实验里去掉。
+ *
+ * 找不到 venv 时**只告警、不中断**：这不是被测行为，不该让实测红。
+ */
+function purgeOwnDocs(label) {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const python = join(root, "backend", ".venv", "Scripts", "python.exe");
+  if (!existsSync(python)) {
+    console.log(`⚠️ ${label}：找不到 ${python}，跳过旧文档清理`);
+    return;
+  }
+  const result = spawnSync(
+    python,
+    ["scripts/testdata_cleanup.py", "--knowledge-prefix", "M11PAGE-"],
+    { cwd: join(root, "backend"), encoding: "utf8" },
+  );
+  const text = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  if (result.status !== 0) {
+    console.log(`⚠️ ${label}：旧文档清理失败（退出码 ${result.status}）`);
+    if (text) console.log(text);
+    return;
+  }
+  console.log(`${label}：${text.split("\n").join(" / ")}`);
+}
+
 
 // ------------------------------------------------------------------ 浏览器：自起自收
 
@@ -254,7 +290,10 @@ async function main() {
   try {
     const version = await waitForCdp();
     console.log(`浏览器：${version.Browser}（headless，端口 ${PORT}）`);
-    console.log(`本次标记 stamp=${STAMP}  临时制度文件=${tempFile}（${fileBytes.length} 字节）\n`);
+    console.log(`本次标记 stamp=${STAMP}  临时制度文件=${tempFile}（${fileBytes.length} 字节）`);
+    // 先清上一轮的残留，再开始测（理由见 `purgeOwnDocs` 的注释）
+    purgeOwnDocs("开跑前清理");
+    console.log("");
 
     page = await connect(`${APP}/login`);
 
@@ -828,16 +867,25 @@ async function main() {
     } catch {
       // 删不掉就算了
     }
+    // 收尾也清一次：**失败时尤其需要** —— 回归会在这一步行中断，
+    // 第 14 步的全量清理根本不会跑，那份 M11PAGE-* 就留在库里污染下一轮。
+    // 放在最后一个 try 里，前面任何一步抛了都还能走到这里。
+    try {
+      purgeOwnDocs("收尾清理");
+    } catch (error) {
+      console.log(`⚠️ 收尾清理出错（不影响本次结论）：${error.message}`);
+    }
   }
 
   // ---------- 清理提示 ----------
   console.log(
-    "\n提示：本次实测在库里留下了 1 份制度文档（source_key=" + POLICY_KEY
-      + "，含落盘的原文）与 2 个会话（提问 3 次，挂在 admin 名下）。"
-      + "\n      清理：cd backend; .venv\\Scripts\\python.exe scripts\\testdata_cleanup.py --scope all"
-      + "\n      两条如实说明（读的是当前这一版清理脚本）："
-      + "\n        ① 制度文档按 source_key 前缀认（含 M11PAGE-%），会被清掉，落盘原文随后按孤儿文件删；"
-      + "\n        ② 问答会话只清 `t-` 前缀账号名下的 —— admin 的会话清不掉，会一直攒着。",
+    "\n清理（**制度文档已自动清掉，会话还留着**）："
+      + "\n      ① 制度文档（source_key=" + POLICY_KEY + "，含落盘原文）：本脚本在开跑前与收尾"
+      + "\n         各清一次 `M11PAGE-*`（含本次这份），所以它不会留在库里。"
+      + "\n         手工清：cd backend; .venv\\Scripts\\python.exe scripts\\testdata_cleanup.py --knowledge-prefix M11PAGE-"
+      + "\n      ② 问答会话（本次 2 个、提问 3 次，挂在 admin 名下）：**留着了**，会一直攒。"
+      + "\n         清理：cd backend; .venv\\Scripts\\python.exe scripts\\testdata_cleanup.py --scope all"
+      + "\n         （admin 在清理脚本的'演示账号'口径里，所以它的会话会被清 —— 回归第 14 步就是这一步。）",
   );
 
   const passed = results.filter((item) => item.ok).length;

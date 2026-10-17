@@ -71,6 +71,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
 from app.database import SessionFactory, engine  # noqa: E402
+from app.infrastructure.object_store import LocalObjectStore  # noqa: E402
 from app.infrastructure.records.agent_run import AgentRunRecord  # noqa: E402
 from app.infrastructure.records.approval import (  # noqa: E402
     ApprovalFlowRecord,
@@ -186,10 +187,83 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="只列出会删什么，不真删",
     )
+    parser.add_argument(
+        "--knowledge-prefix",
+        metavar="PFX",
+        help=(
+            "**只**删 source_key 以 PFX 开头的制度文档（含片段与落盘原文），不动别的。"
+            "给 `m11-知识库实测.mjs` 这种'只清自己那批'的场景用；"
+            "不给就是常规的全量/页面清理。"
+        ),
+    )
     return parser.parse_args()
 
 
-async def _run(scope: str, dry_run: bool) -> int:
+async def _cleanup_knowledge_prefix(prefix: str, dry_run: bool) -> int:
+    """只清 `source_key` 以 `prefix` 开头的制度文档。
+
+    ============================ 为什么需要这个窄口径 ============================
+    `scripts\\m11-知识库实测.mjs` 每跑一次上传一份 `M11PAGE-*` 制度。它**没有删除接口**
+    （制度是追加版本、删除属于运维动作），所以只能靠清理脚本收尾。
+    而一旦它自己**失败**，后面的第 14 步全量清理不会跑 —— 那份文档就留在库里，
+    下一轮检索的排序被它影响（实测：答案引用的是上一轮那份，相似度 0.67）。
+
+    用全量 `--scope all` 也能清掉，但它会连浏览器自检的残留、测试账号的会话一起删。
+    单独跑这个实测脚本时那是**越界**的（"我只想清自己的东西"）。
+    所以这里给一个只认一个前缀的入口。
+    """
+    async with SessionFactory() as session:
+        pattern = f"{prefix}%"
+        rows = (
+            await session.scalars(
+                select(KnowledgeDocRecord).where(KnowledgeDocRecord.source_key.like(pattern))
+            )
+        ).all()
+        doc_ids = [row.id for row in rows]
+        keys = [row.storage_key for row in rows if row.storage_key]
+        print(f"前缀={prefix}{'（空跑）' if dry_run else ''}  匹配到制度文档 {len(doc_ids)} 份")
+        for row in rows:
+            print(f"    {row.source_key} v{row.version} {row.status}")
+        if dry_run or not doc_ids:
+            return 0
+
+        counts: dict[str, int] = {}
+        counts["片段"] = (
+            await session.execute(
+                delete(KnowledgeChunkRecord).where(
+                    KnowledgeChunkRecord.doc_id.in_(doc_ids)
+                )
+            )
+        ).rowcount or 0
+        counts["文档"] = (
+            await session.execute(
+                delete(KnowledgeDocRecord).where(KnowledgeDocRecord.id.in_(doc_ids))
+            )
+        ).rowcount or 0
+        # 引用这些片段的条款不会被挡住：`clauses.source_chunk_id` 是 SET NULL
+        await session.commit()
+        print(f"  已删除：{{'片段': {counts['片段']}, '文档': {counts['文档']}}}")
+
+        removed = 0
+        # 落盘原文交给**对象存储的 `delete()`**，不在脚本里重算路径。
+        # ⚠️ 这里踩过一次：我按 `key[:2]/key[2:]` 拼路径，而真实约定是
+        # `<hex前两位>/<完整32位hex><后缀>` —— 于是一个文件都没删掉，却打印
+        # "已删除落盘原文：0 个"，看起来像"本来就没有"。映射只该有一处。
+        store = LocalObjectStore(Path(get_settings().upload_dir))
+        for key in keys:
+            try:
+                removed += 1 if store.delete(key) else 0
+            except (ValueError, OSError):
+                # key 形状不合法或文件已不在：都不该让清理中断
+                continue
+        print(f"  已删除落盘原文：{removed} 个")
+        return 0
+
+
+async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -> int:
+    if knowledge_prefix:
+        return await _cleanup_knowledge_prefix(knowledge_prefix, dry_run)
+
     category_prefixes = [PAGE_CATEGORY_PREFIX]
     if scope == "all":
         category_prefixes += [SELFCHECK_CATEGORY_PREFIX, TEST_CATEGORY_PREFIX]
@@ -609,7 +683,9 @@ def main() -> int:
 
     async def wrapped() -> int:
         try:
-            return await _run(args.scope, args.dry_run)
+            return await _run(
+                args.scope, args.dry_run, knowledge_prefix=args.knowledge_prefix
+            )
         finally:
             # 连接池绑定在创建它的事件循环上，脚本结束前丢掉，避免复用时报
             # "'NoneType' object has no attribute 'send'"

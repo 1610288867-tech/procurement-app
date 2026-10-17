@@ -69,15 +69,27 @@ function Invoke-Step {
 
   Write-Head $Title
   $started = Get-Date
-  $output = @()
+  # ============================ 为什么要一个 List 而不是 `$output = ...` ============================
+  # **实测踩到（2026-10-17）**：写成 `$output = & $Body 2>&1 | ForEach-Object {...}` 时，
+  # 只要步骤块在后面 `throw`，这条**赋值语句就不会完成** —— `$output` 保持初始的 `@()`，
+  # 于是失败时打出来的"原始输出"里**只有那句异常**：
+  #
+  #     ✗ 失败：知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）（耗时 18s）
+  #     ---- 原始输出 ----
+  #     异常：知识库实测有未通过项          ← 真正的那 6 行 PASS/FAIL 全丢了
+  #
+  # 而子脚本自己明明把失败项印在了末尾。结果就是：**门禁红得没有信息**，
+  # 只能手工重跑一遍才知道哪一项没过（这一次白花了十几分钟）。
+  # 用 List 逐行累积：抛异常时已产出的行**已经在里面**了。
+  $lines = [System.Collections.Generic.List[string]]::new()
   $failed = $false
 
   Push-Location $WorkDir
   try {
-    $output = & $Body 2>&1 | ForEach-Object { "$_" }
+    $null = & $Body 2>&1 | ForEach-Object { $lines.Add("$_") }
   } catch {
     $failed = $true
-    $output += "异常：$($_.Exception.Message)"
+    $lines.Add("异常：$($_.Exception.Message)")
   } finally {
     Pop-Location
   }
@@ -86,8 +98,8 @@ function Invoke-Step {
 
   if ($failed) {
     Write-Host "✗ 失败：$Title（耗时 ${seconds}s）" -ForegroundColor Red
-    Write-Host "---- 原始输出 ----"
-    $output | ForEach-Object { Write-Host $_ }
+    Write-Host "---- 原始输出（子脚本完整输出，共 $($lines.Count) 行）----"
+    $lines | ForEach-Object { Write-Host $_ }
     Write-Host "------------------"
     Write-Host ""
     Write-Host "回归中断在第 $script:stepNo 步。修完重跑：.\scripts\回归验收.ps1"
@@ -95,7 +107,7 @@ function Invoke-Step {
   }
 
   # 成功：挑最后一行非空输出当摘要（各工具都会把结论放最后一行）
-  $tail = ($output | Where-Object { $_.Trim() -ne "" } | Select-Object -Last 1)
+  $tail = ($lines | Where-Object { $_.Trim() -ne "" } | Select-Object -Last 1)
   Write-Host ("✓ {0}  —— {1}（{2}s）" -f $Title, $tail, $seconds) -ForegroundColor Green
   $script:summary += [pscustomobject]@{ 步骤 = $Title; 摘要 = $tail; 秒 = $seconds }
 }
