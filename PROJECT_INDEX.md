@@ -51,6 +51,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/AI-评测baseline.md](docs/AI-评测baseline.md) | 评测方法、实测数字、阈值标定依据、诚实边界 |
+| [docs/ai/先例与定位.md](docs/ai/先例与定位.md) | **我们与既有工作的关系**：先例清单、借什么/不借什么、差异化的可辩护说法、已撤回的说法 |
 | [docs/ai/AI-Agent岗-差距分析.md](docs/ai/AI-Agent岗-差距分析.md) | 岗位要求 ↔ 本项目覆盖度（含未做项） |
 | [docs/ai/AI模块-可做清单.md](docs/ai/AI模块-可做清单.md) | AI 模块的成本/收益清单（哪些值得做） |
 
