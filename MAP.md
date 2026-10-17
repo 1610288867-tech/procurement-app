@@ -163,6 +163,9 @@ resume/                  简历构建（交付物 + 构建脚本）
 | 12 | `docker compose down -v` 会删数据卷 | **本项目禁止**；停库用 `stop` |
 | 13 | 两个浏览器验收脚本不能同时跑 | 它们各占一个固定调试端口（9332/9333/9334），后启动的会去驱动前一个的浏览器 |
 | 14 | 清理脚本不能与测试并发跑 | `testdata_cleanup.py` 会把集成测试正在用的数据删掉，造成**假失败** |
+| 15 | **`ollama list` 会拉起托盘 Ollama**，而它用默认模型目录（`D:\ollama\models`，不存在） | 别用裸 `ollama list` 探活：它**会启动服务**。要探模型用 `.\scripts\ollama.ps1 -Status`（模型目录指到项目内）；已经起了错的那个，先 `Stop-Process` 掉 `ollama` / `ollama app` 再 `-Serve` |
+| 16 | **Vite 只绑 IPv6**：`127.0.0.1:5173` 连不上，`localhost:5173` 才通 | 端口自检用 `localhost`（或 `::1`）。写"前端没起来"的结论前先换主机名试一次 |
+| 17 | **`Format-*` 的输出不能再管道给** `Select-Object` / `Out-String` | 会报 `out-lineoutput: 类型为 FormatEntryData 的对象无效或顺序不正确`，并让 `$LASTEXITCODE=1` —— **脚本成功却看起来失败**（实测在 `恢复演练.ps1` 的核对表上踩到）。不接管道直接跑，或先落文件再读 |
 | 15 | **沙箱下 Python 只能写工作区**，写 `D:\develop\...` 一律 `PermissionError`（而 PowerShell 能写、`docker cp` 也能写 —— 后者由 Docker 服务端执行） | 需要"工作区外的大文件"时：让**容器或 docker cp** 去写。合并 4.36 GB 的 GGUF 就走"写到 `backend\.tmp\`（已 gitignore）" |
 | 16 | **Python 脚本的 stdout 默认按控制台代码页编码**，脚本里的 `✓`/`✅`/`⚠️` 在 GBK 终端或**输出重定向**时报 `UnicodeEncodeError` | 见 [AGENTS.md](AGENTS.md) 第 6.0 节（**已踩三次**）：每个往终端打字的脚本开头显式 `reconfigure(encoding="utf-8")` |
 | 17 | **`ollama pull` 在本机不可用**（50–210 KB/s，4.4 GB 拉 4 次全失败） | 走 ModelScope 下 GGUF + `.\scripts\导入GGUF.ps1`；**Ollama 不支持多文件 GGUF 导入**，分片要先合并 |
