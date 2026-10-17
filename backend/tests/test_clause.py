@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.domain.approval_engine import PROBE_AMOUNTS_FEN, resolve_approval_chain
+from app.domain.approval_engine import PROBE_AMOUNTS_FEN
 from app.domain.clause import (
     DEVIATION_EXTRA,
     DEVIATION_MATCH,
@@ -232,29 +232,35 @@ def test_clause_check_uses_the_real_chain_not_the_json() -> None:
     assert result.ok, result.problems
 
 
-def test_framework_contract_context_is_not_modelled_a_known_loose_gap() -> None:
-    """**已知缺口（方向要说清）**：`check_clause` 只传金额上下文。
+def test_framework_contract_skipping_a_required_level_is_now_caught() -> None:
+    """声明了 `skip_when_framework_contract` 时，条款要求的采购专员会被判**缺级**。
 
-    `resolve_approval_chain` 只在上下文里有 `framework_contract=True` 时才去掉采购专员那一级；
-    本模块的求值上下文只有 `{"amount_fen": ...}`，所以它算出的链**总是含采购专员**。
+    ============================ 这条曾经是个假通过 ============================
+    修之前 `check_clause` 只传金额上下文，算出的链**总是含采购专员**，
+    于是"条款要求采购专员必须审批"被判成已实现 —— 而走框架协议的采购会跳过它。
 
-    于是当一个策略声明了 `skip_when_framework_contract` 时：
-    条款要求"采购专员必须审批" → 本模块判**已实现**，
-    而走框架协议的采购实际会跳过这一级 → **假通过**。
+    现在两种上下文都探、取**交集**：普通采购有、框架协议没有 → 判缺级。
+    这是**变严**，也是它该有的方向：条款说"必须采购专员审"，而有一类采购真的不经过他。
 
-    方向是"偏宽松"（报已实现而实际可能没有），所以必须写成一条断言而不是注释：
-    修复方式是两种上下文都探、取**交集**（两种情形下都必须出现），
-    那会改判定语义，需要单独决定。
+    提示里必须带"（框架协议）"：否则管理员照着提示去普通采购里找，
+    会看到采购专员明明在链里 —— 那种提示等于没给线索。
     """
     policy = {**AMOUNT_POLICY, "skip_when_framework_contract": True}
     result = check_clause(policy, clause(threshold=20_000_000, roles=("PROCUREMENT",)))
-    # 现状：只按金额上下文算，采购专员在链里 → 判通过（**这就是那个缺口**）
-    assert result.ok, result.problems
-    # 对比：真带上框架协议上下文，采购专员确实不在链里
-    chain = resolve_approval_chain(
-        policy, {"amount_fen": 20_000_000, "framework_contract": True}
-    )
-    assert "PROCUREMENT" not in {step.role for step in chain}
+    assert not result.ok
+    assert result.problems[0].kind == PROBLEM_MISSING_ROLE
+    assert "框架协议" in result.problems[0].detail
+    # 对照：不依赖被跳过那一级的条款仍然通过（否则就是把整类品类判死）
+    assert check_clause(policy, clause(threshold=20_000_000, roles=("GM",))).ok
+
+
+def test_policy_without_the_framework_flag_only_probes_one_context() -> None:
+    """没有那个开关时只探一种上下文 —— 否则提示里会冒出让人困惑的"（框架协议）"。"""
+    passing = check_clause(AMOUNT_POLICY, clause(threshold=20_000_000, roles=("PROCUREMENT",)))
+    assert passing.ok, passing.problems  # AMOUNT_POLICY 的 skip_when_framework_contract 是 False
+
+    failing = check_clause(AMOUNT_POLICY, clause(threshold=500_000, key="GM-5K"))
+    assert "框架协议" not in failing.problems[0].detail
 
 
 # ------------------------------------------------------------------ ③ 偏差分类

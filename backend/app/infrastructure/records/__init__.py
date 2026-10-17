@@ -14,6 +14,7 @@
     payment.py    付款单（M10 / 8.4）
     knowledge.py  制度文档 / 片段 / 会话 / 消息（M11）
     agent_run.py  Agent 运行记录（M12++，支撑断点续跑）
+    clause.py     条款（A′：制度 ↔ 审批策略 ↔ 实际审批 的对齐标识）
 
 新模型必须让 `migrations/env.py` 能 import 到，否则 Alembic autogenerate
 看不到它，会生成一个空迁移。

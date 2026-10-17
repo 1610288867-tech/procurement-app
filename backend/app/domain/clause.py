@@ -45,6 +45,13 @@
 那是最坏的一种静默：条款明明要求"紧急件必须有总经理"，系统却说"已实现"。
 所以这类条件**不参与核查**，直接给 `CONDITION_NOT_AMOUNT` 说明查不了。
 宁可不判，也不能判成通过。
+
+============================ 上下文也不只一种 ============================
+策略可以声明 `skip_when_framework_contract`：走框架协议的采购会**跳过采购专员那一级**。
+只按"普通采购"探一次，"条款要求采购专员"就会被判成已实现 —— 又是假通过。
+
+所以判据取**交集**：`context_variants(policy)` 给出要探的上下文，每个上下文里都必须出现。
+代价是判定变严（这类品类会开始报缺级），但那**是真实缺口**。
 """
 
 from __future__ import annotations
@@ -247,6 +254,36 @@ def probe_amounts(*bounds: AmountBound) -> tuple[int, ...]:
 # ------------------------------------------------------------------ ② 条款 vs 策略
 
 
+def context_variants(
+    policy: Mapping[str, Any],
+) -> tuple[tuple[str, dict[str, Any]], ...]:
+    """核查要探的**上下文**，以及给提示用的标签。`(标签, 额外上下文)`。
+
+    ============================ 为什么不止一种上下文 ============================
+    `resolve_approval_chain` 在 `skip_when_framework_contract` 为真、
+    且上下文里有 `framework_contract=True` 时**去掉采购专员那一级**
+    （框架协议已经有定好的供应商与价格，再让采购审一次是重复劳动）。
+
+    只探"普通采购"的话，"条款要求采购专员必须审批"会在一个声明了该开关的品类上
+    被判成**已实现** —— 而走框架协议的采购实际上会跳过它。那是**假通过**，
+    方向偏宽松，最不容易被发现。
+
+    所以判据取**交集**：两种情形下都必须出现。代价是判定变严 ——
+    这类品类的这类条款会开始报缺级。**那是真实存在的缺口，不是误报**：
+    条款说"必须采购专员审"，而有一类采购真的不经过他。
+
+    为什么**不**探加急上下文：`urgency_extra_step` 只在加急时**追加**一级，
+    正常采购永远是"链更短"的那一侧。角色在更短的那侧都必须在 ——
+    所以在普通上下文里要求它出现，已经是更严的方向。探加急只会放宽判定。
+
+    只在策略**真的声明了**那个开关时才探第二种：没声明时两种上下文的链一模一样，
+    多探一次只会让提示里冒出"（框架协议）"这种让人怀疑自己看错的噪声。
+    """
+    if not policy.get("skip_when_framework_contract"):
+        return (("", {}),)
+    return (("", {}), ("（框架协议）", {"framework_contract": True}))
+
+
 def check_clause(policy: Mapping[str, Any], clause: ClauseSpec) -> ClauseCheck:
     """判定"这条条款要求的角色，这个品类的策略会不会真的让它们审批"。
 
@@ -320,8 +357,9 @@ def check_clause(policy: Mapping[str, Any], clause: ClauseSpec) -> ClauseCheck:
         mode = MODE_PROBE
         amounts = tuple(PROBE_AMOUNTS_FEN)
 
-    missing: dict[str, list[int]] = {}
-    chains: dict[int, tuple[str, ...]] = {}
+    missing: dict[str, list[str]] = {}
+    chains: dict[str, str] = {}
+    variants = context_variants(policy)
     for amount in amounts:
         # 只在**条款适用的金额**上判：条款说的是 ≥100 万，就不能拿 5000 元去要求它
         try:
@@ -341,32 +379,39 @@ def check_clause(policy: Mapping[str, Any], clause: ClauseSpec) -> ClauseCheck:
             )
         if not applies:
             continue
-        try:
-            chain = resolve_approval_chain(policy, {"amount_fen": amount})
-        except RuleError as exc:
-            problems.append(
-                ClauseProblem(
-                    kind=PROBLEM_POLICY_UNREADABLE,
-                    detail=f"金额 {_yuan(amount)} 下策略读不出来：{exc}",
+        #: 同一金额下**已经判过缺**的角色。框架协议那只是同一件事的另一种情形，
+        #: 同一个缺口报两遍会让提示变成噪音 —— 而人被噪音教过之后就不再看了。
+        flagged_here: set[str] = set()
+        for label, extra in variants:
+            try:
+                chain = resolve_approval_chain(policy, {"amount_fen": amount, **extra})
+            except RuleError as exc:
+                problems.append(
+                    ClauseProblem(
+                        kind=PROBLEM_POLICY_UNREADABLE,
+                        detail=f"金额 {_yuan(amount)}{label}下策略读不出来：{exc}",
+                    )
                 )
-            )
-            continue
-        roles = {step.role for step in chain}
-        chains[amount] = tuple(step.role for step in chain)
-        for role in clause.required_roles:
-            if role not in roles:
-                missing.setdefault(role, []).append(amount)
+                continue
+            roles = {step.role for step in chain}
+            rendered = " → ".join(step.role for step in chain) or "空"
+            for role in clause.required_roles:
+                if role in roles or role in flagged_here:
+                    continue
+                flagged_here.add(role)
+                missing.setdefault(role, []).append(f"{_yuan(amount)}{label}")
+                chains.setdefault(role, rendered)
 
-    for role, amounts_missing in missing.items():
-        shown = "、".join(_yuan(amount) for amount in amounts_missing)
-        actual = chains.get(amounts_missing[0], ())
+    for role, where in missing.items():
+        listed = "、".join(where[:3])
+        more = f" 等 {len(where)} 处" if len(where) > 3 else ""
         problems.append(
             ClauseProblem(
                 kind=PROBLEM_MISSING_ROLE,
                 detail=(
                     f"条款 {clause.clause_key} 要求 {role} 参与审批，"
-                    f"但金额 {shown} 下策略算出的链是 "
-                    f"[{' → '.join(actual) if actual else '空'}]，没有 {role}"
+                    f"但在 {listed}{more} 下策略算出的链是 "
+                    f"[{chains.get(role, '空')}]，没有 {role}"
                 ),
             )
         )
@@ -464,6 +509,7 @@ __all__ = [
     "check_clause",
     "clause_key_is_valid",
     "classify_deviation",
+    "context_variants",
     "probe_amounts",
     "roles_of",
 ]
