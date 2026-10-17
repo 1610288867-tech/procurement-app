@@ -12,7 +12,7 @@
 
 import { useState, type FormEvent } from "react";
 
-import type { ApprovalPolicy, ApprovalRole, Category } from "../../api/client";
+import type { ApprovalPolicy, ApprovalRole, ApprovalStep, Category } from "../../api/client";
 import {
   useAdminCategories,
   useCreateCategory,
@@ -47,12 +47,30 @@ type Row = { role: ApprovalRole; thresholdYuan: string };
 
 const DEFAULT_ROWS: Row[] = [{ role: "DEPT_MANAGER", thresholdYuan: "0" }];
 
+/** 取一个品类的审批链，**并容忍策略是空对象**。
+ *
+ * ============================ 为什么必须容忍 ============================
+ * 后端**允许**出现 `approval_policy = {}`：类型上它是 `ApprovalPolicy`，
+ * 而"审批链不许为空"是**提交申请时**的校验（422），不是"品类落库时"的校验。
+ * 探针与集成测试就是靠这个形状去撞那条 422 的（`TCAT-PBROKEN-*`）。
+ *
+ * 实测踩到（2026-10-17）：库里残留一个这样的品类 → 列表里
+ * `category.approval_policy.steps.length` 抛 `TypeError` →
+ * **React 整棵树卸载**，采购品类页变成一片空白，控制台里还没有有用的报错。
+ * 一个字段坏掉不该让整页消失。
+ */
+function policySteps(policy: ApprovalPolicy | null | undefined): ApprovalStep[] {
+  const steps = policy?.steps;
+  return Array.isArray(steps) ? steps : [];
+}
+
 /** 只认"每一级都是 amount_fen >= 阈值"这种简单形状；否则返回 null，不让表单编辑。 */
-function rowsFromPolicy(policy: ApprovalPolicy): Row[] | null {
-  const steps = policy.steps ?? [];
+function rowsFromPolicy(policy: ApprovalPolicy | null | undefined): Row[] | null {
+  const steps = policySteps(policy);
   const rows: Row[] = [];
   for (const step of steps) {
-    const gte = (step.when as { gte?: unknown }).gte;
+    // `when` 也可能是缺的（同一条"策略是空对象"的来路），别在这里再崩一次
+    const gte = (step.when as { gte?: unknown } | undefined)?.gte;
     if (
       !Array.isArray(gte) ||
       gte.length !== 2 ||
@@ -278,45 +296,57 @@ export default function AdminCategories() {
 
         {categories.data && categories.data.length > 0 && (
           <ul className="space-y-3">
-            {categories.data.map((category) => (
-              <li
-                key={category.id}
-                className="rounded-sm border border-line bg-white p-4 text-sm"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <span className="font-mono text-muted">{category.code}</span>
-                    <span className="mx-2 text-faint">|</span>
-                    <span className="text-ink">{category.name}</span>
-                    <span className="ml-2 text-xs text-muted">
-                      版本 {category.version} ·{" "}
-                      {category.approval_policy.steps.length} 级
-                    </span>
+            {categories.data.map((category) => {
+              // 每个品类都先取一次（**不能**在 JSX 里直接 `.steps.length`，见 `policySteps`）
+              const steps = policySteps(category.approval_policy);
+              return (
+                <li
+                  key={category.id}
+                  className="rounded-sm border border-line bg-white p-4 text-sm"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="font-mono text-muted">{category.code}</span>
+                      <span className="mx-2 text-faint">|</span>
+                      <span className="text-ink">{category.name}</span>
+                      <span className="ml-2 text-xs text-muted">
+                        版本 {category.version} · {steps.length} 级
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => startEdit(category)}
+                      className="shrink-0 text-sm text-body hover:underline"
+                    >
+                      编辑策略
+                    </button>
                   </div>
-                  <button
-                    onClick={() => startEdit(category)}
-                    className="shrink-0 text-sm text-body hover:underline"
-                  >
-                    编辑策略
-                  </button>
-                </div>
-                <ol className="mt-2 space-y-0.5 text-xs text-muted">
-                  {category.approval_policy.steps.map((step) => {
-                    const gte = (step.when as { gte?: unknown[] }).gte;
-                    const threshold =
-                      Array.isArray(gte) && typeof gte[1] === "number"
-                        ? `${fenToYuan(gte[1])} 元`
-                        : JSON.stringify(step.when);
-                    return (
-                      <li key={step.order}>
-                        {step.order}. {ROLE_LABEL[step.role] ?? step.role} · 金额 ≥{" "}
-                        {threshold} · {step.mode === "ALL" ? "会签" : "或签"}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </li>
-            ))}
+                  {steps.length === 0 ? (
+                    // 空策略不是"0 级审批"，而是**这条链配置坏了**：
+                    // 用它的品类提交申请会 422（`approval_chain_required`）。
+                    <p className="mt-2 text-xs text-danger">
+                      该品类没有配置审批策略 —— 用它提交申请会被拒绝（422）。
+                      请点「编辑策略」补上第一级（金额 ≥ 0 元）。
+                    </p>
+                  ) : (
+                    <ol className="mt-2 space-y-0.5 text-xs text-muted">
+                      {steps.map((step) => {
+                        const gte = (step.when as { gte?: unknown[] } | undefined)?.gte;
+                        const threshold =
+                          Array.isArray(gte) && typeof gte[1] === "number"
+                            ? `${fenToYuan(gte[1])} 元`
+                            : JSON.stringify(step.when);
+                        return (
+                          <li key={step.order}>
+                            {step.order}. {ROLE_LABEL[step.role] ?? step.role} · 金额 ≥{" "}
+                            {threshold} · {step.mode === "ALL" ? "会签" : "或签"}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>

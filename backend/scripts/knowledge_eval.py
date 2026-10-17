@@ -499,6 +499,16 @@ async def run(args: argparse.Namespace) -> int:
         settings.knowledge_embedding_model = args.embedding_model
     if args.min_score is not None:
         settings.knowledge_min_score = args.min_score
+    # ============================ 门禁的分母必须固定 ============================
+    # 把检索范围**缩到本脚本自己灌的 `EVAL-` 语料**上。
+    # 不这么做的话，指标会被"库里有几份制度"左右：**实测踩到**过，
+    # 把种子制度写细一点（同一话题拆成更多片）就让 MRR 从 0.932 掉到 0.848、
+    # Recall@5 丢 1 条 —— 代码一个字没改，检索也没变差，
+    # 只是"最近 5 条"里多了几片同主题的种子文档。
+    # 评测要量的是"检索 + 提示 + 校验"这条链路的**质量**，
+    # 不是"库里有多少内容"，所以分母只算自己这笔账。
+    settings.knowledge_source_prefix = SOURCE_PREFIX
+
     # 注意：**不需要**在这里补 embedding 的服务地址 —— 它有自己的配置项
     # `KNOWLEDGE_EMBEDDING_BASE_URL`，且默认就指向本机 Ollama。
     # （早先这里补过 `knowledge_llm_base_url`，那是 embedding 与对话模型

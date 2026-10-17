@@ -42,7 +42,7 @@ from app.application.coordinators.approval import ApprovalCoordinator
 from app.application.coordinators.auth import Principal
 from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
-from app.application.tools import ToolOutcome, run_tool, tool_specs
+from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
 from app.domain.agent_run import next_step_index, should_reuse
 from app.domain.tooling import to_openai_tools
 
@@ -69,11 +69,15 @@ AGENT_SYSTEM_PROMPT = """你是一个企业内部系统的助手，可以调用�
 
 规则：
 1. **能查就查，不要凭记忆或猜测回答**。凡是涉及具体单号、金额、状态、待办的问题，先调工具。
-2. 一次只调一个工具；拿到结果之后再决定下一步。
-3. 如果工具返回错误（例如"没有找到"或"参数不合法"），**看错误信息改正后重试一次**。
-4. 工具返回的数据里没有的信息，就明确说"系统里没有查到"，**不要编造**。
-5. 用中文回答，简洁、直接给结论；引用数据时带上单号。
-6. 如果用户要求做写操作（例如新建申请），先准备好内容并提醒他**需要在前端确认**，
+2. **制度类问题（规定、流程、时限、金额门槛、谁审批、禁止什么）用 search_policy 查原文**，
+   不要凭印象说"一般来说要……"。
+3. 一次只调一个工具；拿到结果之后再决定下一步。
+4. 如果工具返回错误（例如"没有找到"或"参数不合法"），**看错误信息改正后重试一次**。
+5. 工具返回的数据里没有的信息，就明确说"系统里没有查到"，**不要编造**。
+6. 用中文回答，简洁、直接给结论；引用数据时带上单号。
+7. **引用了制度片段就必须标出它的 [编号]**；数字、时限、金额门槛要照抄片段原文，
+   不要自己换算或概括（把"五个工作日"说成"三天"是严重错误）。
+8. 如果用户要求做写操作（例如新建申请），先准备好内容并提醒他**需要在前端确认**，
    不要声称"已经完成"。
 """
 
@@ -98,6 +102,10 @@ class AgentStep:
     #: 只给一句摘要文本（"待确认：建草稿「X」"）的话，用户**找不到确认的地方**，
     #: Agent 就会说"请去确认"而系统里没有任何可确认的入口（实测就是这个表现）。
     confirmation: dict[str, Any] | None = None
+    #: **这一步产出的制度来源**（只有 `search_policy` 会填）。
+    #: 要一路带到 `AgentResult.sources` → 协调者的 `prepared["sources"]`，
+    #: 否则模型引用的 `[6]` 在对账时找不到对应的原文（见 `tools.py` 的说明）。
+    sources: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -114,6 +122,9 @@ class AgentResult:
     #: 这次跑**复用了多少步**已记录的结果（0 = 全新执行）。
     #: 要发出去：续跑的成功与否，判据就是"它真的没重新执行那几步"。
     reused_steps: int = 0
+    #: 这次运行**产出的全部制度来源**（`search_policy` 的检索结果，按调用顺序去重）。
+    #: 协调者把它们接到 `prepared["sources"]` 后面，两层引用校验才验得到。
+    sources: list[dict[str, Any]] = field(default_factory=list)
 
 
 def rebuild_messages(
@@ -160,13 +171,25 @@ def rebuild_messages(
             )
         )
         detail = results[index].get("detail") if index < len(results) else ""
+        # 查制度那一步的**片段原文**要一起回灌：模型续跑时要能接着引用它的 `[编号]`，
+        # 只给一句"查到 2 片"它就只能凭记忆重说，而那正是引用校验要防的事。
+        replayed: dict[str, Any] = {"replayed": True, "tool": tool, "result": detail}
+        if index < len(results):
+            passages = results[index].get("sources")
+            if isinstance(passages, list) and passages:
+                replayed["passages"] = [
+                    {
+                        "number": item.get("number"),
+                        "doc_title": item.get("doc_title"),
+                        "content": item.get("content"),
+                    }
+                    for item in passages
+                    if isinstance(item, dict)
+                ]
         messages.append(
             ChatMessage(
                 role="tool",
-                content=json.dumps(
-                    {"replayed": True, "tool": tool, "result": detail},
-                    ensure_ascii=False,
-                ),
+                content=json.dumps(replayed, ensure_ascii=False),
                 tool_call_id=call_id,
                 tool_name=tool,
             )
@@ -184,6 +207,7 @@ async def run_agent(
     history: list[ChatMessage] | None = None,
     resume_from: list[dict[str, Any]] | None = None,
     on_step: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
+    search_policy: PolicySearch | None = None,
 ) -> AsyncIterator[AgentStep | AgentResult]:
     """跑一轮 Agent：产出若干 `AgentStep`，最后产出**一个** `AgentResult`。
 
@@ -203,8 +227,13 @@ async def run_agent(
     调用方要负责的事（这里**不做**，因为它们是边界层的职责）：
         · 判断模型是否支持工具（`chat_model.supports_tools`）
         · 额度与限流、落库、引用校验
+
+    ============================ `search_policy`：为什么是**可选**的 ============================
+    传了它才会多暴露"查制度原文"这个工具（见 `tools.py` 的 `tool_specs`）。
+    不传时工具集与价格完全不变 —— 离线脚本与单测没有知识库那一层，
+    它们要的是"原来那 4 个工具"，而不是一个调了就会抛的假工具。
     """
-    specs = tool_specs()
+    specs = tool_specs(include_policy=search_policy is not None)
     tools = to_openai_tools(specs) if chat_model.supports_tools else []
     recorded = list(resume_from or [])
     # 有记录就按记录重建消息（模型的上下文要能接上），否则从头开始。
@@ -221,6 +250,18 @@ async def run_agent(
     #: 这次执行里第几次工具调用（**续跑时从已记录的次数接着数**）
     calls_seen = next_step_index(recorded)
     reused_steps = 0
+    #: 累积的**制度来源**（`search_policy` 的产物），按 `chunk_id` 去重。
+    #: 不复用痕迹、只按"真的产出了哪一片"记 —— 同一次提问里模型重复查同一句
+    #: 也只该在引用列表里出现一次（重复编号会让用户看到两张一样的卡片）。
+    collected_sources: list[dict[str, Any]] = []
+    seen_source_keys: set[str] = set()
+
+    def collect_sources(rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            key = str(row.get("chunk_id") or row.get("content") or "")
+            if key and key not in seen_source_keys:
+                seen_source_keys.add(key)
+                collected_sources.append(dict(row))
 
     def capture(reported: ModelUsage) -> None:
         nonlocal usage
@@ -228,7 +269,11 @@ async def run_agent(
 
     def record(step: AgentStep) -> dict[str, Any]:
         """把一步落进 trace。`tool_call` 要带 `call_id` / `tool` / `arguments` —— 
-        续跑时靠它们判断"这一步是不是就是模型这次想调的"。"""
+        续跑时靠它们判断"这一步是不是就是模型这次想调的"。
+
+        `sources` 也必须进 trace（`search_policy` 才有）：续跑时它是
+        **引用编号的唯一载体**，丢了就会让已查过的制度片段在最终回答里失去出处。
+        """
         return {
             "round": step.round_no,
             "kind": step.kind,
@@ -236,6 +281,7 @@ async def run_agent(
             "call_id": step.call.id if step.call else None,
             "tool": step.call.name if step.call else None,
             "arguments": step.call.arguments if step.call else None,
+            "sources": step.sources or None,
         }
 
     async def persist() -> None:
@@ -290,6 +336,8 @@ async def run_agent(
                     ok=True,
                     payload={"reused_from_checkpoint": True, "result": decision.detail},
                     summary=f"{decision.detail}（复用记录，未重新执行）",
+                    # 复用的来源要一起拿回来：回答里的 `[n]` 还在，出处不能丢
+                    sources=list(decision.sources or []),
                 )
             else:
                 outcome = await _execute(
@@ -298,8 +346,10 @@ async def run_agent(
                     actor=actor,
                     purchase=purchase,
                     approval=approval,
+                    search_policy=search_policy,
                 )
             calls_seen += 1
+            collect_sources(outcome.sources)
             consecutive_failures = 0 if outcome.ok else consecutive_failures + 1
             result_step = AgentStep(
                 round_no,
@@ -316,6 +366,8 @@ async def run_agent(
                     if outcome.payload.get("status") == "PENDING_CONFIRMATION"
                     else None
                 ),
+                # `search_policy` 产出的制度片段（其他工具为空）
+                sources=list(outcome.sources),
             )
             trace.append(record(result_step))
             # **落盘必须在下一步之前** —— 这里就是"断点"本身。
@@ -364,6 +416,7 @@ async def run_agent(
         stop_reason=stop_reason,
         usage=usage,
         reused_steps=reused_steps,
+        sources=collected_sources,
     )
 
 
@@ -374,6 +427,7 @@ async def _execute(
     actor: Principal,
     purchase: PurchaseCoordinator,
     approval: ApprovalCoordinator,
+    search_policy: PolicySearch | None = None,
 ) -> Any:
     """执行一个工具调用，**把"参数不是合法 JSON"也变成一次可回灌的失败**。
 
@@ -401,6 +455,7 @@ async def _execute(
         actor=actor,
         purchase=purchase,
         approval=approval,
+        search_policy=search_policy,
     )
 
 

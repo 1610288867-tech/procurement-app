@@ -3,7 +3,7 @@
 > **用途**：接续任务时**先读这一份**（它很短）。
 > 历史过程不写在这里 —— 阶段验收去 [PROGRESS.md](PROGRESS.md)，决策去 [DECISIONS.md](DECISIONS.md)。
 >
-> 最后更新：2026-10-15
+> 最后更新：2026-10-17
 
 ## 一、当前目标
 
@@ -14,25 +14,25 @@
 - 已完成：**项目文档规范化**（按职责拆成 10 份根文档 + `docs/` 六个主题子目录，见第六节）
 - 明确不做：**M12 桌面壳与移动端**（2026-10-06 决定；它是打包工程，与领域建模不重叠，前置已就位、随时可回头做）
 
-## 二、进展（实测，截至 2026-10-14）
+## 二、进展（实测，截至 2026-10-17）
 
 | 维度 | 数值 | 证据 |
 | --- | --- | --- |
-| 后端源码 | **88** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
-| 数据表 | **25** 张（ORM 模型） | `records/*.py` 里的 `__tablename__` |
-| 迁移 | **19** 个，head = `0e9f1c4a77b2` | `alembic heads` |
+| 后端源码 | **91** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
+| 数据表 | **27** 张（ORM 模型，含 `agent_runs`） | `records/*.py` 里的 `__tablename__` |
+| 迁移 | **20** 个，head = `d0223fe41315` | `alembic heads` |
 | HTTP 接口 | **59** 条路径 / **70** 个操作 | `app.openapi()["paths"]` |
 | 前端源码 | **38** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
-| 测试 | `pytest -m ""` **680 passed**（unit 428 / integration 252） | 实跑 |
-| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑 |
-| 模型与 Agent 路径 | **已接通并可用**（2026-10-15 实测） | 见下面第四节「已核实的两件事」 |
+| 测试 | `pytest -m ""` **712 passed** | 实跑 |
+| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-17） |
+| 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-17 重启后复验） | 见下面第四节「已核实的两件事」 |
 
 **回归 14 步各自的数字**（最近一次全绿）：
 
 ```
 三条分层自查        命中 0 处（自证探针通过）
-pytest -m ""        680 passed
-ruff + mypy         0 问题 / 88 files
+pytest -m ""        712 passed
+ruff + mypy         0 问题 / 91 files
 前端 tsc            0 错误
 前端 vitest         28 passed
 前端 build          built
@@ -67,13 +67,14 @@ testdata_cleanup    ✅ 干净
 
 ## 四、下一步（按优先级）
 
-### 已核实的两件事（2026-10-15，避免重复判断）
+### 已核实的四件事（2026-10-17，避免重复判断）
 
 | 事实 | 证据 |
 | --- | --- |
-| **对话模型早已接入，Agent 路径可用** | `backend/.env` 三项 `KNOWLEDGE_LLM_*` 齐备（Ollama + `qwen2.5-3b-instruct`，模型 2007 MB 已在本地）；`chat_messages` 里有 **4 组 `used_model=true` 且带 `agent_trace` 的记录**，工具 `list_my_purchase_requests` 真实返回 3/3 条业务数据 |
-| **但 3B 的最终回答不可用** | 同一个问题"我提过哪些采购申请？"被问了 **3 次（12:02 / 12:15 / 12:20）**，每次都答 **11 个字："我查到了一些采购申请。"** —— 工具调对了、数据也拿到了，**就是不复述单号与金额**（违反 `AGENT_SYSTEM_PROMPT` 第 5 条"引用数据时带上单号"）。**用户连问三次这个动作本身，就是当前瓶颈最直接的证据** |
-| **知识库是空的（0 文档）** | `knowledge_docs` / `knowledge_chunks` 均 0 行、`backend/uploads` 0 文件。**这不是被清掉的** —— `testdata_cleanup.py` 只删 `EVAL-` 前缀，而 `seed.py` **根本不灌知识库**：它从来没有种子数据。后果：制度问答必然检索为空 → 每次都走 Agent 或回"制度中没有找到相关规定" |
+| **对话模型：7B 已启用且可用** | `backend/.env` 指向 `qwen2.5-7b-instruct`（GGUF 分片合并后用 Modelfile 导入，4466 MB 在 Ollama 模型库）。重启后复验：问"我提过哪些采购申请？"**7.3 秒**答出 3 张单（单号 / 状态 / 金额齐全）；问"紧急采购事后说明要几个工作日内提交？"**2.1 秒**带引用答出 |
+| **知识库：10 份种子制度 / 10 片** | `knowledge_docs` / `knowledge_chunks` 各 10 行，`EVAL-` 残留 0；[scripts/seed_knowledge.py](backend/scripts/seed_knowledge.py) 幂等重灌（`seed.py` 仍不灌知识库，这是独立脚本） |
+| **3B 已删除** | `ollama list` 只剩 `qwen2.5-7b-instruct` 与 `quentinz/bge-small-zh-v1.5`（腾出 **2.0 GB**）；`.env` 早已不指向它，要回退用 [scripts/导入GGUF.ps1](scripts/导入GGUF.ps1) 重灌 |
+| **评测门禁已隔离语料池** | `KNOWLEDGE_SOURCE_PREFIX`（默认空）：门禁跑在 `EVAL-` 前缀的池子里。此前"语料一增长门禁就红"（MRR 0.932 → 0.848、丢 1 条 Recall@5，**代码一个字没改**）不再发生 |
 
 ### 已完成的容灾第一步（2026-10-15）
 
@@ -89,20 +90,18 @@ testdata_cleanup    ✅ 干净
 
 | # | 事项 | 性质 | 说明 |
 | --- | --- | --- | --- |
-| 1 | **换更稳的对话模型**（现为当务之急，但**被网络阻塞**） | **功能瓶颈** | 工具调用链路是通的，**卡住的只是模型质量**。`ollama pull qwen2.5:7b-instruct` 已试 4 次失败、4.4 GB blob 被清掉 → 要走 **GGUF + Modelfile 导入**（见 [RISKS.md](RISKS.md) 第五节）。⚠️ 本机到 registry 实测只有 50–210 KB/s，**开工前先量吞吐** |
-| 2 | **给知识库加种子文档** | 功能缺口 | 见上面"已核实"第三行：制度助手现在**没有任何可检索的内容**。评测用的 `EVAL-` 语料跑完即删，不是种子。补完之后 RAG 路径才谈得上"能用" |
-| 3 | **Agent 断点续跑**（运行落库 + 幂等跳过已完成步骤） | 你点名的"中断恢复" | 现在进程中断 = 从头再问；而 `(actor, scope, key, payload_hash)` 幂等四元组已经是**避免重复副作用**的地基 |
-| 4 | **前端接"确认创建"按钮** | 功能缺口 | 后端 `POST /api/v1/chat/confirm-draft` 已可用并有集成测试；前端还没有入口 |
-| 5 | 容灾第二步（PITR / 优雅停机 / 模型重试熔断 / 连接池上下限） | 你点名的"容灾" | 备份与演练已补（见上），剩下的是 [RISKS.md](RISKS.md) 第一节第 11 条与第五节 |
-| 6 | 重排 / 混合检索 | **补到业界基线** | 单路向量检索现在**低于**基线（Weaviate/Qdrant 默认即混合）；`Precision@5 = 0.500` 的靶子与基准已就位 |
-| 7 | 更早文件的链接巡检 | 文档卫生 | **已完成一轮**（157 → 162 链接 0 断链）；新文档再增长时重跑 |
+| 1 | 容灾第二步（PITR / 优雅停机 / 模型重试熔断 / 连接池上下限） | 你点名的"容灾" | 备份与演练已补（见上），剩下的是 [RISKS.md](RISKS.md) 第一节第 11 条与第五节 |
+| 2 | 混合检索 + 重排 | **补到业界基线** | 单路向量检索现在**低于**基线（Weaviate/Qdrant 默认即混合）；`Precision@5 = 0.500` 的靶子与基准已就位 |
+| 3 | 测试残留清理增强 | 工具卫生 | 库里 **30 个 `TAGT-*`「Agent 确认用例部门」**（集成测试残留），而 `testdata_cleanup.py` **不认这个前缀**；它自己也还缺 `AGENTS.md` 6.0 的 UTF-8 出口 |
+| 4 | 真债 5 条 | — | coordinators 直接 import `app.database`、没有建号 HTTP 端点、被拒尝试不留痕、`payments` 无退款冲正、履约可见性写在三处（见 [RISKS.md](RISKS.md) 第一节） |
 
 **不建议现在做**（已判定不值得）：M12 桌面壳与移动端、**多 Agent 协作**（自研单 agent + 显式状态机更好，见 [DECISIONS.md](DECISIONS.md) 第七节）、MCP。
 
-> **长期记忆 ≠ 当务之急，但比记忆更急的是"短期记忆也没有"。**
-> `run_agent` 的 `history` 参数默认 `None`、两处调用都没传 →
-> **Agent 连同一会话里的上一句都接不上**（`chat_messages` 表与读取方法都已现成，补的是一个参数）。
-> 它是记忆链路的第一步，排在模型质量之后。
+> **记忆链路：短期已通，长期未做。**
+> `_recent_history`（最近 3 轮，6 条消息）已接进 `run_agent` 的 `history`，
+> 所以"那第 2 张单子呢"这种追问能接上；工具调用与结果**不在**那里（它们在 `agent_runs.trace`），
+> 所以重建不出完整工具上下文。**跨会话的长期记忆完全没有** —— 这是你问过的"memory"里
+> 唯一还是空的那一格。
 
 ## 五、证据入口（复核用）
 
@@ -132,7 +131,7 @@ cd backend
 | 新增 `scripts\检查文档链接.mjs`（相对链接巡检；`history/` 默认跳过） | ✅ 完成 |
 
 **完成后的数字**：根目录 10 个规范文档 + `docs/` 六个主题子目录；
-Markdown 共 30 个（含归档）；**146 个内部链接 0 断链**；回归 14 步退出码 0、`pytest` **680 passed**。
+Markdown 共 34 个（含归档）；**175 个内部链接 0 断链**；回归 14 步退出码 0、`pytest` **712 passed**。
 
 ## 七、维护规则
 

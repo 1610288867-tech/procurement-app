@@ -64,7 +64,7 @@
 
 ## 四、配置（`backend/app/config.py` 是唯一来源）
 
-**配置项共 14 个**（原则：默认保持个位数，每加一个先问"能不能不给它开关"）。
+**配置项共 16 个**（原则：默认保持个位数，每加一个先问"能不能不给它开关"）。
 
 | 配置项 | 默认 | 用途 |
 | --- | --- | --- |
@@ -75,6 +75,8 @@
 | `LOG_LEVEL` | `INFO` | 日志级别 |
 | `KNOWLEDGE_TOP_K` | `5` | 检索返回片段数 |
 | `KNOWLEDGE_MIN_SCORE` | `0.50` | 检索相似度下限（**实测标定**，不是拍的） |
+| `KNOWLEDGE_STRONG_SCORE` | `0.70` | 三档路由的第二道线（≥ 它直接用制度片段回答） |
+| `KNOWLEDGE_SOURCE_PREFIX` | 空 | **只给质量门禁用的检索范围缩窄**（`EVAL-`）；生产留空 |
 | `KNOWLEDGE_LLM_BASE_URL` / `_API_KEY` / `_MODEL` | 空 | 对话模型；**三项齐了才开启 Agent 路径** |
 | `KNOWLEDGE_LLM_PRICES` | 空 | 模型价格表（元/百万 token）；空 = 成本记 `NULL` |
 | `KNOWLEDGE_EMBEDDING_PROVIDER` | `ollama` | `ollama`（真模型）/ `local`（离线哈希兜底） |
@@ -83,7 +85,7 @@
 
 > ⚠️ **配置文件必须放在 `backend/.env`**：`Settings` 是 `env_file=".env"`，相对**工作目录**解析，
 > 而后端的工作目录是 `backend/`。放仓库根**不会被读到，且不报错** ——
-> 表现是"配了却没生效"。模板见仓库根 [.env.example](.env.example)（14 个键与 `config.py` 逐项对齐）。
+> 表现是"配了却没生效"。模板见仓库根 [.env.example](.env.example)（16 个字段与 `config.py` 逐项对齐）。
 >
 > ⚠️ **环境变量与 `.env` 优先级相同**（谁后加载谁赢，而 `.env` 在后）——
 > 所以测试里不能靠"不设变量"来规避 `.env`，必须**显式置空**。

@@ -34,7 +34,8 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.application.coordinators.approval import ApprovalCoordinator
@@ -45,6 +46,15 @@ from app.domain.tooling import ArgumentProblem, ToolSpec, check_arguments
 #: 一次工具调用最多回多少条 —— **硬上界，不给模型调大的机会**。
 #: 20 条已经能回答"我最近提了什么"，而它同时限制了"把整张表拖进上下文"这条路。
 MAX_TOOL_ROWS = 20
+
+#: 查制度工具一次最多回几片原文。取 3：制度片段一片 600 字，
+#: 3 片已经是 1800 字；再多了会挤掉业务数据的位置，而"答一条规定"通常一片就够。
+MAX_POLICY_PASSAGES = 3
+
+#: 查制度工具的实现（由知识库协调者提供）。
+#: 签名 `(query, limit) -> ToolOutcome`；返回的 `sources` 必须带好
+#: **引用编号**（`number`）—— 见 `_run_read` 里 `search_policy` 那一支的说明。
+PolicySearch = Callable[[str, int], Awaitable["ToolOutcome"]]
 
 
 @dataclass(frozen=True)
@@ -62,15 +72,32 @@ class ToolOutcome:
     summary: str = ""
     #: 如果这个工具是写操作且**还没有真正执行**（等人工确认），这里带上令牌
     confirmation_token: str | None = None
+    #: 这次调用**产出的制度来源**（只有 `search_policy` 会填）。
+    #:
+    #: ============================ 为什么工具要能产出"来源" ============================
+    #: 本项目的铁律是"回答里引用的 `[n]` 必须能对得上真实原文"。而 `[n]` 的编号
+    #: 是**检索阶段**分配的（`_to_source`，1..top_k）。`search_policy` 是运行中
+    #: 才发生的第二次检索 —— 它拿到的片段如果没有编号，模型就只能凭记忆说起制度，
+    #: 那正是这套引用校验要防的事。
+    #:
+    #: 所以工具把来源**带出来**，由协调者按调用顺序接到 `prepared["sources"]` 后面
+    #: （编号由提供者预先分配好，见 `PolicySearch`），两层引用校验因此照旧成立。
+    #: 形状与 `KnowledgeCoordinator._source_payload` 一致 —— 它要进 `AgentStep`、
+    #: 进而落进 `agent_runs.trace`（JSONB），所以**必须可 JSON 序列化**。
+    sources: list[dict[str, Any]] = field(default_factory=list)
 
 
-def tool_specs() -> list[ToolSpec]:
+def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
     """本系统暴露给模型的工具。**每次新建列表**，避免被就地修改。
 
     刻意只有这几个：工具越多，模型选错的概率越高，而每个工具都要
     有人维护它的权限与上界。**先少而后对，比先多而后乱好。**
+
+    `include_policy` 为真时**追加** `search_policy`（查制度原文）。
+    默认不追加：它需要知识库协调者提供检索器，而离线脚本/单测没有那一层 ——
+    用默认值可以让"没有知识库"的场景仍然拿到原来那 4 个工具（行为与加它之前一致）。
     """
-    return [
+    specs = [
         ToolSpec(
             name="list_my_purchase_requests",
             description=(
@@ -175,6 +202,58 @@ def tool_specs() -> list[ToolSpec]:
             mutating=True,
         ),
     ]
+    if include_policy:
+        # 放在**最后**追加：`to_openai_tools` 的顺序就是提示词里工具的顺序，
+        # 而"业务数据工具在前"与用户提问的多数情形一致（制度问答本就走另一条路）。
+        specs.append(search_policy_spec())
+    return specs
+
+
+def search_policy_spec() -> ToolSpec:
+    """查制度原文的工具（`include_policy=True` 时暴露）。
+
+    ============================ 它为什么值得加 ============================
+    加它之前，Agent 的 4 个工具**全是业务数据类**，所以"制度问题"落进 Agent
+    就只能诚实地拒答。而路由是按**检索顶分**三档切的，顶分落在 [0.50, 0.70)
+    的真制度问题会先被派给 Agent 白跑一轮（见 `_should_use_agent`）——
+    更糟的是同类区间里的**业务数据问题**（"我提过哪些采购申请？"0.624）
+    在模型没调工具时会落回制度问答，给出答非所问的回答。
+
+    有了这个工具，"模型自己判断这是制度问题"就有了**执行路径**：
+    它调 `search_policy`，拿到真实条款，回答的引用能被两层校验验上。
+    于是路由不再需要靠一个分不开两类问题的阈值去猜。
+    """
+    return ToolSpec(
+        name="search_policy",
+        description=(
+            "在**公司制度库**里检索相关条款的原文。"
+            "用于回答『规定 / 流程 / 时限 / 金额门槛 / 谁审批 / 禁止什么』这类制度问题，"
+            "以及『为什么这么规定』这类依据问题。"
+            "返回的是真实制度片段；回答里引用时**必须用片段给出的 [编号]**，"
+            "而且要**照抄片段里的数字与时限**，不要自己换算或概括。"
+        ),
+        schema={
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": (
+                        "检索词。用问题里的关键术语（如『紧急采购 事后说明』），"
+                        "不要整句照抄，也不要带『请问』之类的修饰"
+                    ),
+                    "minLength": 2,
+                    "maxLength": 200,
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": f"返回片段数，1–{MAX_POLICY_PASSAGES}",
+                    "minimum": 1,
+                    "maximum": MAX_POLICY_PASSAGES,
+                },
+            },
+            "required": ["query"],
+        },
+    )
 
 
 async def run_tool(
@@ -185,6 +264,7 @@ async def run_tool(
     actor: Principal,
     purchase: PurchaseCoordinator,
     approval: ApprovalCoordinator,
+    search_policy: PolicySearch | None = None,
 ) -> ToolOutcome:
     """执行一次工具调用。
 
@@ -227,7 +307,14 @@ async def run_tool(
             spec=spec, cleaned=cleaned, actor=actor, purchase=purchase
         )
 
-    return await _run_read(spec=spec, cleaned=cleaned, actor=actor, purchase=purchase, approval=approval)
+    return await _run_read(
+        spec=spec,
+        cleaned=cleaned,
+        actor=actor,
+        purchase=purchase,
+        approval=approval,
+        search_policy=search_policy,
+    )
 
 
 def _problem_brief(problems: list[ArgumentProblem]) -> str:
@@ -241,8 +328,26 @@ async def _run_read(
     actor: Principal,
     purchase: PurchaseCoordinator,
     approval: ApprovalCoordinator,
+    search_policy: PolicySearch | None = None,
 ) -> ToolOutcome:
     """只读工具：直接执行，返回给模型看的数据。"""
+    if spec.name == "search_policy":
+        # ============================ 它为什么**不走用例层** ============================
+        # 其余 3 个只读工具都转发给 `purchase` / `approval` 协调者，因为它们的
+        # 权限口径（可见范围）在那里。制度没有"谁的制度"这回事 ——
+        # 读制度不需要权限，需要的是**同一个检索器**，所以由知识库协调者
+        # 以一个闭包（`PolicySearch`）传进来，检索口径与制度问答那条路完全一致。
+        if search_policy is None:
+            # 走到这里说明装配错了（有工具定义却没有检索器）。
+            # **不能静默回空**：那会表现成"查了但制度里没有"，掩盖装配错误。
+            raise NotImplementedError(
+                "search_policy 工具已暴露，但没有提供检索器 —— 检查装配处"
+            )
+        return await search_policy(
+            str(cleaned["query"]).strip(),
+            int(cleaned.get("limit", MAX_POLICY_PASSAGES)),
+        )
+
     if spec.name == "list_my_purchase_requests":
         limit = int(cleaned.get("limit", 10))
         # 变量名与下面 `list_todo` 的分开：同名会让 mypy 复用一个错误的推断类型

@@ -346,6 +346,7 @@ class KnowledgeCoordinator:
         top_k: int,
         min_score: float,
         strong_score: float = 0.70,
+        source_prefix: str = "",
         price_config: str = "",
         purchase: PurchaseCoordinator | None = None,
         approval: ApprovalCoordinator | None = None,
@@ -363,6 +364,11 @@ class KnowledgeCoordinator:
         self._min_score = min_score
         #: "依据够不够硬"的第二道线（见 `_should_use_agent` 的三档判据）
         self._strong_score = strong_score
+        #: 检索范围限制（来源键前缀）。**生产留空**；只有质量门禁会把它设成 `EVAL-`。
+        #: 为什么需要它：门禁的分母（语料池）必须固定，否则"多灌几份制度"会被
+        #: 读成"检索变差了"—— 实测踩到过 MRR 0.932 → 0.848，代码一个字没改。
+        #: 见 `Settings.knowledge_source_prefix`。
+        self._source_prefix = source_prefix.strip()
         #: 模型价格表配置（`model=输入价,输出价;...`），用于成本核算。
         #: **保留原始字符串**而不是解析后的字典：坏配置要在**每次真正用到时**
         #: 报一次警告（而不是启动时静默丢掉），而且改了 .env 重启即生效。
@@ -726,17 +732,24 @@ class KnowledgeCoordinator:
         既然分不开，就改看**答错的代价**：
 
             用制度片段回答业务数据问题 → 答非所问，且**看起来像回答**（最糟）
-            让 Agent 去处理制度问题     → 它没有查制度的工具 → **诚实地拒答**
+            让 Agent 去处理制度问题     → 它现在**有 `search_policy`** → 查真原文答
 
-        后者是安全的一侧（本项目的铁律：没有来源就不回答）。于是：
+        ⚠️ 第二行是 2026-10-17 变的：加 `search_policy` **之前** Agent 没有查制度的工具，
+        制度问题落到它手里只能诚实拒答（那算安全的一侧）。现在它能查了，
+        中段交给它之后三种结局都对：
+
+            只调业务工具 → 业务答案（引用规则按 Agent 轨迹豁免）
+            调了 search_policy → 制度答案，且引用的编号**真实可校验**
+            一个工具都没调 → 落回制度问答原本那条路（确定性）
+
+        于是：
 
             score ≥ `strong_score`       → 制度问答（依据够硬，直接答）
-            `min_score` ≤ score < 强阈值 → **先试 Agent**（它可能查得到真实数据）；
-                                          一个工具都没调 → 落回制度问答原本那条路
+            `min_score` ≤ score < 强阈值 → **先试 Agent**（三种结局都能收口）
             score < `min_score`          → 没依据（原有行为，不变）
 
-        ⚠️ **代价**：顶分落在 [min, strong) 的**真制度问题**会先浪费一次 Agent 轮次，
-        才落到制度问答 —— 多花一点时间，答案不变。
+        ⚠️ **代价**：顶分落在 [min, strong) 的**真制度问题**会多一轮模型往返
+        （模型要先调一次 `search_policy`）—— 慢一点，但答案的依据是它自己查到的原文。
 
         `ask` 与 `ask_stream` **都调这一个方法** —— 判据只有一处，
         两条路不可能给出不同的结论。
@@ -970,6 +983,9 @@ class KnowledgeCoordinator:
                 top_k=self._top_k,
                 # 只检索**当前模型**算的向量：混着检索的结果不可比（见仓库说明）
                 embedding_model=self._embedder.name,
+                # 空串 → None（= 不限范围）。**只有评测会把它设成 `EVAL-`**：
+                # 门禁的分母必须固定，否则语料增长会被误读成检索退化。
+                source_key_prefix=self._source_prefix or None,
             )
             sources = [self._to_source(index, row) for index, row in enumerate(rows, start=1)]
         retrieval_ms = int((time.perf_counter() - retrieval_started) * 1000)
@@ -1058,6 +1074,154 @@ class KnowledgeCoordinator:
             "score": round(source.score, 4),
         }
 
+    # ---------------------------------------------------------- 查制度工具（search_policy）
+
+    def _policy_searcher(
+        self, prepared: dict[str, Any], *, extra: list[dict[str, Any]]
+    ) -> Any:
+        """造一个"查制度原文"的检索器 —— 它就是 Agent 的 `search_policy` 工具实现。
+
+        ============================ 为什么它必须住在协调者里 ============================
+        检索口径要与"制度问答"那条路**完全一致**：同一个 embedder、同一个模型过滤、
+        同一个 `source_key_prefix`。任何一处抄两遍，就会出现
+        "同一句话在工具里查到的片段和正文里查到的不一样" —— 而这种不一致
+        不会报错，只会让回答和来源对不上。
+
+        ============================ 编号是**全局**的，而且续跑后不变 ============================
+        新片段编号 = `len(prepared["sources"]) + len(extra) + 1`。
+        `extra` 在首次跑时为空；续跑时由已记录的轨迹**预填**（见 `_seeded_sources`），
+        于是这次新查到的片段不会复用上次的编号 —— 否则模型引用的 `[6]`
+        会突然指到另一片原文，而**校验照样通过**（编号真实存在），
+        这是最难发现的一类错。
+        """
+        #: `chunk_id → 给模型的片段载荷`。已检索到的片段与续跑记录里的都算"已知"：
+        #: 同一片原文只该有一个编号（两个编号会让用户看到两张一样的引用卡片）。
+        known: dict[str, dict[str, Any]] = {
+            source.chunk_id: self._source_payload(source)
+            for source in prepared["sources"]
+        }
+        for row in extra:
+            chunk_id = str(row.get("chunk_id") or "")
+            if chunk_id:
+                known.setdefault(chunk_id, row)
+        base = len(prepared["sources"])
+
+        async def _search(query: str, limit: int) -> Any:
+            # 局部 import：`tools` 会 import 采购/审批协调者，模块级导入会成环
+            from app.application.tools import MAX_POLICY_PASSAGES, ToolOutcome
+
+            text = (query or "").strip()
+            if len(text) < 2:
+                return ToolOutcome(
+                    ok=False,
+                    payload={"error": "检索词太短，请给出具体的关键词（如『紧急采购 事后说明』）"},
+                    summary="查制度：检索词过短",
+                )
+            wanted = max(1, min(int(limit or MAX_POLICY_PASSAGES), MAX_POLICY_PASSAGES))
+            embedding = (await self._embedder.embed([text]))[0]
+            if not any(embedding):
+                return ToolOutcome(
+                    ok=False,
+                    payload={"error": "检索词里没有可检索的内容"},
+                    summary="查制度：空向量",
+                )
+            rows = await self._knowledge.search_chunks(
+                query_embedding=embedding,
+                top_k=wanted,
+                # 与 `_prepare` 同一个过滤：只查当前模型算的向量
+                embedding_model=self._embedder.name,
+                source_key_prefix=self._source_prefix or None,
+            )
+            if not rows:
+                return ToolOutcome(
+                    ok=False,
+                    payload={
+                        "error": "制度库里没有找到相关条款",
+                        "hint": "换一组更贴切的关键词再试一次；确实没有，就如实告诉用户制度里没有这条规定",
+                    },
+                    summary="查制度：0 片",
+                )
+            passages: list[dict[str, Any]] = []
+            fresh: list[dict[str, Any]] = []
+            for row in rows:
+                chunk_id = str(row[0].id)
+                if chunk_id in known:
+                    passages.append(known[chunk_id])
+                    continue
+                payload = self._source_payload(
+                    self._to_source(base + len(extra) + 1, row)
+                )
+                known[chunk_id] = payload
+                extra.append(payload)
+                fresh.append(payload)
+                passages.append(payload)
+            return ToolOutcome(
+                ok=True,
+                payload={
+                    "count": len(passages),
+                    "passages": [
+                        {
+                            "number": item["number"],
+                            "doc_title": item["doc_title"],
+                            "doc_version": item["doc_version"],
+                            "content": item["content"],
+                            "score": item["score"],
+                        }
+                        for item in passages
+                    ],
+                    "citation_hint": (
+                        "回答里引用时写 [编号]（例如 [6]）；"
+                        "数字、时限、金额门槛照抄 content 原文，不要换算或概括"
+                    ),
+                },
+                summary=f"查制度 {len(passages)} 片（其中新查到 {len(fresh)} 片）",
+                # 只把**新**的交给上层去合并：已合并过的再交一次会被去重，
+                # 但把"新增"这件事说清楚，日志里才看得出这次到底多查到了什么
+                sources=fresh,
+            )
+
+        return _search
+
+    @staticmethod
+    def _source_from_payload(payload: dict[str, Any]) -> Source:
+        """把工具返回的片段载荷还原成领域层的 `Source`（`_source_payload` 的逆）。
+
+        **容错而不是 `[...]` 直取**：这些载荷从 `agent_runs.trace`（JSONB）里读回来，
+        历史记录可能缺字段 —— 缺了就给空值，让"引用编号还在、正文丢了"
+        这种情形显示成一条空来源，而不是让整次提问 500。
+        """
+        return Source(
+            number=int(payload.get("number") or 0),
+            doc_id=str(payload.get("doc_id") or ""),
+            doc_title=str(payload.get("doc_title") or ""),
+            doc_version=int(payload.get("doc_version") or 0),
+            chunk_no=int(payload.get("chunk_no") or 0),
+            content=str(payload.get("content") or ""),
+            score=float(payload.get("score") or 0.0),
+            chunk_id=str(payload.get("chunk_id") or ""),
+        )
+
+    def _absorb_agent_sources(
+        self, prepared: dict[str, Any], rows: list[dict[str, Any]]
+    ) -> None:
+        """把 Agent 查到的制度片段接到 `prepared["sources"]` 后面。
+
+        接上去之后**下游全部自动生效**：`_finish` 的两层引用校验、落库的
+        `sources`、`done.sources`、前端引用卡片 —— 都不需要为新工具加分支。
+        这是把它设计成"来源"而不是"另一类文本"的唯一理由。
+        """
+        if not rows:
+            return
+        sources: list[Source] = list(prepared["sources"])
+        known = {source.chunk_id for source in sources}
+        for row in rows:
+            chunk_id = str(row.get("chunk_id") or "")
+            if not chunk_id or chunk_id in known:
+                continue
+            known.add(chunk_id)
+            sources.append(self._source_from_payload(row))
+        prepared["sources"] = sources
+
     async def _answer_with_agent(
         self,
         prepared: dict[str, Any],
@@ -1100,6 +1264,8 @@ class KnowledgeCoordinator:
         rounds = 0
         reused = 0
         actual_run_id = run_id
+        #: `search_policy` 产出、还没并进 `prepared["sources"]` 的制度片段
+        agent_sources: list[dict[str, Any]] = []
 
         async with self._agent_run(
             session_id=session.id,
@@ -1110,6 +1276,11 @@ class KnowledgeCoordinator:
             actual_run_id = this_run_id
             # 短期记忆：同一会话里最近几轮（见 `_recent_history` 的说明）
             history = await self._recent_history(session_id=session.id)
+            # 查制度工具（`search_policy`）的检索器。`extra` 由续跑记录**预填**：
+            # 上次已经查过的片段必须占着它原来的引用编号，否则这次新查的片段
+            # 会和旧编号撞车（模型引用的 `[6]` 会指到另一片原文）。
+            extra: list[dict[str, Any]] = _seeded_sources(resume_from)
+            searcher = self._policy_searcher(prepared, extra=extra)
 
             async for item in run_agent(
                 question=question,
@@ -1120,6 +1291,7 @@ class KnowledgeCoordinator:
                 history=history,
                 resume_from=resume_from,
                 on_step=checkpoint,
+                search_policy=searcher,
             ):
                 if isinstance(item, AgentStep):
                     steps.append(
@@ -1144,6 +1316,7 @@ class KnowledgeCoordinator:
                 stop_reason = item.stop_reason
                 rounds = item.rounds
                 reused = item.reused_steps
+                agent_sources = list(item.sources)
 
             # 跑到这里说明循环正常结束（没有异常、生成器没被关）→ 记为 FINISHED。
             # 用 `RUN_FINISHED` 而不是"删掉这次运行"：**修完的记录本身是证据**
@@ -1153,6 +1326,11 @@ class KnowledgeCoordinator:
                 answer="".join(pieces),
                 stop_reason=stop_reason,
             )
+
+        # `search_policy` 查到的原文**接在** `prepared["sources"]` 后面：
+        # 编号是检索器分配好的，所以从这里往后两层引用校验、落库、前端引用卡片
+        # 全都自动生效 —— 不需要在 `_finish` 里加任何分支。
+        self._absorb_agent_sources(prepared, agent_sources)
 
         # ============================ 一个工具都没调 → 退回确定性话术（实测踩到）============================
         # **模型没有查制度的工具**（4 个工具全是业务数据类），所以"制度里有没有这条规定"
@@ -1194,7 +1372,11 @@ class KnowledgeCoordinator:
             # 0.624）也会被这样丢掉。根因是"检索分不出这两类问题"
             # （见 `_should_use_agent` 的实测分数），结构性缺口 ——
             # 彻底解法是给 Agent 一个**查制度的工具**（那它就什么都能答），
-            # 而不是继续调阈值。已记入 RISKS 第五节。
+            # 而不是继续调阈值。
+            # ✅ **2026-10-17 已补**：那个工具就是 `search_policy`
+            # （见 `_policy_searcher`）。它调了工具就不会走到这里；
+            # 走到这里只剩一种情形 —— 模型对制度问题**一个工具都没调**，
+            # 此时用制度片段答本来就是对的。
             if decision.use_model and not agent_used_tools(steps):
                 streamed = False
                 try:
@@ -1358,6 +1540,7 @@ class KnowledgeCoordinator:
         stop_reason = "answered"
         actual_run_id: uuid.UUID | None = run_id
         reused_steps = 0
+        agent_sources: list[dict[str, Any]] = []
 
         async with self._agent_run(
             session_id=session.id,
@@ -1367,6 +1550,9 @@ class KnowledgeCoordinator:
         ) as (this_run_id, resume_from, checkpoint):
             actual_run_id = this_run_id
             history = await self._recent_history(session_id=session.id)
+            # 与流式那条路同一套：续跑记录预填编号 + 查制度检索器
+            extra: list[dict[str, Any]] = _seeded_sources(resume_from)
+            searcher = self._policy_searcher(prepared, extra=extra)
 
             async for item in run_agent(
                 question=question,
@@ -1377,6 +1563,7 @@ class KnowledgeCoordinator:
                 history=history,
                 resume_from=resume_from,
                 on_step=checkpoint,
+                search_policy=searcher,
             ):
                 if isinstance(item, AgentStep):
                     steps.append(
@@ -1394,6 +1581,7 @@ class KnowledgeCoordinator:
                 pieces.append(item.answer)
                 usage = item.usage
                 stop_reason = item.stop_reason
+                agent_sources = list(item.sources)
 
             await self._finish_run(
                 run_id=this_run_id,
@@ -1402,6 +1590,8 @@ class KnowledgeCoordinator:
             )
 
         answer = "".join(pieces)
+        # 与流式那条路**同一个动作**：把 `search_policy` 查到的原文接进 `prepared["sources"]`
+        self._absorb_agent_sources(prepared, agent_sources)
         # ============================ 与流式那条路**同源**的回落 ============================
         # 一个工具都没调时：
         #   · 有依据（弱依据）**且 Agent 没给出实质回答** → 用制度片段生成回答
@@ -1715,6 +1905,36 @@ class KnowledgeCoordinator:
         await self._uow.commit()
 
 
+def _seeded_sources(checkpoint: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """从续跑记录里捞出**已经分配过引用编号**的制度片段（保持原顺序、按 `chunk_id` 去重）。
+
+    只认 `tool_result` 步上的 `sources` —— 那是 `search_policy` 真正产出过的东西
+    （`application/agent.py` 的 `record()` 负责把它写进 trace）。
+
+    **为什么续跑必须靠它**：编号是"第几片"，而不是"第几次查"。续跑时若从 0 重新数，
+    这次新查到的片段会拿到上次已经用过的编号 → 模型在回答里写的 `[6]`
+    指到了另一片原文，而引用校验只会检查"6 存在" → **通过**。
+    这种错不报错、也不越权，只是让引用指向错误的条款 —— 比没有引用更危险。
+    """
+    seeded: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for step in checkpoint or []:
+        if not isinstance(step, dict) or step.get("kind") != "tool_result":
+            continue
+        rows = step.get("sources")
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            chunk_id = str(row.get("chunk_id") or "")
+            if not chunk_id or chunk_id in seen:
+                continue
+            seen.add(chunk_id)
+            seeded.append(row)
+    return seeded
+
+
 def build_knowledge_coordinator(
     session: Any,
     *,
@@ -1724,6 +1944,7 @@ def build_knowledge_coordinator(
     top_k: int,
     min_score: float,
     strong_score: float = 0.70,
+    source_prefix: str = "",
     price_config: str = "",
     purchase: PurchaseCoordinator | None = None,
     approval: ApprovalCoordinator | None = None,
@@ -1750,6 +1971,14 @@ def build_knowledge_coordinator(
             status_code=500,
             code="KNOWLEDGE_THRESHOLDS_INVERTED",
         )
+    if source_prefix:
+        # **必须留痕**：这是"检索范围被缩窄"的配置，而它变差的方式是
+        # "助手答不上来"，看起来像知识库里没这份制度。
+        logger.warning(
+            "检索范围被限制在 source_key 前缀 %r 之内（KNOWLEDGE_SOURCE_PREFIX）——"
+            "这个前缀之外的制度**不会**被检索到。生产环境应当留空。",
+            source_prefix,
+        )
     return KnowledgeCoordinator(
         knowledge=KnowledgeRepository(session),
         object_store=object_store,
@@ -1759,6 +1988,7 @@ def build_knowledge_coordinator(
         top_k=top_k,
         min_score=min_score,
         strong_score=strong_score,
+        source_prefix=source_prefix,
         price_config=price_config,
         purchase=purchase,
         approval=approval,

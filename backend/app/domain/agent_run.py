@@ -93,6 +93,14 @@ class Reuse:
     detail: str | None
     #: 不复用的原因（给人看的一句话，写进轨迹与日志）
     reason: str
+    #: 复用时**这一步产出的制度来源**（只有 `search_policy` 会有）。
+    #:
+    #: 为什么要跟着复用一起带出来：来源是**引用编号的载体**（见
+    #: `application/tools.py` 的 `ToolOutcome.sources`）。续跑时若不把它带回来，
+    #: 模型在第一步查过的制度片段就不会出现在最终 `sources` 里 ——
+    #: 而它的回答里仍然引用着 `[6]` 这种编号，于是校验要么报"编号不存在"、
+    #: 要么（更糟）前端展示的引用卡片少一片，用户点不到出处。
+    sources: list[dict[str, Any]] | None = None
 
 
 def next_step_index(recorded: list[dict[str, Any]]) -> int:
@@ -122,6 +130,26 @@ def recorded_result_for(
     return str(results[step_index].get("detail") or "")
 
 
+def recorded_sources_for(
+    recorded: list[dict[str, Any]], *, step_index: int, tool: str
+) -> list[dict[str, Any]] | None:
+    """第 `step_index` 次工具调用**已记录的制度来源**，没有则 None。
+
+    与 `recorded_result_for` 用同一套下标与同一道"工具名必须一致"的校验 ——
+    两个函数各写一遍比对逻辑，迟早会有一遍漏掉工具名（那正是串味的来源）。
+    """
+    calls = [item for item in recorded if item.get("kind") == "tool_call"]
+    results = [item for item in recorded if item.get("kind") == "tool_result"]
+    if step_index >= len(calls) or step_index >= len(results):
+        return None
+    if calls[step_index].get("tool") != tool:
+        return None
+    rows = results[step_index].get("sources")
+    if not isinstance(rows, list):
+        return None
+    return [item for item in rows if isinstance(item, dict)]
+
+
 def should_reuse(
     recorded: list[dict[str, Any]], *, step_index: int, tool: str
 ) -> Reuse:
@@ -148,7 +176,12 @@ def should_reuse(
                 f"而模型这次要调 {tool!r} —— 轨迹分叉，不复用"
             ),
         )
-    return Reuse(reuse=True, detail=detail, reason=f"第 {step_index + 1} 步已跑过，复用记录")
+    return Reuse(
+        reuse=True,
+        detail=detail,
+        reason=f"第 {step_index + 1} 步已跑过，复用记录",
+        sources=recorded_sources_for(recorded, step_index=step_index, tool=tool),
+    )
 
 
 def is_stale(*, status: str, age_seconds: float, stale_after_seconds: float) -> bool:

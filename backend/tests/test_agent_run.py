@@ -26,6 +26,7 @@ from app.domain.agent_run import (
     is_stale,
     next_step_index,
     recorded_result_for,
+    recorded_sources_for,
     should_reuse,
 )
 
@@ -158,6 +159,48 @@ def test_call_without_result_is_not_reused() -> None:
     decision = should_reuse(orphan, step_index=0, tool="list_my_purchase_requests")
     assert decision.reuse is False
     assert recorded_result_for(orphan, step_index=0, tool="list_my_purchase_requests") is None
+
+
+# ------------------------------------------- ③.5 复用时**来源也要跟着回来**
+
+
+def _call_with_sources(tool: str, detail: str, sources: list[dict]) -> list[dict]:
+    """一对带 `sources` 的记录（`search_policy` 才会产出来源）。"""
+    pair = _call(tool, detail)
+    pair[1]["sources"] = sources
+    return pair
+
+
+def test_reuse_brings_back_the_recorded_sources() -> None:
+    """复用时必须把**上次查到的制度片段**一起还回来。
+
+    ⚠️ 漏了它不会报错：回答里的 `[6]` 还在，但最终 `sources` 里没有第 6 片 ——
+    用户看到一条引用、点不到出处，而所有校验都是绿的。
+    """
+    sources = [
+        {"number": 6, "chunk_id": "chunk-a", "doc_title": "紧急采购办法", "content": "五个工作日"},
+        {"number": 7, "chunk_id": "chunk-b", "doc_title": "供应商管理办法", "content": "三家比价"},
+    ]
+    recorded = _call_with_sources("search_policy", "查制度 2 片", sources)
+    decision = should_reuse(recorded, step_index=0, tool="search_policy")
+    assert decision.reuse is True
+    assert decision.sources == sources
+
+
+def test_sources_are_not_taken_from_a_different_tool() -> None:
+    """工具名对不上时**来源也不能复用** —— 与"结果不能复用"同一条判据。
+
+    否则会拿 A 的制度片段当 B 的依据，而编号依然对得上（串味的最坏形态）。
+    """
+    recorded = _call_with_sources("search_policy", "查制度 1 片", [{"number": 6}])
+    assert recorded_sources_for(recorded, step_index=0, tool="list_my_purchase_requests") is None
+    assert recorded_sources_for(recorded, step_index=0, tool="search_policy") == [{"number": 6}]
+
+
+def test_no_sources_key_yields_none() -> None:
+    """老记录没有 `sources` 字段（加这个功能之前落库的）→ 返回 None，不抛。"""
+    assert recorded_sources_for(_call("a_tool", "结果"), step_index=0, tool="a_tool") is None
+
 
 
 # ------------------------------------------------------------------ ④ 卡住的 RUNNING

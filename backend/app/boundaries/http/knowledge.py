@@ -143,6 +143,9 @@ def knowledge_coordinator(session: SessionDep) -> KnowledgeCoordinator:
         min_score=settings.knowledge_min_score,
         # "依据够不够硬"的第二道线（三档判据，见 `_should_use_agent`）
         strong_score=settings.knowledge_strong_score,
+        # 检索范围前缀。**生产留空**；只有 `scripts\knowledge_eval.py` 会把它设成 `EVAL-`，
+        # 让质量门禁在自己的语料池里打分（见 `Settings.knowledge_source_prefix`）。
+        source_prefix=settings.knowledge_source_prefix,
         # 价格表：用于成本核算。**配了本地模型也要写一条 `0,0`** ——
         # "确实不花钱"与"不知道花多少"在数据里必须区分（见 `domain/cost.py`）。
         price_config=settings.knowledge_llm_prices,

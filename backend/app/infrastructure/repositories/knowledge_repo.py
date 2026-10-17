@@ -206,11 +206,15 @@ class KnowledgeRepository:
 
     # ------------------------------------------------------------------ 检索（要害 SQL）
 
-    async def current_doc_ids(self, *, now: datetime | None = None) -> list[uuid.UUID]:
+    async def current_doc_ids(
+        self, *, now: datetime | None = None, source_key_prefix: str | None = None
+    ) -> list[uuid.UUID]:
         """**当前生效版本**的文档 id 列表（每个 `source_key` 取版本最大的那一版）。
 
         只算 `status = READY` 的：还在切分中的文档没有片段，把它算进来
         会让"检索范围"包含一个空文档（无影响但没意义）；失败的更不该算。
+
+        `source_key_prefix` 给了就只算这批来源键（评测用，见 `search_chunks`）。
         """
         moment = now or datetime.now(UTC)
         statement = (
@@ -223,6 +227,10 @@ class KnowledgeRepository:
             .distinct(KnowledgeDocRecord.source_key)
             .order_by(KnowledgeDocRecord.source_key, KnowledgeDocRecord.version.desc())
         )
+        if source_key_prefix:
+            statement = statement.where(
+                KnowledgeDocRecord.source_key.like(f"{source_key_prefix}%")
+            )
         return list((await self.session.scalars(statement)).all())
 
     async def search_chunks(
@@ -232,17 +240,25 @@ class KnowledgeRepository:
         top_k: int,
         embedding_model: str | None = None,
         now: datetime | None = None,
+        source_key_prefix: str | None = None,
     ) -> list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]]:
         """按余弦距离取最近的 `top_k` 片。返回 `(片段, 文档, 距离)`。
 
         `embedding_model` 给了就只在这批模型的文档里检索 —— 换模型时旧向量必须重灌，
         而混着检索的结果**不可比**（距离没有意义，排序变成噪声），且不报错。
         所以这里宁可能力弱一点（只检索当前模型），也不要给出静默变差的结果。
+
+        `source_key_prefix` 把检索范围**缩到一批来源键**上（例如评测的 `EVAL-`）。
+        它存在的理由见 `Settings.knowledge_source_prefix`：
+        **门禁的分母必须是固定的**，否则"多灌了几份制度"会被读成"检索变差了"。
+        语义只是 `LIKE '前缀%'`，不解析、不校验 —— 前缀里带 `_` 或 `%`
+        会被 SQL 当成通配符，这是**故意不处理**的：那是内部约定的前缀，
+        真需要通配语义时反而方便（也不影响"缩窄"这个安全方向）。
         """
         if len(query_embedding) != VECTOR_DIM:
             raise ValueError(f"查询向量维度 {len(query_embedding)} 应为 {VECTOR_DIM}")
 
-        doc_ids = await self.current_doc_ids(now=now)
+        doc_ids = await self.current_doc_ids(now=now, source_key_prefix=source_key_prefix)
         if not doc_ids:
             # 一条文档都没有时**不要**走到 SQL：`= ANY('{}')` 虽然能跑，
             # 但提前返回能让上层日志里出现"没有可用文档"而不是"检索到 0 条"

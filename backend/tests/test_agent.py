@@ -124,10 +124,12 @@ def actor() -> Principal:
 async def collect(script: list[Any], **kwargs: Any) -> tuple[list[AgentStep], AgentResult]:
     steps: list[AgentStep] = []
     result: AgentResult | None = None
+    #: 允许传一个**已构造好的**假模型进来：有些断言要看它看到了什么消息
+    chat_model = kwargs.pop("chat_model", None) or ScriptedChat(script)
     async for item in run_agent(
         question=kwargs.pop("question", "我提过哪些申请？"),
         actor=kwargs.pop("actor", None) or actor(),
-        chat_model=ScriptedChat(script),
+        chat_model=chat_model,
         purchase=kwargs.pop("purchase", None) or FakePurchase(),
         approval=kwargs.pop("approval", None) or FakeApproval(),
         **kwargs,
@@ -369,3 +371,131 @@ def test_mutating_tool_is_marked_and_stops_before_execution() -> None:
     mutating = [spec for spec in tool_specs() if spec.mutating]
     assert mutating, "本阶段应当有一个写工具（建草稿）"
     assert all(spec.name == "create_purchase_draft" for spec in mutating)
+
+
+# ---------------------------------------------------------------- 查制度工具（search_policy）
+
+
+class FakePolicySearcher:
+    """按剧本返回制度片段的假检索器。编号按调用顺序接着分配（与真实实现同规则）。"""
+
+    def __init__(self, batches: list[list[dict[str, Any]]] | None = None) -> None:
+        self._batches = batches or []
+        self.queries: list[tuple[str, int]] = []
+        self.assigned: list[dict[str, Any]] = []
+
+    async def __call__(self, query: str, limit: int) -> Any:
+        from app.application.tools import ToolOutcome
+
+        self.queries.append((query, limit))
+        index = min(len(self.queries) - 1, len(self._batches) - 1) if self._batches else 0
+        rows = self._batches[index] if self._batches else []
+        fresh: list[dict[str, Any]] = []
+        for row in rows:
+            item = {**row, "number": 6 + len(self.assigned), "chunk_id": row.get("chunk_id")}
+            self.assigned.append(item)
+            fresh.append(item)
+        return ToolOutcome(
+            ok=True,
+            payload={"count": len(fresh), "passages": fresh},
+            summary=f"查制度 {len(fresh)} 片",
+            sources=fresh,
+        )
+
+
+def _passage(chunk_id: str, content: str) -> dict[str, Any]:
+    return {
+        "chunk_id": chunk_id,
+        "doc_id": "doc-1",
+        "doc_title": "紧急采购管理办法",
+        "doc_version": 1,
+        "chunk_no": 1,
+        "content": content,
+        "score": 0.81,
+    }
+
+
+def test_policy_tool_is_opt_in() -> None:
+    """`search_policy` **默认不暴露**：没有知识库那一层的调用方不该看到一个假工具。"""
+    from app.application.tools import tool_specs
+
+    assert "search_policy" not in [spec.name for spec in tool_specs()]
+    assert "search_policy" in [spec.name for spec in tool_specs(include_policy=True)]
+
+
+def test_policy_tool_schema_rejects_out_of_range_limit() -> None:
+    """`limit` 的硬上界写在 schema 里 —— 模型调不大，于是拖不进整本的上下文。"""
+    from app.application.tools import MAX_POLICY_PASSAGES, search_policy_spec
+
+    spec = search_policy_spec()
+    cleaned, problems = check_arguments(spec, {"query": "紧急采购"})
+    assert not problems and cleaned["query"] == "紧急采购"
+    _, problems = check_arguments(
+        spec, {"query": "紧急采购", "limit": MAX_POLICY_PASSAGES + 1}
+    )
+    assert problems, "超过上界必须被拒（否则一次调用能把整本制度拖进上下文）"
+    _, problems = check_arguments(spec, {"query": "紧急采购", "extra": 1})
+    assert problems, "未知字段一律拒绝（与其它工具同一条纪律）"
+
+
+async def test_policy_tool_results_reach_the_model_and_the_sources() -> None:
+    """调 `search_policy`：片段进模型上下文，**同时**作为来源返回给上层。
+
+    两件事都必须在：
+      · 进模型上下文 → 它才答得出条款
+      · 作为 `sources` 出去 → 回答里的 `[6]` 才验得过、界面上才点得到出处
+    """
+    searcher = FakePolicySearcher([[_passage("chunk-a", "紧急采购需在五个工作日内提交事后说明")]])
+    chat = ScriptedChat(
+        [
+            ("", [("search_policy", {"query": "紧急采购 事后说明"})]),
+            ("依据[6]，应在五个工作日内提交事后说明。", []),
+        ]
+    )
+    steps, result = await collect(
+        [
+            ("", [("search_policy", {"query": "紧急采购 事后说明"})]),
+            ("依据[6]，应在五个工作日内提交事后说明。", []),
+        ],
+        chat_model=chat,
+        search_policy=searcher,
+    )
+    assert searcher.queries == [("紧急采购 事后说明", 3)], "默认取 3 片"
+    assert [step.kind for step in steps] == ["tool_call", "tool_result"]
+    assert [item["chunk_id"] for item in result.sources] == ["chunk-a"]
+    assert result.sources[0]["number"] == 6
+    # 片段原文必须真的进了模型上下文（回灌的是 JSON 里的 passages）
+    tool_messages = [m for m in chat.calls[-1] if m.role == "tool"]
+    assert any("五个工作日" in (m.content or "") for m in tool_messages)
+
+
+async def test_policy_tool_absent_without_searcher() -> None:
+    """没给检索器时**不暴露**该工具 —— 模型会得到"没有这个工具"并自行调整。"""
+    steps, result = await collect(
+        [
+            ("", [("search_policy", {"query": "紧急采购"})]),
+            ("系统里没有查到。", []),
+        ]
+    )
+    detail = " ".join(step.detail for step in steps)
+    assert "未知工具" in detail and "search_policy" in detail
+    assert result.sources == []
+
+
+async def test_policy_tool_without_searcher_fails_loudly() -> None:
+    """**装配错了要炸，不能静默回空。**
+
+    回空会表现成"查了，但制度里没有这条规定" —— 与"装配漏了检索器"
+    在输出上完全一样，而后者是 bug。
+    """
+    from app.application.tools import run_tool, tool_specs
+
+    with pytest.raises(NotImplementedError):
+        await run_tool(
+            name="search_policy",
+            arguments={"query": "紧急采购"},
+            specs=tool_specs(include_policy=True),
+            actor=actor(),
+            purchase=FakePurchase(),
+            approval=FakeApproval(),
+        )
