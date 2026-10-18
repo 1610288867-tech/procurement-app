@@ -58,7 +58,7 @@
 | # | 事项 | 验收项（可复核） | 状态 |
 | --- | --- | --- | --- |
 | 13.1 | `CAT-IT` 审批策略与制度对齐 | `CAT-IT` 矩阵 4/4 通过；策略版本 +1 有留痕 | ✅ 2026-10-17（策略改四档，v1→v2） |
-| 13.2 | `0111`「笔记本」品类定性 | 明确它是**残留**还是**业务数据**；残留→清掉并回查 0；业务数据→补齐审批策略使其 4/4 通过 | ⏳ 待你定（`code=0111` 无测试前缀，策略缺部门主管） |
+| 13.2 | `0111`「笔记本」品类定性 | 明确它是**残留**还是**业务数据**；残留→清掉并回查 0；业务数据→补齐审批策略使其 4/4 通过 | ✅ 2026-10-18 **按残留清掉**（你批准）。清前查证：`created_at=2026-10-02 20:15:56`，比种子品类（`CAT-IT`/`CAT-OFFICE`，10-03 15:52:33 同毫秒批量插入）**早 19 小时**；`form_schema={}` 而种子有完整 schema；**申请 0 / 预算 0 引用**；全仓搜 `笔记本` 只命中 `tools.py` 一句示例文案、搜 `0111` 无命中；测试品类码都带前缀（`TCAT-`/`TCAT-PAGE-`/`SELFCHECK-`）→ 判定为**开发期手工冒烟数据**。删除前把整行（含策略 JSON）导出到 `backend/.tmp/deleted-category-0111.json`（`.tmp/` 已 gitignore），可据此还原。删除后：`remaining_0111=0`、品类剩 `CAT-IT`/`CAT-OFFICE`、矩阵两者均 **4/4** |
 | 13.3 | 组合根：`coordinators/` 不再直接依赖会话工厂 | `Get-ChildItem app\application\coordinators -Recurse \| Select-String "from app\.database import"` **0 命中**；协调者里 `SessionFactory(` **0 处调用**（只允许出现在解释性注释里）；新增 [app/infrastructure/runtime.py](backend/app/infrastructure/runtime.py) 作为唯一注入点；回归全绿 | ✅ 2026-10-18（`purchase` 改注入 `new_session`、`knowledge` 改成 session 必填） |
 | 13.4 | 清理脚本认新表 | `testdata_cleanup.py` 能清 `clauses`（判据：**出处制度要删** 或 **确认人是测试账号**，取并集）；残留回查里多出"条款"一项 | ✅ 2026-10-18（回查 7 项，实测 `条款: 0`；种子条款 6 条未被误删） |
 | 13.5 | 文档口径对齐 | `RISKS#6`、`AI-评测baseline` 门禁口径、`MAP` 环境坑 15–17 均已更新；`node scripts\检查文档链接.mjs` 0 断链 | ✅ 2026-10-17 |
