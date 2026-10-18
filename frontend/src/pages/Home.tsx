@@ -21,6 +21,7 @@ import { useMe } from "../api/hooks/useAuth";
 import { useRequests } from "../api/hooks/useRequests";
 import { useSuppliers } from "../api/hooks/useCatalog";
 import { Card, Loading, PageHeader, Stat } from "../components/ui";
+import { canFulfill as canFulfillByRole, canSeeBudgets as canSeeBudgetsByRole } from "../lib/roles";
 
 /** 一项检查：左边名称，右边状态值。 */
 function CheckItem({ label, value }: { label: string; value: string }) {
@@ -65,17 +66,10 @@ function Workbench() {
   const suppliers = useSuppliers();
 
   const canRequest = Boolean(me.data?.department_id);
-  const isFinanceOrAdmin = Boolean(
-    me.data?.roles.some((role) => role === "FINANCE" || role === "ADMIN"),
-  );
+  // M14.2：这三条判断都引 `lib/roles.ts` —— 与 App.tsx 菜单、router.tsx 守卫同源。
+  const isFinanceOrAdmin = canSeeBudgetsByRole(me.data?.roles);
   const isAdmin = Boolean(me.data?.roles.includes("ADMIN"));
-  // M10：履约三个角色之一 —— 与 `App.tsx` 的菜单判断、`router.tsx` 的路由守卫同源。
-  const canFulfill = Boolean(
-    me.data?.roles.some(
-      (role) =>
-        role === "PROCUREMENT" || role === "RECEIVER" || role === "FINANCE",
-    ),
-  );
+  const canFulfill = canFulfillByRole(me.data?.roles);
 
   // 只取姓名里的"姓 + 名"（后端存的是全名），问好用全名略显生硬
   const name = me.data?.full_name ?? "";

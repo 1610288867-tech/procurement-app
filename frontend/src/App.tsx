@@ -28,6 +28,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useLogout, useMe } from "./api/hooks/useAuth";
+import { canFulfill as canFulfillByRole, canSeeBudgets as canSeeBudgetsByRole } from "./lib/roles";
 import AppRoutes from "./router";
 
 const queryClient = new QueryClient({
@@ -122,19 +123,14 @@ function Sidebar() {
   // "菜单里有、点进去被拦"或反过来的错配。
   const canRequest = me.isSuccess && Boolean(me.data?.department_id);
   // 预算看板（M7）是**只读**的：财务与管理员的职责里都包含"看钱"，
-  // 而改钱仍然只走管理员那条路径。判据与路由守卫的角色列表必须同源。
-  const canSeeBudgets =
-    me.isSuccess &&
-    Boolean(me.data?.roles.some((role) => role === "FINANCE" || role === "ADMIN"));
+  // 而改钱仍然只走管理员那条路径。判据与路由守卫的角色列表必须同源 ——
+  // 所以两处都引同一份 `lib/roles.ts`（M14.2 收口）。
+  const canSeeBudgets = me.isSuccess && canSeeBudgetsByRole(me.data?.roles);
 
   // 「履约工作台」（M10）：三个履约角色之一可见。
   // ⚠️ 这条判断与 `router.tsx` 里那条路由守卫的**角色列表必须同源** ——
-  // 两处不一致的表现是"菜单上有、点进去说无权限"（或反过来）。
-  // 所以两边都写同一组字面量，改的时候一起改。
-  const FULFILLMENT_ROLES = ["PROCUREMENT", "RECEIVER", "FINANCE"] as const;
-  const canFulfill =
-    me.isSuccess &&
-    Boolean(me.data?.roles.some((role) => FULFILLMENT_ROLES.includes(role as never)));
+  // 以前两边各写一份字面量、靠注释提醒"一起改"，现在都引 `lib/roles.ts`。
+  const canFulfill = me.isSuccess && canFulfillByRole(me.data?.roles);
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-5 border-line bg-section p-4 md:sticky md:top-0 md:h-screen md:w-64 md:border-r md:p-5">

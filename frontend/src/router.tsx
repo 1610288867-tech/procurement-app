@@ -12,6 +12,7 @@
 import { Route, Routes } from "react-router-dom";
 
 import RequireAuth from "./components/RequireAuth";
+import { BUDGET_ROLES, FULFILLMENT_ROLES } from "./lib/roles";
 import Chat from "./pages/Chat";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
@@ -96,7 +97,7 @@ export default function AppRoutes() {
       <Route
         path="/budgets"
         element={
-          <RequireAuth roles={["FINANCE", "ADMIN"]}>
+          <RequireAuth roles={[...BUDGET_ROLES]}>
             <BudgetBoard />
           </RequireAuth>
         }
@@ -111,7 +112,7 @@ export default function AppRoutes() {
       <Route
         path="/fulfillment"
         element={
-          <RequireAuth roles={["PROCUREMENT", "RECEIVER", "FINANCE"]}>
+          <RequireAuth roles={[...FULFILLMENT_ROLES]}>
             <Fulfillment />
           </RequireAuth>
         }

@@ -40,6 +40,7 @@ from app.boundaries.http import requests as requests_api
 from app.config import get_settings
 from app.database import SessionFactory
 from app.errors import BusinessError
+from app.infrastructure.audit_sink import record_denied_attempt
 
 settings = get_settings()
 
@@ -84,13 +85,34 @@ async def observability_middleware(request: Request, call_next):
 
 @app.exception_handler(BusinessError)
 async def business_error_handler(request: Request, exc: BusinessError) -> JSONResponse:
+    """业务错误 → 统一错误体。
+
+    **403 额外留痕**（M14）：越权/越级/无权被拒时必须留下"谁、什么时候、
+    想动什么"。以前这类事件只在访问日志里有一行 `status=403`，
+    既没有 actor 也没有原因 —— 事后查不到"谁在反复试探"。
+
+    只记 403 不记 404：本项目把"不在可见范围内"统一返回 404，
+    若 404 也留痕，"id 打错一位"会和"试探别人的单"长得一模一样（见记录层说明）。
+    """
+    request_id = getattr(request.state, "request_id", None)
+    if exc.status_code == 403:
+        await record_denied_attempt(
+            request_id=request_id,
+            actor_id=getattr(request.state, "actor_id", None),
+            actor_role=getattr(request.state, "actor_role", None),
+            method=request.method,
+            path=request.url.path,
+            status_code=exc.status_code,
+            code=exc.code,
+            detail=exc.message,
+        )
     return JSONResponse(
         status_code=exc.status_code,
         content={
             "error": {
                 "code": exc.code,
                 "message": exc.message,
-                "request_id": getattr(request.state, "request_id", None),
+                "request_id": request_id,
             }
         },
     )

@@ -13,9 +13,9 @@
 | --- | --- | --- | --- | --- |
 | 1 | **`application/coordinators/` 直接 import `app.database`** | 分层不够干净：用例层直接依赖会话工厂。M5 起就存在 | 无（纯结构债，不影响行为） | 引入组合根（`infrastructure/runtime.py`）时收口 |
 | 2 | **没有建号 HTTP 端点** | `seed.py` / `m6_smoke.py` / `regression_probes.py` 都**直连库**建账号 → 脚本要带数据库凭据；换环境就得改脚本 | 无 | 需要时（已多次"再碰一次"） |
-| 3 | **被拒的尝试不留痕**（越权 403 / 越级 403 / 无权操作） | 出事时查不到"谁试过"；OWASP 把"日志与监控不足"列为十大风险之一 | 只有 403 状态码，无审计记录 | 新增独立审计事件表，字段 `actor/action/resource/timestamp/result=DENIED/request_id`。**不要混进 `request_events`**（那是申请人看的时间线） |
+| 3 | ~~被拒的尝试不留痕~~（越权 403 / 越级 403 / 无权操作） | 出事时查不到"谁试过"；OWASP 把"日志与监控不足"列为十大风险之一 | ✅ **已补**（2026-10-18，M14.1）：`denied_attempts` 表（`actor_id` / `actor_role` / `method` / `path` / `status_code` / `code` / `detail` / `request_id` / `occurred_at`）+ `infrastructure/audit_sink.py` 独立事务写入。**只记 403 不记 404**（404 同时表示"不存在"与"不可见"，噪声会淹掉信号）；`actor_id` **故意不建外键**（删账号不该抹掉越权痕迹）。探针「接缝③」与 `tests/test_denied_audit.py` 两条用例守着 | ✅ 已收口（原定 M14.1） |
 | 4 | **`payments` 没有退款/冲正** | 付错了只能线下处理，系统里没有反向流程 | 无 | 要加的是**新状态**（`REFUNDED`）+ 反向流水，**不是改 `PAID` 的语义** |
-| 5 | **履约工作台可见性判断写在三处**（侧边栏菜单 / 路由守卫 / 首页快捷入口） | 三处不一致的表现是"菜单上有、点进去说无权限" | ✅ 有三条浏览器断言专门守它 | 收成一处常量（如 `lib/roles.ts` 导出 `FULFILLMENT_ROLES` 与 `canFulfill(roles)`） |
+| 5 | ~~履约工作台可见性判断写在三处~~（侧边栏菜单 / 路由守卫 / 首页快捷入口） | 三处不一致的表现是"菜单上有、点进去说无权限" | ✅ **已收成一处**（2026-10-18，M14.2）：`frontend/src/lib/roles.ts` 导出 `FULFILLMENT_ROLES` / `BUDGET_ROLES` / `canFulfill()` / `canSeeBudgets()`，`App.tsx`（菜单）、`router.tsx`（两处守卫）、`pages/Home.tsx`（快捷入口）全部改为引用。原先靠注释提醒"三处一起改"，现在改一处即可；三条浏览器断言仍在 | ✅ 已收口（原定 M14.2） |
 | 6 | ~~远端 LLM 那条路没被真实调用过~~ | — | ✅ **已不再是缺口**（2026-10-17 核实）：`backend/.env` 指向本机 Ollama 的 OpenAI 兼容端点（`http://127.0.0.1:11434/v1`），`OpenAiCompatibleChat` 已被**真实调用多次**（"我提过哪些采购申请？" 7.3 秒答出 3 张单；"紧急采购事后说明" 2.1 秒带引用）。**仍未验证的是"真云端"**（鉴权头、限流、长连接、按 token 计费）—— 那要等有真实密钥 | 有云端密钥时 |
 | 7 | ~~前端还没有"确认创建"按钮~~ | — | ✅ **已补**（[frontend/src/pages/Chat.tsx](frontend/src/pages/Chat.tsx)：`confirmation_token` 与 `draft` 原样回传给 `POST /api/v1/chat/confirm-draft`） | — |
 | 8 | **`invoices` 作废没有"撤销作废"** | 作废错了只能再登记一张 | 对发票来说这是对的（号可复用） | 若将来要"作废需要审批"，在 `void_invoice` **前面**加一道待办，而不是改这里的判定 |

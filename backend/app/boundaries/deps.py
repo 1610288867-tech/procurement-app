@@ -44,7 +44,13 @@ async def get_current_user(request: Request, session: SessionDep) -> Principal:
     raw = request.cookies.get(ACCESS_COOKIE)
     if not raw:
         raise UnauthorizedError("请先登录")
-    return await auth_coordinator(session).principal_from_token(raw)
+    user = await auth_coordinator(session).principal_from_token(raw)
+    # 记在 request.state 上，供 main.py 的异常处理器写"被拒留痕"（M14）。
+    # 放在这里而不是各路由里：**每个**受保护请求都会经过这里，
+    # 而越权恰恰发生在"进到了路由/依赖、然后被拒"之后。
+    request.state.actor_id = user.id
+    request.state.actor_role = ",".join(sorted(user.roles)) or None
+    return user
 
 
 CurrentUser = Annotated[Principal, Depends(get_current_user)]

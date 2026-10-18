@@ -78,6 +78,7 @@ from app.infrastructure.records.approval import (  # noqa: E402
     ApprovalTaskRecord,
 )
 from app.infrastructure.records.attachment import AttachmentRecord  # noqa: E402
+from app.infrastructure.records.audit import DeniedAttemptRecord  # noqa: E402
 from app.infrastructure.records.auth import UserRecord  # noqa: E402
 from app.infrastructure.records.catalog import (  # noqa: E402
     BudgetRecord,
@@ -620,6 +621,18 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
         else:
             print("  孤儿附件文件：0 个")
 
+        # ---- 被拒留痕（M14）：清掉"账号已不存在"的孤儿痕迹 ----
+        # `denied_attempts.actor_id` 故意没有外键（删账号不该抹掉越权痕迹），
+        # 代价是测试账号被删后，它撞出来的 403 会留成一批"谁都不指向"的行。
+        # 这里**只清孤儿**：actor 还在的记录一条不动（那是真实审计数据）。
+        # 返回值不用：这里只关心"删到了几条"，回查那一步会给出结果。
+        await session.execute(
+            delete(DeniedAttemptRecord).where(
+                DeniedAttemptRecord.actor_id.is_not(None),
+                DeniedAttemptRecord.actor_id.not_in(select(UserRecord.id)),
+            )
+        )
+
         # ---- 回查：残留必须为 0 ----
         leftover = {
             "品类": (
@@ -668,6 +681,22 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
             ).scalar_one(),
             # Agent 运行也要回查：它是**唯一**一条"删不掉也不报错"的链路
             # （`actor_id` 是 RESTRICT），不回查就只会看到"账号残留 0"却不知道为什么。
+            # 被拒留痕也要回查：它的 actor_id 没有外键，删账号**不会报错**，
+            # 只会留下一批指向已不存在账号的行 —— 不回查就永远看不见。
+            "被拒留痕": (
+                await session.execute(
+                    select(func.count())
+                    .select_from(DeniedAttemptRecord)
+                    .where(
+                        or_(
+                            DeniedAttemptRecord.actor_id.is_not(None)
+                            & DeniedAttemptRecord.actor_id.not_in(
+                                select(UserRecord.id)
+                            )
+                        )
+                    )
+                )
+            ).scalar_one(),
             "Agent 运行": (
                 await session.execute(
                     select(func.count()).select_from(AgentRunRecord).where(agent_run_filter)

@@ -13,7 +13,7 @@
 | | 内容 |
 | --- | --- |
 | 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） |
-| **当前在做** | **M13 · 收口 —— 5 项全绿**（13.1 CAT-IT 策略四档 / 13.2 `0111` 按残留清掉 / 13.3 组合根 / 13.4 清理脚本认 `clauses` / 13.5 文档口径）。**下一步 M14 · 审计与内控补强**（14.1 被拒尝试留痕 + 14.2 可见性收一处） |
+| **当前在做** | **M14 · 审计与内控 —— 2 项全绿**（14.1 `denied_attempts` 被拒留痕 / 14.2 可见性收进 `lib/roles.ts`）。**下一步 M15 · A′ 闭环**（15.1 提交时比对 / 15.2 偏差报告 / 15.3 一键修正 / 15.4 演示脚本） |
 | 之后依次 | M14 审计与内控 → M15 A′ 闭环 → M16 功能补齐 → M17 容灾加固 → M18 压测与总验收 |
 | 明确不做 | M12 桌面壳与移动端、多 Agent、MCP、部分收货、拆单、PDF 制度、视觉回归（理由见 [DECISIONS.md](DECISIONS.md) 第七节） |
 
@@ -23,12 +23,12 @@
 
 | 维度 | 数值 | 证据 |
 | --- | --- | --- |
-| 后端源码 | **91** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
-| 数据表 | **27** 张（ORM 模型，含 `agent_runs`） | `records/*.py` 里的 `__tablename__` |
-| 迁移 | **20** 个，head = `d0223fe41315` | `alembic heads` |
+| 后端源码 | **98** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
+| 数据表 | **28** 张（ORM 模型，含 `agent_runs` / `denied_attempts`） | `records/*.py` 里的 `__tablename__` |
+| 迁移 | **21** 个，head = `c4a9e2f17b83` | `alembic heads` |
 | HTTP 接口 | **59** 条路径 / **70** 个操作 | `app.openapi()["paths"]` |
-| 前端源码 | **38** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
-| 测试 | `pytest -m ""` **712 passed** | 实跑 |
+| 前端源码 | **39** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
+| 测试 | `pytest -m ""` **767 passed** | 实跑 |
 | 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-17） |
 | 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-17 重启后复验） | 见下面第四节「已核实的两件事」 |
 
@@ -37,13 +37,13 @@
 ```
 三条分层自查        命中 0 处（自证探针通过）
 pytest -m ""        712 passed
-ruff + mypy         0 问题 / 91 files
+ruff + mypy         0 问题 / 98 files
 前端 tsc            0 错误
 前端 vitest         28 passed
 前端 build          built
 确保前后端在跑       （不在就起，最多等 90 秒）
 m6_smoke.py         19/19
-regression_probes   21/21
+regression_probes   22/22
 浏览器自检.mjs      17/17
 m11-知识库实测.mjs   6/6
 窄屏自检.mjs        20/20（375×812）

@@ -67,8 +67,8 @@
 
 | # | 事项 | 验收项 | 状态 |
 | --- | --- | --- | --- |
-| 14.1 | **被拒尝试留痕**（越权 403 / 越级 403 / 无权） | 新增审计事件表（`actor/action/resource/timestamp/result=DENIED/request_id`），**不混进 `request_events`**；探针新增一条"403 之后审计表里有记录" | ⏳ |
-| 14.2 | 履约可见性判断收成一处 | 前端只保留一个常量来源（`lib/roles.ts`）；现有 3 条浏览器断言全绿 | ⏳ |
+| 14.1 | **被拒尝试留痕**（越权 403 / 越级 403 / 无权） | 新增审计事件表（`actor/action/resource/timestamp/result=DENIED/request_id`），**不混进 `request_events`**；探针新增一条"403 之后审计表里有记录" | ✅ 2026-10-18。新表 `denied_attempts`（迁移 `c4a9e2f17b83`，无外键、只追加），字段 `actor_id/actor_role/method/path/status_code/code/detail/request_id/occurred_at`；写入走 `infrastructure/audit_sink.py` 的**独立事务**（拒绝发生时业务事务正在回滚，跟着回滚等于没记），失败只记 warning、不把 403 变成 500（fail-open）。挂点在 `main.py` 的 `BusinessError` 处理器（`status_code == 403`），actor 由 `deps.get_current_user` 写进 `request.state`。**刻意只记 403 不记 404**：404 同时表示"不存在"与"不可见"，两者不可区分，记了就是噪声。验证：`tests/test_denied_audit.py` 2 条（403 留痕字段全对 / 404 不留痕）+ 探针「接缝③」（用响应头 `request_id` 反查，actor/路径/缺哪个角色全对）+ `testdata_cleanup.py` 增加"孤儿痕迹"清理与回查。探针 21 → **22/22 全绿** |
+| 14.2 | 履约可见性判断收成一处 | 前端只保留一个常量来源（`lib/roles.ts`）；现有 3 条浏览器断言全绿 | ✅ 2026-10-18。新增 `frontend/src/lib/roles.ts`（`FULFILLMENT_ROLES` / `BUDGET_ROLES` / `canFulfill()` / `canSeeBudgets()`），`App.tsx` 菜单、`router.tsx` 两处守卫（`/budgets`、`/fulfillment`）、`pages/Home.tsx` 快捷入口全部改为引用 —— 原先三处各写一份字面量、靠注释提醒"一起改"。`npx tsc --noEmit` 无错、`vitest` 28 条通过 |
 
 ### M15 · A′ 闭环（差异化主线）
 

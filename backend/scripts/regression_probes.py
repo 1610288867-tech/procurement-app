@@ -286,6 +286,7 @@ def cleanup(
         ApprovalFlowRecord,
         ApprovalTaskRecord,
     )
+    from app.infrastructure.records.audit import DeniedAttemptRecord  # noqa: PLC0415
     from app.infrastructure.records.auth import UserRecord  # noqa: PLC0415
     from app.infrastructure.records.catalog import (  # noqa: PLC0415
         BudgetRecord,
@@ -319,6 +320,14 @@ def cleanup(
                     )
                 ).all()
             )
+            # 被拒留痕（M14）：只删 probe- 账号撞出来的那些。
+            # 真实使用留下的痕迹不动 —— 那是审计数据，不该被"清理测试数据"顺手抹掉。
+            denied = await session.execute(
+                delete(DeniedAttemptRecord).where(
+                    DeniedAttemptRecord.actor_id.in_(user_ids or [None])
+                )
+            )
+            counts["被拒留痕"] = denied.rowcount or 0
             # 申请：本轮的 + 任何由 probe- 账号提交的（上一轮中途失败会留下它们）
             doomed = select(PurchaseRequestRecord.id).where(
                 or_(
@@ -513,6 +522,54 @@ def main() -> int:
             other_patch.status_code == 404,
             "撞③续：别人改我的草稿 → 404（可见范围外一律当不存在）",
             f"HTTP {other_patch.status_code}",
+        )
+
+        # ============================================================ 接缝③：被拒必须留痕（M14）
+        # 留痕的价值全在"事后查得到谁想动什么"，所以不只看有没有一行：
+        # 用响应头里的 request_id 反查，把 actor / 路径 / 原因都对上。
+        denied = other.get("/api/v1/admin/categories")
+        denied_request_id = denied.headers.get("X-Request-Id", "")
+
+        async def read_denied() -> Any:
+            from sqlalchemy import select as _select_denied  # noqa: PLC0415
+
+            from app.database import SessionFactory as _SessionFactoryDenied  # noqa: PLC0415
+            from app.infrastructure.records.audit import (  # noqa: PLC0415
+                DeniedAttemptRecord,
+            )
+            from app.infrastructure.records.auth import UserRecord  # noqa: PLC0415
+
+            async with _SessionFactoryDenied() as session:
+                row = (
+                    await session.execute(
+                        _select_denied(DeniedAttemptRecord).where(
+                            DeniedAttemptRecord.request_id == denied_request_id
+                        )
+                    )
+                ).scalar_one_or_none()
+                actor = (
+                    await session.execute(
+                        _select_denied(UserRecord.id).where(
+                            UserRecord.username == other_name
+                        )
+                    )
+                ).scalar_one_or_none()
+                return (row, actor)
+
+        denied_row, actor_id = (
+            _run_db(read_denied) if denied_request_id else (None, None)
+        )
+        check(
+            denied.status_code == 403
+            and denied_row is not None
+            and denied_row.actor_id is not None
+            and denied_row.actor_id == actor_id
+            and denied_row.actor_role == "REQUESTER"
+            and denied_row.path == "/api/v1/admin/categories"
+            and "ADMIN" in denied_row.detail,
+            "接缝③：越权 403 → 库里留一条痕（谁 / 什么路径 / 缺哪个角色都对得上）",
+            f"HTTP {denied.status_code} request_id={denied_request_id} "
+            f"row={None if denied_row is None else f'{denied_row.actor_role} {denied_row.path} {denied_row.detail}'}",
         )
 
         # ============================================================ 撞②：差额必须显式释放
