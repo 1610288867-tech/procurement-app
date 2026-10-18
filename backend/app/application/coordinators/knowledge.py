@@ -62,7 +62,6 @@ from app.application.ports import (
     UnitOfWork,
 )
 from app.application.tools import agent_used_tools
-from app.database import SessionFactory
 from app.domain.agent_run import RESUMABLE_STATUSES, RUN_FINISHED
 from app.domain.chunking import chunk_text, normalize_text
 from app.domain.citation_support import (
@@ -381,11 +380,22 @@ class KnowledgeCoordinator:
         #: Agent 运行记录（M12++）。**用请求那个会话** —— `agent_runs.session_id`
         #: 外键指向 `chat_sessions`，而那个会话行是 `_prepare` 在同一次请求里
         #: 刚建、还没提交的；独立会话看不到它，插入会直接外键违约（实测撞到过，
-        #: 见 `_agent_run` 的说明）。传 `None` 时才退回自己开会话 ——
-        #: 那条路只在"没有请求会话"的离线脚本里成立。
+        #: 见 `_agent_run` 的说明）。
+        #:
+        #: ⚠️ **`session` 现在必填**（原来是 `session or SessionFactory()`）：
+        #: 那个回退是为了"离线脚本没有请求会话"这一种情况，代价是**用例层
+        #: 直接 import 了会话工厂**（RISKS 第一节第 1 条）。现在改成缺了就直接报错 ——
+        #: 装配点只有 `build_knowledge_coordinator` 一处，它一直都会传。
+        #: 宁可启动就炸，也不要留一条"悄悄自己开会话"的暗路：
+        #: 那条路与外键（`agent_runs.session_id`）的要求本身就冲突，实测撞过。
+        if session is None:
+            raise RuntimeError(
+                "KnowledgeCoordinator 需要请求会话（`session`）—— "
+                "请走 build_knowledge_coordinator 装配，不要绕过它"
+            )
         from app.infrastructure.repositories.agent_run_repo import AgentRunRepository
 
-        self._run_repo = AgentRunRepository(session or SessionFactory())
+        self._run_repo = AgentRunRepository(session)
 
     # ------------------------------------------------------------------ 文档入库
 

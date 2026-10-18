@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +37,6 @@ from app.application.ports import (
     RequestEventView,
     UnitOfWork,
 )
-from app.database import SessionFactory
 from app.domain import events as event_types
 from app.domain.attachments import (
     AttachmentError,
@@ -103,6 +102,7 @@ class PurchaseCoordinator:
         attachments: AttachmentRepositoryPort | None = None,
         objects: ObjectStorePort | None = None,
         image_decoder: ImageDecoder | None = None,
+        new_session: Callable[[], Any] | None = None,
     ) -> None:
         self._requests = requests
         self._events = events
@@ -119,6 +119,14 @@ class PurchaseCoordinator:
         self._attachments = attachments
         self._objects = objects
         self._image_decoder = image_decoder
+        #: 开新会话的能力（回读主单要用）。由边界层注入
+        #: （实现见 `infrastructure/runtime.py`）。
+        #:
+        #: **为什么是注入而不是 import**：用例层不该认识"会话工厂"这种东西。
+        #: 更实际的是可替换性 —— 测试、脚本、只读账号都能给不同的实现。
+        #: 没注入时**报错而不是静默退回模块单例**：静默退回会让"装配漏了"
+        #: 表现成"回读偶尔读到旧状态"，而那正是当初踩过的坑。
+        self._new_session = new_session
 
     # ------------------------------------------------------------------ 可见范围
 
@@ -1123,8 +1131,17 @@ class PurchaseCoordinator:
         在旧的 `expire_all()` 方案上还踩了第二个坑：异步会话里惰性刷新会抛
         `MissingGreenlet`，而它被 503 处理器当成了"数据库不可用"。
         新开会话最直接：它没有任何缓存，读到的必然是已提交的真实状态。
+
+        ⚠️ `new_session` 是**注入**的（实现见 `infrastructure/runtime.py`）。
+        没注入就报错，**不退回模块单例** —— 静默退回会让"装配漏了"表现成
+        "回读偶尔读到旧状态"，而这恰恰是这段代码存在的理由。
         """
-        async with SessionFactory() as session:
+        if self._new_session is None:
+            raise RuntimeError(
+                "回读主单需要新会话，但构造 PurchaseCoordinator 时没有注入 new_session —— "
+                "检查装配处（见 app/infrastructure/runtime.py）"
+            )
+        async with self._new_session() as session:
             reader = PurchaseCoordinator(
                 requests=PurchaseRepository(session),
                 events=RequestEventRepository(session),
@@ -1132,6 +1149,8 @@ class PurchaseCoordinator:
                 idempotency=self._idempotency,
                 uow=session,
                 budgets=BudgetRepository(session),
+                # 把同一个能力传下去：嵌套的 reader 将来若也要回读，不该再缺它
+                new_session=self._new_session,
             )
             record, _, _ = await reader.get_request_detail(
                 request_id=request_id,

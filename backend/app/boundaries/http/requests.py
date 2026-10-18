@@ -38,6 +38,7 @@ from app.infrastructure.repositories.budget_repo import BudgetRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
+from app.infrastructure.runtime import new_session as runtime_new_session
 
 router = APIRouter(prefix="/api/v1/requests", tags=["采购申请"])
 
@@ -58,6 +59,9 @@ def purchase_coordinator(session: SessionDep) -> PurchaseCoordinator:
       落在同一个事务里 —— 建链失败（例如某级缺人）时状态也会一起回滚。
     - 附件（M9）三件套：仓库 + 本地对象存储 + 图片解码器。解码器在这里注入
       （而不是让 domain 去 import Pillow），根目录来自 `settings.upload_dir`。
+    - `new_session`（组合根里的 `new_session`）：提交成功后回读主单要用
+      **一个新会话**（条件更新不刷新会话缓存）。这个能力以前是协调者自己
+      `import app.database` 拿的，现在由这里注入 —— 用例层不再认识会话工厂。
     """
     settings = get_settings()
     return PurchaseCoordinator(
@@ -70,6 +74,7 @@ def purchase_coordinator(session: SessionDep) -> PurchaseCoordinator:
         uow=session,
         budgets=BudgetRepository(session),
         approval=approval_coordinator(session),
+        new_session=runtime_new_session,
         attachments=AttachmentRepository(session),
         objects=LocalObjectStore(Path(settings.upload_dir)),
         image_decoder=decode_image,

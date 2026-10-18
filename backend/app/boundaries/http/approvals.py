@@ -38,6 +38,7 @@ from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.infrastructure.repositories.user_repo import UserRepository
+from app.infrastructure.runtime import new_session as runtime_new_session
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["审批"])
 
@@ -330,6 +331,8 @@ async def get_flow(
     申请人因此也能看到"自己卡在谁那里"。
     """
     # 复用采购的可见范围校验：范围外直接 404
+    # ⚠️ `new_session` 也必须给：不回读、但这一个协调者是**同一个类的实例**，
+    # 少了它将来任何一条回读路径都会在运行期才报错（见 purchase 里那段说明）。
     purchase = PurchaseCoordinator(
         requests=PurchaseRepository(session),
         events=RequestEventRepository(session),
@@ -339,6 +342,7 @@ async def get_flow(
         ),
         uow=session,
         budgets=BudgetRepository(session),
+        new_session=runtime_new_session,
     )
     await purchase.get_request_detail(
         request_id=request_id,

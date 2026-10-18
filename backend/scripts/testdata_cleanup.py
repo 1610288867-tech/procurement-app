@@ -85,6 +85,7 @@ from app.infrastructure.records.catalog import (  # noqa: E402
     DepartmentRecord,
     PurchaseCategoryRecord,
 )
+from app.infrastructure.records.clause import ClauseRecord  # noqa: E402
 from app.infrastructure.records.knowledge import (  # noqa: E402
     ChatMessageRecord,
     ChatSessionRecord,
@@ -434,6 +435,21 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                 )
             ).rowcount or 0
 
+        # ---- ②a0 条款（A′）：**必须在删制度文档与账号之前** ----
+        # 两条外键性质不同，缺一条处置就会出错：
+        #   · `clauses.confirmed_by` 是 **RESTRICT** —— 不显式删，删测试账号会被挡住，
+        #     而报错指向 clauses，与"我在清账号"这件事看起来很遥远；
+        #   · `clauses.source_chunk_id` 是 **SET NULL** —— 只靠它的话，制度文档删了
+        #     条款还在，出处变成空指针，而覆盖矩阵**仍会把它当生效条款去比对**（静默算错）。
+        # 判据取并集：**出处那份制度要删** 或 **确认人是待删账号**。
+        clause_filter = or_(
+            ClauseRecord.source_doc_id.in_(knowledge_doc_ids or [None]),
+            ClauseRecord.confirmed_by.in_(user_ids or [None]),
+        )
+        counts["条款"] = (
+            await session.execute(delete(ClauseRecord).where(clause_filter))
+        ).rowcount or 0
+
         # ---- ②a 知识库与问答（M11）与 Agent 运行（M12++）----
         # 顺序由外键决定，**不能调**：
         #   消息 → 会话（`chat_sessions.user_id` 是 RESTRICT，会话不清掉就删不了账号）；
@@ -669,6 +685,14 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                             ]
                         )
                     )
+                )
+            ).scalar_one(),
+            # 条款按**同一个判据**回查（出处文档要删 / 确认人是测试账号）。
+            # 不做这条回查的话，"删了制度但条款还在"这种状态会被矩阵当成
+            # 生效条款继续比对 —— 而那是最难发现的一类算错。
+            "条款": (
+                await session.execute(
+                    select(func.count()).select_from(ClauseRecord).where(clause_filter)
                 )
             ).scalar_one(),
         }
