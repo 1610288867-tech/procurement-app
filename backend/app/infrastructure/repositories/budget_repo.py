@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.domain.budget_policy import BudgetSettlement, settlement
-from app.domain.enums import TX_RELEASE, TX_RESERVE, TX_SPEND
+from app.domain.enums import TX_REFUND, TX_RELEASE, TX_RESERVE, TX_SPEND
 from app.errors import ConflictError
 from app.infrastructure.records.catalog import (
     BudgetRecord,
@@ -245,6 +245,31 @@ class BudgetRepository:
             return False
         await self._append(
             budget_id=budget_id, request_id=request_id, kind=TX_SPEND, amount_fen=amount_fen
+        )
+        return True
+
+    async def refund(
+        self, *, budget_id: uuid.UUID, request_id: uuid.UUID, amount_fen: int
+    ) -> bool:
+        """退款冲正（M16 / 16.2）：已花 → 可用，并写一条 `REFUND` 流水。
+
+        与 `spend` 正好反向，但**方向不是对称的**：`spend` 动的是"预留 → 已花"，
+        这里动的是"已花 → 可用"，`amount_reserved` 完全不动 ——
+        钱已经付过，预留那一段早在 `settle()` 里结清了。
+
+        守卫是 `amount_spent >= amount`：退的钱不能超过这个预算已经花掉的钱。
+        返回 `False` 说明预算行与付款账**对不上**（例如另一条路径已经退过），
+        调用方应当 409 而不是把差额补出去 —— 这里不适合"尽力而为"。
+        """
+        applied = await self._apply(
+            budget_id=budget_id,
+            guard=BudgetRecord.amount_spent >= amount_fen,
+            values={"amount_spent": BudgetRecord.amount_spent - amount_fen},
+        )
+        if not applied:
+            return False
+        await self._append(
+            budget_id=budget_id, request_id=request_id, kind=TX_REFUND, amount_fen=amount_fen
         )
         return True
 

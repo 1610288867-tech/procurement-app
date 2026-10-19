@@ -223,6 +223,7 @@ class ApprovalCoordinator:
                             "role": step.role,
                             "mode": MODE_ALL,
                             "assignee_id": candidate.id,
+                            "clause_key": step.clause_key,
                         }
                     )
             else:
@@ -232,6 +233,7 @@ class ApprovalCoordinator:
                         "role": step.role,
                         "mode": MODE_SINGLE,
                         "assignee_id": None,
+                        "clause_key": step.clause_key,
                     }
                 )
         return planned

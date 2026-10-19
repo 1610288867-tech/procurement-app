@@ -205,6 +205,12 @@ function Sidebar() {
             <NavItem to="/admin/knowledge" icon="book">
               知识库
             </NavItem>
+            {/* M15：制度落地 = 条款对策略的比对结果。
+                放在管理员组而不是申请人那边：它暴露的是"策略哪里漏了"，
+                那是管理员要修的东西，不是申请人的行动依据。 */}
+            <NavItem to="/admin/policy-coverage" icon="doc">
+              制度落地
+            </NavItem>
           </>
         )}
       </nav>
@@ -266,6 +272,11 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   { match: /^\/admin\/suppliers$/, label: "供应商管理", parent: { label: "管理员", to: "/" } },
   { match: /^\/admin\/budgets$/, label: "预算", parent: { label: "管理员", to: "/" } },
   { match: /^\/admin\/knowledge$/, label: "知识库", parent: { label: "管理员", to: "/" } },
+  {
+    match: /^\/admin\/policy-coverage$/,
+    label: "制度落地",
+    parent: { label: "管理员", to: "/" },
+  },
 ];
 
 function TopBar() {

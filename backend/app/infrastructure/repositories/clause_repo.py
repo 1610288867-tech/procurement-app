@@ -27,10 +27,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, cast
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.clause import ClauseSpec
@@ -41,6 +41,20 @@ from app.infrastructure.records.clause import ClauseRecord
 class ClauseRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def db_clock(self) -> datetime:
+        """数据库的"现在"。
+
+        条款的时间窗**只认数据库时钟**，不认 `datetime.now()`：
+        `created_at` 来自服务端默认值 `now()`，Python 进程与数据库是两个时钟。
+        实测两者差 4ms 就够让 `effective_from < created_at` 这种"不该发生"
+        的断言偶发失败（M15 回归第 4 次就是它）—— 同一个时间语义只允许一个时钟。
+
+        用 `clock_timestamp()` 而不是 `now()`：后者是**事务开始**时刻，同一个
+        事务里连开两版会拿到同一个值，而 `ck_clauses_effective_window` 要求
+        旧版的 `effective_to` **严格大于** 旧版的 `effective_from`。
+        """
+        return cast(datetime, await self.session.scalar(select(func.clock_timestamp())))
 
     # ------------------------------------------------------------------ 写
 
@@ -118,11 +132,17 @@ class ClauseRepository:
                 f"条款 {record.clause_key} 第 {record.version} 版已经结束，不能再确认"
             )
 
-        moment = now or datetime.now(UTC)
+        moment = now if now is not None else await self.db_clock()
         if supersede_previous:
             previous = await self._active_version(record.clause_key, exclude_id=record.id)
             if previous is not None:
-                # 边界严丝合缝：旧版结束的时刻就是新版开始的时刻
+                # 边界严丝合缝：旧版结束的时刻就是新版开始的时刻。
+                # 但 `ck_clauses_effective_window` 要求**严格大于** —— 两次确认落
+                # 在同一微秒时（时钟分辨率所限，实测偶发），直接写会得到
+                # `effective_to == effective_from` 被数据库拒绝、表现为 500。
+                # 往后推 1µs：新版晚一刻生效，仍没有任何一刻两版同时有效。
+                if moment <= previous.effective_from:
+                    moment = previous.effective_from + timedelta(microseconds=1)
                 previous.effective_to = moment
                 # ⚠️ **必须先 flush 再确认新版**（实测撞过 `uq_clauses_active_confirmed`）。
                 # 不在这里断一下，两条 UPDATE 会进同一批，而 SQLAlchemy 的工作单元
@@ -151,7 +171,7 @@ class ClauseRepository:
         previous = await self._active_version(clause_key)
         if previous is None:
             return 0
-        previous.effective_to = effective_to or datetime.now(UTC)
+        previous.effective_to = effective_to or await self.db_clock()
         await self.session.flush()
         return 1
 
@@ -168,7 +188,7 @@ class ClauseRepository:
           · `effective_from <= now`     —— 还没到生效时刻的版本不算；
           · `effective_to IS NULL OR > now` —— 已结束的旧版不算。
         """
-        moment = now or datetime.now(UTC)
+        moment = now if now is not None else await self.db_clock()
         statement = (
             select(ClauseRecord)
             .where(
@@ -180,6 +200,19 @@ class ClauseRepository:
                 ),
             )
             .order_by(ClauseRecord.clause_key)
+        )
+        return list((await self.session.scalars(statement)).all())
+
+    async def list_all(self, *, limit: int = 200) -> list[ClauseRecord]:
+        """全部条款（含**未确认的候选**），新→旧。
+
+        确认接口的列表要用它：待确认的候选恰恰是还没进 `list_active` 的那些，
+        只看生效版本会让"抽取完了等人确认"这一步在界面上无从下手。
+        """
+        statement = (
+            select(ClauseRecord)
+            .order_by(ClauseRecord.created_at.desc(), ClauseRecord.clause_key)
+            .limit(limit)
         )
         return list((await self.session.scalars(statement)).all())
 

@@ -26,6 +26,7 @@ import RequestNew from "./pages/requester/RequestNew";
 import AdminBudgets from "./pages/admin/Budgets";
 import AdminCategories from "./pages/admin/Categories";
 import AdminKnowledge from "./pages/admin/Knowledge";
+import AdminPolicyCoverage from "./pages/admin/PolicyCoverage";
 import AdminSuppliers from "./pages/admin/Suppliers";
 import BudgetBoard from "./pages/finance/BudgetBoard";
 
@@ -163,6 +164,16 @@ export default function AppRoutes() {
         element={
           <RequireAuth roles={["ADMIN"]}>
             <AdminBudgets />
+          </RequireAuth>
+        }
+      />
+      {/* 制度落地（M15）：仅管理员。"哪条制度没落到策略上"是内控视角，
+          会直接暴露策略的漏洞 —— 与 `/admin/*` 其余项同一口径。 */}
+      <Route
+        path="/admin/policy-coverage"
+        element={
+          <RequireAuth roles={["ADMIN"]}>
+            <AdminPolicyCoverage />
           </RequireAuth>
         }
       />

@@ -33,6 +33,7 @@ from app.boundaries.http import (
     catalog,
     fulfillment,
     knowledge,
+    policy,
     settlement,
     sourcing,
 )
@@ -253,3 +254,4 @@ app.include_router(fulfillment.router)
 app.include_router(settlement.router)
 app.include_router(knowledge.router)
 app.include_router(admin.router)
+app.include_router(policy.router)

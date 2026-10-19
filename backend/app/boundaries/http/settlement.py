@@ -228,6 +228,10 @@ class PaymentOut(BaseModel):
     created_by: uuid.UUID
     created_at: datetime
     paid_at: datetime | None
+    #: 累计已退（M16）。可退余额 = `amount_fen - refunded_fen`。
+    #: **部分退款时 `status` 仍是 `PAID`** —— 钱没付过和钱退了一部分是两件事，
+    #: 用状态表达会丢掉"还能退多少"的依据。
+    refunded_fen: int
 
 
 class PaymentCreatedOut(BaseModel):
@@ -266,6 +270,29 @@ class PayOut(BaseModel):
 
 class FailPaymentIn(BaseModel):
     reason: str = Field(min_length=1, max_length=200)
+
+
+class RefundIn(BaseModel):
+    """一次退款。金额是**这次退多少**，不是累计 —— 分两次退就调两次接口。"""
+
+    amount_fen: int = Field(gt=0)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class RefundOut(BaseModel):
+    """退款的响应。
+
+    `refunded_fen`（累计）与 `refundable_fen`（还能退多少）都显式回给界面：
+    财务点完"退款"要立刻看到这两个数，而不是自己去减 —— 算错一次就是超退。
+    """
+
+    payment: PaymentOut
+    refund_id: uuid.UUID
+    amount_fen: int
+    refunded_fen: int
+    refundable_fen: int
+    request_status: str
+    request_version: int
 
 
 class CloseOut(BaseModel):
@@ -546,6 +573,45 @@ async def fail_payment(
         reason=payload.reason,
     )
     return PaymentCreatedOut.model_validate(record)
+
+
+@router.post(
+    "/api/v1/payments/{payment_id}/refunds",
+    response_model=RefundOut,
+    status_code=201,
+    summary="退款冲正（部分退 / 全退；退满后付款单转 REFUNDED）",
+    dependencies=[Depends(require_roles(ROLE_FINANCE))],
+    responses={
+        409: {"description": "付款单不是 PAID / 退款并发冲突 / 预算账对不上"},
+        422: {"description": "退款金额非法或超过可退余额"},
+    },
+)
+async def refund_payment(
+    payment_id: uuid.UUID,
+    payload: RefundIn,
+    user: CurrentUser,
+    session: SessionDep,
+) -> RefundOut:
+    """退款冲正（M16 / 16.2）。
+
+    三条语义要点：
+
+    1. **`PAID` 的含义不变**。部分退款后付款单仍是 `PAID`，退满才进 `REFUNDED` ——
+       "付过款"和"钱退回来了"是两个事实，用一个状态表达会让报表失真。
+    2. **每次退款都单独一行 `payment_refunds`**，并写 `REFUND_COMPLETED` 事件。
+       只留累计数的话，"退了几次、每次为什么退"只能靠回忆。
+    3. **预算同时冲正**（`amount_spent` 减、写 `REFUND` 流水）。
+       只改付款单不改预算，会让"已花"永远比实际多出一笔已退的钱。
+    """
+    body = await settlement_coordinator(session).refund(
+        payment_id=payment_id,
+        amount_fen=payload.amount_fen,
+        reason=payload.reason,
+        actor_id=user.id,
+        roles=user.roles,
+        department_id=user.department_id,
+    )
+    return RefundOut.model_validate(body)
 
 
 @router.get(

@@ -21,19 +21,24 @@ from dataclasses import dataclass
 
 from app.application.ports import UnitOfWork, UserRepositoryPort, UserView
 from app.domain.permissions import ALL_ROLES, Visibility, resolve_visibility
-from app.errors import TooManyAttemptsError, UnauthorizedError
+from app.errors import BusinessError, TooManyAttemptsError, UnauthorizedError
 from app.infrastructure.login_throttle import LoginThrottle
 from app.infrastructure.security import (
     TokenError,
     TokenKind,
     create_token,
     decode_token,
+    hash_password,
     verify_password,
 )
 
 # 有效期写死在这里，不给它开关（配置项保持个位数）。
 ACCESS_TTL_SECONDS = 900  # 15 分钟
 REFRESH_TTL_SECONDS = 7 * 24 * 3600  # 7 天
+
+#: 新建账号的口令最短长度。**登录侧不校验长度**（老账号可能是更短的口令），
+#: 只有"造新账号"这一道门要求 —— 校验放在登录里会让既有账号突然登不上。
+MIN_PASSWORD_LENGTH = 8
 
 # 口令错误时对外一律用这一句，别把"用户不存在"单独说出来
 _LOGIN_FAILED = "用户名或密码不正确"
@@ -101,6 +106,71 @@ class AuthCoordinator:
             access_token=self._sign(user, kind="access", ttl=ACCESS_TTL_SECONDS),
             refresh_token=self._sign(user, kind="refresh", ttl=REFRESH_TTL_SECONDS),
         )
+
+    # ---------------------------------------------------------------- 建号
+
+    async def create_account(
+        self,
+        *,
+        username: str,
+        password: str,
+        full_name: str,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None = None,
+    ) -> tuple[UserView, list[str]]:
+        """管理员建号（M16 / 16.1）。
+
+        ============================ 三个必须在同一层解决的事 ============================
+        1. **用户名要按登录时的规则存**：`login()` 会 `strip().lower()`，
+           所以这里也存小写 —— 否则建出来的账号用输入的大写永远登不上，
+           而且报错是"用户名或密码不正确"，指向口令而不是用户名。
+        2. **口令走同一套哈希**：`hash_password` 就是登录时
+           `verify_password` 的对应函数。换一种哈希等于建出一个登不上的号。
+        3. **重名交给数据库唯一约束**（`UserRepository.create_user` 已经翻了 409），
+           不在这里"先查再插"：并发建同一个名字时只有唯一约束挡得住。
+
+        角色先做**形状校验**（认不认识、去重、保持顺序），再落库；
+        未知角色直接 422 —— 悄悄丢掉的话，建号看起来成功、人却审不了任何单子。
+        """
+        normalized = username.strip().lower()
+        if not normalized:
+            raise BusinessError(
+                "用户名不能为空", status_code=422, code="INVALID_USERNAME"
+            )
+        if len(password) < MIN_PASSWORD_LENGTH:
+            raise BusinessError(
+                f"口令至少 {MIN_PASSWORD_LENGTH} 位",
+                status_code=422,
+                code="WEAK_PASSWORD",
+            )
+
+        cleaned: list[str] = []
+        unknown: list[str] = []
+        for raw in roles:
+            role = raw.strip().upper()
+            if role not in ALL_ROLES:
+                unknown.append(raw)
+            elif role not in cleaned:
+                cleaned.append(role)
+        if unknown:
+            raise BusinessError(
+                "不认识的角色：" + "、".join(unknown), status_code=422, code="INVALID_ROLE"
+            )
+        if not cleaned:
+            raise BusinessError(
+                "新建账号至少要有一个角色", status_code=422, code="NO_ROLE"
+            )
+
+        user = await self._users.create_user(
+            username=normalized,
+            password_hash=hash_password(password),
+            full_name=full_name.strip(),
+            department_id=department_id,
+        )
+        for role in cleaned:
+            await self._users.add_role(user_id=user.id, role=role)
+        await self._uow.commit()
+        return user, cleaned
 
     # ---------------------------------------------------------------- 凭令牌
 

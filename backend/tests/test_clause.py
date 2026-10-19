@@ -19,6 +19,9 @@ import pytest
 
 from app.domain.approval_engine import PROBE_AMOUNTS_FEN
 from app.domain.clause import (
+    COVERAGE_GAP,
+    COVERAGE_IMPLEMENTED,
+    COVERAGE_UNVERIFIABLE,
     DEVIATION_EXTRA,
     DEVIATION_MATCH,
     DEVIATION_MISSING,
@@ -32,6 +35,7 @@ from app.domain.clause import (
     ClauseSpec,
     amount_bound,
     check_clause,
+    classify_coverage,
     classify_deviation,
     clause_key_is_valid,
     probe_amounts,
@@ -314,3 +318,66 @@ def test_clause_key_rejects_shapes_that_would_split_one_clause_into_many() -> No
     assert not clause_key_is_valid("")
     assert not clause_key_is_valid(None)
     assert not clause_key_is_valid("A" * 65)  # 超长
+
+
+# ------------------------------------------------------------------ ⑤ 覆盖分类
+
+#: 只在 0 元就有 GM 的策略 —— 用来制造"某品类满足、某品类不满足"
+GM_ONLY_POLICY = {
+    "steps": [
+        {"order": 10, "role": "GM", "mode": "SINGLE", "when": {"gte": ["amount_fen", 0]}},
+    ],
+    "skip_when_framework_contract": False,
+}
+
+
+def test_coverage_without_any_policy_is_unverifiable_not_ok() -> None:
+    """库里一条策略都没有时"没查出缺口"只说明没得比 —— 它是最容易被读成"都落到位了"的时刻。"""
+    item = classify_coverage(clause(roles=("DEPT_MANAGER",)), [])
+    assert item.status == COVERAGE_UNVERIFIABLE
+    assert item.reason and "还没有任何品类" in item.reason
+    assert not item.ok
+
+
+def test_coverage_for_a_clause_without_roles_is_unverifiable() -> None:
+    item = classify_coverage(clause(roles=()), [("CAT-A", AMOUNT_POLICY)])
+    assert item.status == COVERAGE_UNVERIFIABLE
+    # 原因来自 `PROBLEM_NO_REQUIRED_ROLES` 的 detail（中文句子，不锚字符串常量）
+    assert item.reason, "不可机械核查必须给出原因"
+    assert not item.ok
+
+
+def test_coverage_implemented_when_every_probed_amount_has_the_role() -> None:
+    """DEPT_MANAGER 在 0 元起就出现 → 每个探测金额上都成立。"""
+    item = classify_coverage(
+        clause(threshold=0, roles=("DEPT_MANAGER",)), [("CAT-A", AMOUNT_POLICY)]
+    )
+    assert item.status == COVERAGE_IMPLEMENTED
+    assert item.ok
+    assert not item.gaps
+    assert item.probed_fen, "结论强弱取决于探过哪些金额，不能不报"
+
+
+def test_coverage_gap_names_the_policy_and_the_missing_role() -> None:
+    """缺口必须指到具体品类与缺失的角色 —— 用户下一句要问的就是"哪个品类漏了"。"""
+    item = classify_coverage(clause(threshold=0, roles=("GM",)), [("CAT-A", AMOUNT_POLICY)])
+    assert item.status == COVERAGE_GAP
+    assert [gap.policy_code for gap in item.gaps] == ["CAT-A"]
+    assert "GM" in item.gaps[0].detail
+    assert not item.ok
+
+
+def test_one_non_compliant_policy_makes_the_whole_clause_a_gap() -> None:
+    """只要有一个品类的策略走短链，这条规定就没有"落到策略上"（少一个品类就是少一道审批）。"""
+    item = classify_coverage(
+        clause(threshold=0, roles=("GM",)),
+        [("CAT-A", AMOUNT_POLICY), ("CAT-B", GM_ONLY_POLICY)],
+    )
+    assert item.status == COVERAGE_GAP
+    assert [gap.policy_code for gap in item.gaps] == ["CAT-A"]
+
+
+def test_unverifiable_wins_over_gap() -> None:
+    """"查不了"与"查出来缺"是两件事：前者不能计入缺口，否则缺口数会虚高。"""
+    item = classify_coverage(clause(roles=()), [("CAT-A", AMOUNT_POLICY)])
+    assert item.status == COVERAGE_UNVERIFIABLE

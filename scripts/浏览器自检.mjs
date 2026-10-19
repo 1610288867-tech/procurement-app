@@ -351,6 +351,30 @@ async function main() {
       check("C3 新建预算（填 1000 元）→ 列表显示 ¥1,000.00（界面元、库里分）", true);
     }
 
+    // ---------- C4/M15：制度落地页（覆盖矩阵） ----------
+    // 这一页的数字来自"条款 × 全部品类策略"的联合判断：tsc 通过只说明形状对，
+    // 不说明它真能渲染出三类结论 —— 所以用真浏览器过一遍，并确认菜单里有入口。
+    await page.send("Page.navigate", { url: APP + "/admin/policy-coverage" });
+    await waitFor(page, "!!document.querySelector('[data-testid=policy-coverage]')",
+      "制度落地页渲染");
+    await waitFor(
+      page,
+      "!!document.querySelector('[data-testid=coverage-gap]')"
+      + " && !!document.querySelector('[data-testid=coverage-unverifiable]')"
+      + " && !!document.querySelector('[data-testid=coverage-implemented]')",
+      "三类计数就绪",
+      15000,
+    );
+    const coverageCounts = await page.evaluate(expr(
+      "return ['gap','unverifiable','implemented'].map(function(k){"
+      + "  var el=document.querySelector('[data-testid=coverage-'+k+']');"
+      + "  return k+'='+(el?el.textContent.trim():'?');});",
+    ));
+    const adminMenuWithCoverage = await page.evaluate(menuItemsExpr);
+    check("C4 制度落地页区分三类（已实现/不可核查/缺口），且管理员菜单里有入口",
+      adminMenuWithCoverage.indexOf("制度落地") >= 0 && coverageCounts.length === 3,
+      coverageCounts.join(" ") + " 菜单=" + adminMenuWithCoverage.join("/"));
+
     // ---------- A7. 预算看板（M7）：只读页面，财务与管理员可见 ----------
     // 这里用刚在 C3 建的那条预算做锚点：它由界面创建 → 看板由另一个接口读回来，
     // 两个接口对不上时这一条就会红。
@@ -564,7 +588,7 @@ async function main() {
 
 // 只在**直接运行**时跑：这样文件可以被 import 进来单测它的纯逻辑
 // （`waitFor` 的重试语义是"容错不能放松断言"，必须能对着假页面验）。
-// ⚠️ 没有这行守卫的话，任何 import 都会启动一整个无窗口 Edge 跑完 17 项检查。
+// ⚠️ 没有这行守卫的话，任何 import 都会启动一整个无窗口 Edge 跑完 18 项检查。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
     .then((code) => process.exit(code))

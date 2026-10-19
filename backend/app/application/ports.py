@@ -14,8 +14,9 @@
 from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
+from app.domain.clause import ClauseSpec
 from app.domain.permissions import RequestScope
 
 
@@ -135,6 +136,8 @@ class UserView(Protocol):
     department_id: Any
     active: bool
     token_version: int
+    #: 建号接口要把它回给管理员（"这个号是什么时候建的"），**不是**密码相关字段
+    created_at: Any
 
 
 class UserRepositoryPort(Protocol):
@@ -582,6 +585,8 @@ class ApprovalTaskView(Protocol):
     comment: str | None
     version: int
     created_at: datetime
+    #: 这一级落实的条款（M15.3）；没绑条款的历史/普通步骤为 None。
+    clause_key: str | None
 
 
 class ApprovalRepositoryPort(Protocol):
@@ -668,6 +673,25 @@ class ApprovalRepositoryPort(Protocol):
         self, *, flow_id: Any, except_task_id: Any | None = None
     ) -> int: ...
 
+    async def list_clause_deviations(self) -> Sequence["ClauseTaskRow"]: ...
+
+
+class ClauseTaskRow(TypedDict):
+    """偏差报告的一行原料：某个申请上"某一级任务"的角色，以及该申请的锚定条款。
+
+    同一张申请会被展开成多行（每个 clause_key × 每一级任务），
+    聚合交给应用层 —— 把判定留在 Python 里，才测得动。
+    """
+
+    request_id: Any
+    request_code: str
+    request_title: str
+    request_status: str
+    flow_status: str
+    clause_key: str
+    role: str
+    task_status: str
+
 
 class UserDirectoryPort(Protocol):
     """按角色找审批候选人（M6）。
@@ -726,3 +750,50 @@ class BudgetLedgerPort(Protocol):
     async def release(
         self, *, budget_id: Any, request_id: Any, amount_fen: int
     ) -> bool: ...
+
+
+# ---------------------------------------------------------------- 条款（M15）
+
+
+class ClauseView(Protocol):
+    """一条条款（覆盖矩阵与确认接口的展示/判定输入）。"""
+
+    id: Any
+    clause_key: str
+    version: int
+    requirement: str
+    source_quote: str
+    required_roles: list[str]
+    condition: dict
+    testable: bool
+    testable_reason: str | None
+    confirmed_at: datetime | None
+    confirmed_by: Any
+    effective_from: datetime
+    effective_to: datetime | None
+    created_at: datetime
+
+
+class ClauseRepositoryPort(Protocol):
+    """条款的读取与"人确认"入口（M15）。
+
+    写候选（机器抽取）不在这个端口里：唯一的写入方是离线脚本 `extract_clauses.py`，
+    在线接口只允许**确认**。把两者混在一起，等于给"机器抽出来就生效"开了后门。
+    """
+
+    async def list_all(self, *, limit: int = 200) -> Sequence[ClauseView]: ...
+
+    async def list_active(self, *, now: datetime | None = None) -> Sequence[ClauseView]: ...
+
+    async def get(self, clause_id: Any) -> ClauseView | None: ...
+
+    async def confirm(
+        self,
+        clause_id: Any,
+        *,
+        confirmed_by: Any,
+        now: datetime | None = None,
+        supersede_previous: bool = True,
+    ) -> ClauseView: ...
+
+    def to_spec(self, record: Any) -> ClauseSpec: ...

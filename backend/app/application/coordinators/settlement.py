@@ -45,14 +45,20 @@ from sqlalchemy.exc import IntegrityError
 
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import UnitOfWork
-from app.domain.enums import RequestStatus
+from app.domain.enums import PAYMENT_PAID, RequestStatus
 from app.domain.events import (
     INVOICE_ADDED,
     INVOICE_VOIDED,
     PAYMENT_COMPLETED,
     PAYMENT_CREATED,
     PAYMENT_FAILED,
+    REFUND_COMPLETED,
     REQUEST_CLOSED,
+)
+from app.domain.payment_refund import (
+    CODE_STATE_BROKEN,
+    RefundError,
+    plan_refund,
 )
 from app.domain.permissions import needs_department_subtree, resolve_request_scope
 from app.domain.settlement_policy import (
@@ -954,6 +960,123 @@ class SettlementCoordinator:
             "request_version": request.version,
         }
 
+    # ------------------------------------------------------------------ 退款（M16 / 16.2）
+
+    async def refund(
+        self,
+        *,
+        payment_id: uuid.UUID,
+        amount_fen: int,
+        reason: str | None,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+    ) -> dict[str, Any]:
+        """退款冲正：**钱退回一部分或全部，但这张单子发生过的事实不变**。
+
+        顺序与 `pay()` 同一个道理，**先抢权再动账**：
+
+            ① 付款单存在 + 主单在可见范围内
+            ② 状态必须是 `PAID`（`PENDING` 没得退；`REFUNDED` 已退满）
+            ③ 纯函数 `plan_refund` 算"可退多少、退完是什么状态"（422 的判据）
+            ④ **条件更新** `refunded_fen`（乐观锁 + `<= amount` 守卫），输 → 409
+            ⑤ 写一行 `payment_refunds`（账本要能回答"哪几笔、为什么"）
+            ⑥ 预算冲正：`amount_spent -= 本次退款`，写 `REFUND` 流水
+            ⑦ 事件 `REFUND_COMPLETED`（状态不变）
+            ⑧ commit
+
+        **为什么状态要等"退满"才进 `REFUNDED`**：部分退款之后这张单子仍是已付款，
+        只是钱少了一部分。把第一次部分退款就标成 `REFUNDED`，
+        会让"还能不能再退"这件事失去依据，也会让报表把部分退当成全退。
+
+        **为什么退款额要减 `amount_spent` 而不是加 `amount_reserved`**：
+        结算是 `预留 → 已花`，钱真的离开了预算；退回来是"已花 → 可用"。
+        退回预留等于假装这笔钱还没付过，那会让"本月已花"虚低。
+        """
+        payment = await self._payments.get(payment_id)
+        if payment is None:
+            raise NotFoundError(f"付款单不存在：{payment_id}")
+
+        request = await self._require_visible_request(
+            request_id=payment.request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
+        if payment.status != PAYMENT_PAID:
+            raise ConflictError(
+                f"这张付款单现在是 {payment.status}，不能退款"
+                "（只有已付款（PAID）的付款单可以退；退满后状态是 REFUNDED）"
+            )
+
+        try:
+            plan = plan_refund(
+                paid_fen=int(payment.amount),
+                refunded_before_fen=int(payment.refunded_fen),
+                requested_fen=amount_fen,
+            )
+        except RefundError as exc:
+            if exc.code == CODE_STATE_BROKEN:
+                # 账已经自相矛盾（已退 > 实付、或负数）：这不是调用方的错，
+                # 但也不能继续算下去 —— 继续算只会把错误放大
+                raise ConflictError(f"付款单的退款账不自洽：{exc}") from exc
+            raise BusinessError(str(exc), status_code=422, code=exc.code) from exc
+
+        if not await self._payments.apply_refund(
+            payment_id,
+            amount_fen=plan.requested_fen,
+            refunded_before_fen=plan.refunded_before_fen,
+        ):
+            raise ConflictError("这张付款单的退款已被其他人处理，或可退余额不足，请刷新后重试")
+
+        refund_record = await self._payments.add_refund(
+            payment_id=payment_id,
+            amount_fen=plan.requested_fen,
+            reason=reason,
+            created_by=actor_id,
+        )
+
+        budget_id = request.budget_id
+        # 与 `pay()` 同一口径：M7 之前的历史单据没有预留，也就不走预算。
+        if budget_id is not None and not await self._budgets.refund(
+            budget_id=budget_id,
+            request_id=payment.request_id,
+            amount_fen=plan.requested_fen,
+        ):
+            raise ConflictError(
+                "预算已花金额不足，无法冲正（付款账与预算账可能不一致），请核对后重试"
+            )
+
+        await self._events.append(
+            request_id=payment.request_id,
+            event_type=REFUND_COMPLETED,
+            actor_id=actor_id,
+            # 主单状态不变：退款是钱的回转，不是流程的回退
+            from_status=request.status,
+            to_status=request.status,
+            payload={
+                "payment_id": str(payment.id),
+                "refund_id": str(refund_record.id),
+                "amount_fen": plan.requested_fen,
+                "refunded_fen": plan.refunded_after_fen,
+                "is_full": plan.is_full,
+                "reason": reason,
+            },
+        )
+        await self._uow.commit()
+
+        reloaded = await self._payments.get(payment_id, populate_existing=True)
+        assert reloaded is not None  # 刚更新过
+        return {
+            "payment": payment_payload(reloaded),
+            "refund_id": str(refund_record.id),
+            "amount_fen": plan.requested_fen,
+            "refunded_fen": plan.refunded_after_fen,
+            "refundable_fen": plan.remaining_after_fen,
+            "request_status": request.status,
+            "request_version": request.version,
+        }
+
     # ------------------------------------------------------------------ 归档
 
     async def close(
@@ -1112,6 +1235,9 @@ def payment_payload(record: Any) -> dict[str, Any]:
         "failure_reason": record.failure_reason,
         "created_by": str(record.created_by),
         "created_at": record.created_at.isoformat(),
+        # 累计已退：界面上"可退余额"= `amount_fen - refunded_fen`，
+        # 少这个字段财务就得自己去翻退款流水加总（加错了就是超退）
+        "refunded_fen": int(record.refunded_fen),
         "paid_at": record.paid_at.isoformat() if record.paid_at else None,
     }
 

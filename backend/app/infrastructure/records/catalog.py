@@ -19,6 +19,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -172,7 +173,15 @@ class BudgetTransactionRecord(Base):
 
     __tablename__ = "budget_transactions"
     __table_args__ = (
-        UniqueConstraint("request_id", "kind", name="uq_budget_tx_request_kind"),
+        #: `REFUND` 不在唯一约束里：部分退款可以发生多次（付 1000、退 300、再退 700），
+        #: 而账本只追加 —— 改第一行会让"当时退了多少"消失。其余三类仍然唯一。
+        Index(
+            "uq_budget_tx_request_kind",
+            "request_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("kind <> 'REFUND'"),
+        ),
         CheckConstraint(
             "kind IN (" + ", ".join(f"'{kind}'" for kind in BUDGET_TX_KINDS) + ")",
             name="ck_budget_tx_kind_known",

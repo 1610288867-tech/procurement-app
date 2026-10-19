@@ -3,7 +3,7 @@
 > **用途**：接续任务时**先读这一份**（它很短）。
 > 历史过程不写在这里 —— 阶段验收去 [PROGRESS.md](PROGRESS.md)，决策去 [DECISIONS.md](DECISIONS.md)。
 >
-> 最后更新：2026-10-17
+> 最后更新：2026-10-19
 
 ## 一、当前目标
 
@@ -12,39 +12,40 @@
 
 | | 内容 |
 | --- | --- |
-| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） |
-| **当前在做** | **M14 · 审计与内控 —— 2 项全绿**（14.1 `denied_attempts` 被拒留痕 / 14.2 可见性收进 `lib/roles.ts`）。**下一步 M15 · A′ 闭环**（15.1 提交时比对 / 15.2 偏差报告 / 15.3 一键修正 / 15.4 演示脚本） |
-| 之后依次 | M14 审计与内控 → M15 A′ 闭环 → M16 功能补齐 → M17 容灾加固 → M18 压测与总验收 |
+| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正） |
+| **当前在做** | **M16 · 功能补齐 —— 2 项全绿**（16.1 `POST /api/v1/admin/users` 建号 / 16.2 `payments` 退款冲正 + `REFUNDED`）。**下一步 M17 · 容灾加固**（验收项只在 [PROGRESS.md](PROGRESS.md)） |
+| 之后依次 | M17 容灾加固 → M18 压测与总验收 |
 | 明确不做 | M12 桌面壳与移动端、多 Agent、MCP、部分收货、拆单、PDF 制度、视觉回归（理由见 [DECISIONS.md](DECISIONS.md) 第七节） |
 
 **每个阶段的完成判据只有一条**：`.\scripts\回归验收.ps1` 退出码 0 + 该阶段验收项逐条打勾。
 
-## 二、进展（实测，截至 2026-10-17）
+## 二、进展（实测，截至 2026-10-19）
 
 | 维度 | 数值 | 证据 |
 | --- | --- | --- |
-| 后端源码 | **98** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
-| 数据表 | **28** 张（ORM 模型，含 `agent_runs` / `denied_attempts`） | `records/*.py` 里的 `__tablename__` |
-| 迁移 | **21** 个，head = `c4a9e2f17b83` | `alembic heads` |
-| HTTP 接口 | **59** 条路径 / **70** 个操作 | `app.openapi()["paths"]` |
-| 前端源码 | **39** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
-| 测试 | `pytest -m ""` **767 passed** | 实跑 |
-| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-17） |
-| 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-17 重启后复验） | 见下面第四节「已核实的两件事」 |
+| 后端源码 | **101** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
+| 数据表 | **29** 张（ORM 模型，含 `agent_runs` / `denied_attempts` / `payment_refunds`） | `records/*.py` 里的 `__tablename__` |
+| 迁移 | **24** 个，head = `a17c40f8b26e` | `python -m alembic heads` |
+| HTTP 接口 | **65** 条路径 / **76** 个操作 | `app.openapi()["paths"]` |
+| 前端源码 | **40** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
+| 测试 | `pytest -m ""` **799 passed** | 实跑 |
+| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-19） |
+| 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-19 复验） | 见下面第四节「已核实的两件事」 |
 
 **回归 14 步各自的数字**（最近一次全绿）：
 
 ```
+一键回归 14 步      exit 0（2026-10-19）
 三条分层自查        命中 0 处（自证探针通过）
-pytest -m ""        712 passed
-ruff + mypy         0 问题 / 98 files
+pytest -m ""        799 passed
+ruff + mypy         0 问题 / 101 files
 前端 tsc            0 错误
 前端 vitest         28 passed
 前端 build          built
 确保前后端在跑       （不在就起，最多等 90 秒）
 m6_smoke.py         19/19
 regression_probes   22/22
-浏览器自检.mjs      17/17
+浏览器自检.mjs      18/18
 m11-知识库实测.mjs   6/6
 窄屏自检.mjs        20/20（375×812）
 知识库评测门禁      通过（27 条 Golden QA，真 embedding）
@@ -95,9 +96,9 @@ testdata_cleanup    ✅ 干净
 
 | # | 事项 | 性质 | 说明 |
 | --- | --- | --- | --- |
-| 1 | **M13 收口**（当前阶段） | 工程级完成的第一段 | 13.1 CAT-IT ✅ / 13.5 文档口径 ✅；剩 **13.2 `0111` 定性**、**13.3 组合根**、**13.4 清理脚本认 `clauses`/`agent_runs`**。验收项见 [PROGRESS.md](PROGRESS.md) |
-| 2 | M14 → M18 | 后续五段 | 审计与内控（M14）、A′ 闭环（M15）、功能补齐（M16）、容灾加固（M17）、压测与总验收（M18）。**清单与验收项只在 [PROGRESS.md](PROGRESS.md) 里**，这里不复制 |
-| 3 | A′ 的已完成部分 | 差异化主线 | 先例调研 + `domain/clause.py` + `clauses` 表 + 抽取规则层 + 种子制度 + 4 条条款生效；**矩阵已跑出真实缺口**（见下面「四之二」）。闭环动作（接口/页面/运行时/偏差）在 **M15** |
+| 1 | **M17 · 容灾加固**（下一段） | 收尾三段 | 优雅停机、备份链路等。**验收项只在 [PROGRESS.md](PROGRESS.md)** |
+| 2 | M18 | 收尾三段 | 压测与总验收。**清单与验收项只在 [PROGRESS.md](PROGRESS.md) 里**，这里不复制 |
+| 3 | A′ 的已完成部分 | 差异化主线 | 先例调研 + `domain/clause.py` + `clauses` 表 + 抽取规则层 + 种子制度 + 4 条条款生效；缺口矩阵已跑出真实缺口（见下面「四之二」）。闭环动作（接口/页面/运行时/偏差/确认）**已在 M15 完成** |
 | 4 | 混合检索 + 重排 | **补到业界基线** | `Precision@5 = 0.500`；⚠️ 是**补基线**，不是创新（PG 内 RRF 已有现成做法）。**未排进 M13–M18**（不影响"工程级完成"的定义） |
 | 5 | 演示账号的聊天残留 | 工具卫生 | `requester`（种子演示账号）名下有会话/运行记录，清理脚本只认 `t-*` 与 `admin` → 要不要把 `requester` 也纳入"演示账号"口径，仍需你定 |
 
@@ -111,13 +112,14 @@ testdata_cleanup    ✅ 干净
 | 品类 | 实际策略（分） | 结果 |
 | --- | --- | --- |
 | `CAT-OFFICE` 办公用品 | `DEPT_MANAGER@0, DEPT_HEAD@100000, PROCUREMENT@1000000, FINANCE@1000000, GM@10000000` | **4/4 通过** |
-| `CAT-IT` 电脑设备 | `DEPT_MANAGER@0, DEPT_HEAD@500000` | **3 条缺口**：缺 PROCUREMENT、FINANCE、GM；且部门负责人门槛是 5000 元而非制度写的 1000 元 |
-| `0111` 笔记本 | `FINANCE@0, DEPT_HEAD@100000`（**没有部门主管**） | **3 条缺口**，且 `code=0111` 没有任何测试前缀，像是集成测试残留 |
+| `CAT-IT` 电脑设备 | ~~`DEPT_MANAGER@0, DEPT_HEAD@500000`~~ → 现为 `DEPT_MANAGER@0, DEPT_HEAD@100000, PROCUREMENT@1000000, FINANCE@1000000, GM@10000000`（**13.1 已从三档补到四档，v1→v2**） | **4/4 通过**（原记录：3 条缺口 —— 缺 PROCUREMENT、FINANCE、GM，且部门负责人门槛是 5000 元而非制度写的 1000 元） |
+| `0111` 笔记本 | ~~`FINANCE@0, DEPT_HEAD@100000`（没有部门主管）~~ | ✅ **按残留删除**（13.2，删前整行导出到 `backend/.tmp/deleted-category-0111.json`；原记录：3 条缺口） |
 
 > **三件事以前没有任何一处会发现**，现在一条命令就能列出来。
-> `CAT-IT` 那三条尤其要紧：它意味着"电脑设备类超过 1 万元的采购"在这套策略下
+> `CAT-IT` 那三条尤其要紧：它意味着"电脑设备类超过 1 万元的采购"在那套策略下
 > **永远不会经过采购、财务、总经理**。这是内控缺口，不是显示问题。
-> 尚未处置：改策略还是改制度，需要业务决定（见"要你定"）。
+> **两条都已处置**（13.1 补策略 / 13.2 删残留），本节保留为第一次比对的原样记录 ——
+> 处置之后的口径以 [PROGRESS.md](PROGRESS.md) 的 M13 一组为准。
 
 > **记忆链路：短期已通，长期未做。**
 > `_recent_history`（最近 3 轮，6 条消息）已接进 `run_agent` 的 `history`，
@@ -134,7 +136,7 @@ cd D:\procurement-app
 .\scripts\恢复演练.ps1                              # 真恢复进临时库 + 逐表核对行数 + 自动清理
 cd backend
 .\.venv\Scripts\python.exe scripts\knowledge_eval.py --gate    # 只看 AI 质量门禁
-.\.venv\Scripts\python.exe scripts\regression_probes.py        # 只看静默失败探针（21 项）
+.\.venv\Scripts\python.exe scripts\regression_probes.py        # 只看静默失败探针（22 项）
 ```
 
 详细过程与逐条验收证据在 [PROGRESS.md](PROGRESS.md)；"学到了什么、为什么这么选"在

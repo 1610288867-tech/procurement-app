@@ -29,7 +29,17 @@ PAYMENT_PAID = "PAID"  # 已执行付款
 #: 索引的条件是 `status <> 'FAILED'`，所以失败之后还能再建付款单 ——
 #: 普通 `UNIQUE(request_id)` 会让"允许重新发起"这条规则**根本执行不了**。
 PAYMENT_FAILED = "FAILED"
-PAYMENT_STATUSES: tuple[str, ...] = (PAYMENT_PENDING, PAYMENT_PAID, PAYMENT_FAILED)
+#: 全额退款之后的付款单（M16 / 16.2）。
+#: ⚠️ **它不是"付款失败"**，也不是"没付过"：钱确实付出去了，只是又原路退回。
+#: 所以 `PAID` 的语义没有变 —— 部分退款时状态仍是 `PAID`，
+#: 只有累计退款额等于实付额才进入这一档。金额看 `refunded_fen`，不看状态。
+PAYMENT_REFUNDED = "REFUNDED"
+PAYMENT_STATUSES: tuple[str, ...] = (
+    PAYMENT_PENDING,
+    PAYMENT_PAID,
+    PAYMENT_FAILED,
+    PAYMENT_REFUNDED,
+)
 
 # 采购申请主单状态（M5 四个 + M6 两个 + M10 履约链全部）
 STATUS_DRAFT = "DRAFT"
@@ -110,8 +120,12 @@ MODE_ALL = "ALL"
 TX_RESERVE = "RESERVE"
 TX_RELEASE = "RELEASE"
 TX_SPEND = "SPEND"
+#: 退款冲正（M16 / 16.2）：**反向流水**，把已花的额度退回可用。
+#: ⚠️ 与另外三类不同，它**可以重复出现**（部分退款可能有多次），
+#: 所以 `budget_transactions` 的唯一约束对这一档是放开的部分索引。
+TX_REFUND = "REFUND"
 
-BUDGET_TX_KINDS: tuple[str, ...] = (TX_RESERVE, TX_RELEASE, TX_SPEND)
+BUDGET_TX_KINDS: tuple[str, ...] = (TX_RESERVE, TX_RELEASE, TX_SPEND, TX_REFUND)
 
 
 # 紧急程度。规则 DSL 里会用到（`{"eq": ["urgency", "URGENT"]}`），

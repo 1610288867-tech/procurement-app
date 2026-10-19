@@ -103,6 +103,7 @@ class TaskOut(BaseModel):
     comment: str | None = None
     version: int
     created_at: datetime
+    clause_key: str | None = None
 
 
 class RequestSummaryOut(BaseModel):

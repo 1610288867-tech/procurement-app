@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.boundaries.deps import require_roles
+from app.boundaries.deps import CurrentUser, auth_coordinator, require_roles
 from app.boundaries.http.catalog import (
     BudgetOut,
     CategoryOut,
@@ -54,6 +54,12 @@ class ApprovalStepIn(BaseModel):
     mode: ApprovalMode = Field(default="SINGLE", description="SINGLE 或签 / ALL 会签")
     when: dict[str, Any] = Field(
         description="受限 DSL 条件；金额字段叫 amount_fen（单位：分），不是 amount"
+    )
+    clause_key: str | None = Field(
+        default=None,
+        max_length=64,
+        description="这一级在落实哪一条制度条款（可选）。形状由服务端再校验："
+        "大写字母数字分段、用 - 连接，如 EMERGENCY-PURCHASE-3.2",
     )
 
 
@@ -256,6 +262,89 @@ async def admin_create_budget(payload: BudgetIn, session: SessionDep) -> BudgetO
         amount_fen=payload.amount_fen,
     )
     return BudgetOut.model_validate(record)
+
+
+# ---------------------------------------------------------------- 账号（M16 / 16.1）
+
+
+#: 建号能授予的角色。**结构层就把范围卡死**：认不出的角色不该走到用例层。
+UserRole = Literal[
+    "REQUESTER",
+    "DEPT_MANAGER",
+    "DEPT_HEAD",
+    "PROCUREMENT",
+    "FINANCE",
+    "GM",
+    "RECEIVER",
+    "ADMIN",
+]
+
+
+class UserIn(BaseModel):
+    """建号入参。
+
+    `password` 只在请求里出现一次，落库的是 argon2id 哈希（与登录同一套）。
+    最小长度在这里与用例层各卡一次：边界层给人看得懂的错误，用例层挡住
+    "绕过接口直接调协调者"的路径。
+    """
+
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=1, max_length=200)
+    roles: list[UserRole] = Field(min_length=1, max_length=8)
+    department_id: uuid.UUID | None = None
+
+
+class UserOut(BaseModel):
+    """建号结果。**不回显任何口令/哈希** —— 响应体里出现哈希也是泄漏面。"""
+
+    id: uuid.UUID
+    username: str
+    full_name: str
+    department_id: uuid.UUID | None
+    roles: list[str]
+    active: bool
+    created_at: datetime
+
+
+@router.post(
+    "/users",
+    response_model=UserOut,
+    status_code=201,
+    summary="建号（管理员）：授权角色 + 口令走与登录同一套哈希",
+    responses={
+        409: {"description": "用户名已存在"},
+        422: {"description": "口令太短 / 角色不认识 / 部门不存在"},
+    },
+)
+async def admin_create_user(
+    payload: UserIn, user: CurrentUser, session: SessionDep
+) -> UserOut:
+    """建一个能登录的账号。
+
+    `user` 参数没有直接用到，但它让"谁建的号"留在请求上下文里
+    （当前没有建号审计表，只有被拒留痕 `denied_attempts`；这一步只做存在性校验）。
+    部门先查一次：外键违约会表现为 500，而这里该是 422 + 一句人话。
+    """
+    if payload.department_id is not None:
+        await catalog_coordinator(session).require_department(payload.department_id)
+
+    record, roles = await auth_coordinator(session).create_account(
+        username=payload.username,
+        password=payload.password,
+        full_name=payload.full_name,
+        roles=payload.roles,
+        department_id=payload.department_id,
+    )
+    return UserOut(
+        id=record.id,
+        username=record.username,
+        full_name=record.full_name,
+        department_id=record.department_id,
+        roles=roles,
+        active=record.active,
+        created_at=record.created_at,
+    )
 
 
 def _parse_optional_datetime(raw: str | None):

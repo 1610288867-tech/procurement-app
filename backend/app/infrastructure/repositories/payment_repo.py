@@ -26,11 +26,16 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.enums import PAYMENT_FAILED, PAYMENT_PAID, PAYMENT_PENDING
-from app.infrastructure.records.payment import PaymentRecord
+from app.domain.enums import (
+    PAYMENT_FAILED,
+    PAYMENT_PAID,
+    PAYMENT_PENDING,
+    PAYMENT_REFUNDED,
+)
+from app.infrastructure.records.payment import PaymentRecord, PaymentRefundRecord
 
 
 class PaymentRepository:
@@ -138,6 +143,74 @@ class PaymentRepository:
         )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none() is not None
+
+    # ---------------------------------------------------------------- 退款（M16）
+
+    async def apply_refund(
+        self, payment_id: uuid.UUID, *, amount_fen: int, refunded_before_fen: int
+    ) -> bool:
+        """把一次退款记到付款单上（**条件更新**，返回 False 表示没抢到）。
+
+        `WHERE` 里三个条件各挡一件事：
+
+            `status = 'PAID'`           只有真的付过款的单子能退（`PENDING` 没得退）
+            `refunded_fen = 读到的值`   乐观锁：两个财务同时退，其中一个必须失败 ——
+                                        否则两人各按"可退余额"算一遍，加起来就超了
+            `refunded_fen + amount <= amount`（由 CHECK 兜底）账不能退成负数
+
+        状态用 `CASE ... END` 在同一句里算：`refunded_fen` 更新**之后**等于 `amount`
+        才进 `REFUNDED`。分成"先 UPDATE 金额、再判断、再 UPDATE 状态"三步的话，
+        中间那一刻库里是"退满了但状态还是 PAID"，而它恰好是别人读到的窗口。
+        """
+        new_total = PaymentRecord.refunded_fen + amount_fen
+        statement = (
+            update(PaymentRecord)
+            .where(
+                PaymentRecord.id == payment_id,
+                PaymentRecord.status == PAYMENT_PAID,
+                PaymentRecord.refunded_fen == refunded_before_fen,
+                new_total <= PaymentRecord.amount,
+            )
+            .values(
+                refunded_fen=new_total,
+                status=case(
+                    (new_total == PaymentRecord.amount, PAYMENT_REFUNDED),
+                    else_=PaymentRecord.status,
+                ),
+            )
+            .returning(PaymentRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
+
+    async def add_refund(
+        self,
+        *,
+        payment_id: uuid.UUID,
+        amount_fen: int,
+        reason: str | None,
+        created_by: uuid.UUID,
+    ) -> PaymentRefundRecord:
+        """写一行退款流水。**只 flush**，事务由用例层提交。"""
+        record = PaymentRefundRecord(
+            payment_id=payment_id,
+            amount=amount_fen,
+            reason=reason,
+            created_by=created_by,
+        )
+        self.session.add(record)
+        await self.session.flush()
+        return record
+
+    async def list_refunds(self, payment_id: uuid.UUID) -> list[PaymentRefundRecord]:
+        """这张付款单的全部退款流水，按写入次序（`created_at` 相同再按 `id`）。"""
+        statement = (
+            select(PaymentRefundRecord)
+            .where(PaymentRefundRecord.payment_id == payment_id)
+            .order_by(PaymentRefundRecord.created_at, PaymentRefundRecord.id)
+        )
+        return list((await self.session.scalars(statement)).all())
 
     async def mark_failed(self, payment_id: uuid.UUID, *, reason: str) -> bool:
         """`PENDING → FAILED`（保留痕迹，允许重新发起）。

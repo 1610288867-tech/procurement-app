@@ -22,6 +22,7 @@ from app.application.ports import (
     UnitOfWork,
 )
 from app.domain.approval_engine import check_reachability
+from app.domain.clause import clause_key_is_valid
 from app.domain.enums import URGENCY_URGENT
 from app.domain.rules import validate_policy
 from app.errors import BusinessError, NotFoundError
@@ -89,6 +90,19 @@ class CatalogCoordinator:
         )
         await self._uow.commit()
         return record
+
+    async def require_department(self, department_id: uuid.UUID) -> DepartmentView:
+        """部门必须存在（M16 / 16.1 建号时用）。
+
+        不存在的部门如果不在这里拦住，建号会撞外键违约 → 500，
+        而它其实是一个"输入写错了"的 422。
+        """
+        department = await self._catalog.get_department(department_id)
+        if department is None:
+            raise BusinessError(
+                f"部门不存在：{department_id}", status_code=422, code="INVALID_DEPARTMENT"
+            )
+        return department
 
     # ---------------------------------------------------------------- 采购品类
 
@@ -187,9 +201,45 @@ def _assert_policy_valid(policy: Mapping[str, Any]) -> None:
     problems = validate_policy(policy)
     # 加急件那一级只在 urgency=URGENT 时生效，探测时要带上它，否则会被误判成死步骤
     problems += check_reachability(policy, urgency=URGENCY_URGENT)
+    problems += _clause_key_problems(policy)
     if problems:
         raise BusinessError(
             "审批策略不合法：" + "；".join(problems),
             status_code=422,
             code="INVALID_APPROVAL_POLICY",
         )
+
+
+def _clause_key_problems(policy: Mapping[str, Any]) -> list[str]:
+    """校验策略步骤上可选的 `clause_key`（M15.3）。
+
+    为什么放在这一层而不是 `domain/rules.py`：形状规则唯一的权威是
+    `domain/clause.py:clause_key_is_valid`，而 `domain/clause.py` 为了 `check_clause`
+    已经 import 了 `domain/approval_engine.py`；让 `rules` 反向 import `clause` 会成环。
+    放在应用层的协调者里既避开了环，又和"保存策略时校验"这个时机对齐。
+
+    **只校验出现了的**：没写 `clause_key` 的步骤是合法的（大量历史策略如此）。
+    写了但形状不对要拦 —— 一个写错的锚点不会让任何计算报错，
+    只会让偏差报告把它算成另一条规定（`_CLAUSE_KEY_RE` 的注释里写过这个代价）。
+    """
+    steps: list[Any] = []
+    raw_steps = policy.get("steps")
+    if isinstance(raw_steps, (list, tuple)):
+        steps.extend(raw_steps)
+    urgency = policy.get("urgency_extra_step")
+    if isinstance(urgency, Mapping):
+        steps.append(urgency)
+
+    problems: list[str] = []
+    for step in steps:
+        if not isinstance(step, Mapping):
+            continue
+        key = step.get("clause_key")
+        if key is None:
+            continue
+        if not clause_key_is_valid(key):
+            problems.append(
+                f"步骤 order={step.get('order')} 的 clause_key 形状不合法：{key!r}"
+                "（要求大写字母数字分段、用 - 连接，如 EMERGENCY-PURCHASE-3.2）"
+            )
+    return problems

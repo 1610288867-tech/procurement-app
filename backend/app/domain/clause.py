@@ -97,6 +97,13 @@ DEVIATION_MISSING = "MISSING"
 #: **多级**：走了条款没要求的角色（通常是加了内控，**只记录不告警**）。
 DEVIATION_EXTRA = "EXTRA"
 
+#: 覆盖矩阵的三类结论（M15.1）。**三类必须分开**，因为"没差出问题"有两种完全不同的含义：
+#: 一种是"真的落到了策略上"，另一种是"这条条款压根没法机械核查"。
+#: 把后者并进前者，覆盖矩阵就会把"查不了"报成"已实现" —— 这正是 A′ 最怕的那种静默。
+COVERAGE_IMPLEMENTED = "IMPLEMENTED"
+COVERAGE_UNVERIFIABLE = "UNVERIFIABLE"
+COVERAGE_GAP = "GAP"
+
 #: `clause_key` 的允许形状：大写字母数字分段，用 `-` 连接（如 `EMERGENCY-PURCHASE-3.2`）。
 #:
 #: 为什么要有形状约束：它是"一个 ID 贯穿四环节"里的那个 ID ——
@@ -186,6 +193,38 @@ class Deviation:
     kind: str
     missing: tuple[str, ...] = ()
     extra: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CoverageGap:
+    """**一条策略**没落实某条款的地方（覆盖矩阵里"缺口"的最小单位）。
+
+    为什么按策略（品类）拆而不是只给一句"有缺口"：用户看到缺口后第一句要问的
+    就是"哪个品类的策略漏了"，答案必须已经在数据里，不能靠再点一次。
+    """
+
+    #: 品类编码（`categories.code`）。空串 = 库里还没有任何策略可比对。
+    policy_code: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class CoverageItem:
+    """一条条款在全部现行策略上的覆盖结论（对应接口里的一行）。"""
+
+    clause_key: str
+    status: str
+    #: `UNVERIFIABLE` 时必须给出**为什么查不了**（`PROBLEM_*` 的 detail 原文）。
+    reason: str | None = None
+    #: 实际探测过的金额（分）。结论强弱由它决定，必须原样报出来。
+    probed_fen: tuple[int, ...] = ()
+    #: `GAP` 时逐策略列出缺口。
+    gaps: tuple[CoverageGap, ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        """只有 `IMPLEMENTED` 才算"落到了策略上"；`UNVERIFIABLE` **不算**。"""
+        return self.status == COVERAGE_IMPLEMENTED
 
 
 # ------------------------------------------------------------------ ① 阈值取出
@@ -455,6 +494,63 @@ def classify_deviation(
     return Deviation(kind=DEVIATION_MATCH)
 
 
+# ------------------------------------------------------------------ ④ 覆盖矩阵
+
+
+def classify_coverage(
+    clause: ClauseSpec,
+    policies: Sequence[tuple[str, Mapping[str, Any]]],
+) -> CoverageItem:
+    """把"一条条款 × 全部现行策略"归到三类之一：已实现 / 不可核查 / 缺口。
+
+    `policies` 是 `(品类编码, 策略原件)` 的序列。**空序列不算已实现**：
+    库里连一条策略都没有时，"没查出缺口"只是因为没得比 —— 那是最容易被读成
+    "制度都落到位了"的时刻，所以单列成 `UNVERIFIABLE` 并写明原因。
+
+    判定复用 `check_clause`（同一条款在同一策略上的语义不另起一套），这里只做
+    **多策略汇总**：任一策略有缺级 → `GAP`；`mode == NONE` → `UNVERIFIABLE`
+    （不可核查与策略无关，只看条款本身，所以遇到第一个就够）。
+    """
+    if not policies:
+        return CoverageItem(
+            clause_key=clause.clause_key,
+            status=COVERAGE_UNVERIFIABLE,
+            reason="库里还没有任何品类的审批策略可比对 —— 这不等于制度已经落到位",
+        )
+
+    gaps: list[CoverageGap] = []
+    probed: set[int] = set()
+    for code, policy in policies:
+        check = check_clause(policy, clause)
+        probed.update(check.probed_fen)
+        if check.mode == MODE_NONE:
+            # 不可机械核查只取决于条款自身（无 required_roles / 条件引用非金额字段），
+            # 与拿哪条策略去比无关，遇到第一个就可以定论。
+            return CoverageItem(
+                clause_key=clause.clause_key,
+                status=COVERAGE_UNVERIFIABLE,
+                reason=(
+                    "；".join(problem.detail for problem in check.problems)
+                    or "这条条款没有可机械核查的要求"
+                ),
+                probed_fen=tuple(sorted(probed)),
+            )
+        if not check.ok:
+            gaps.append(
+                CoverageGap(
+                    policy_code=code,
+                    detail="；".join(problem.detail for problem in check.problems),
+                )
+            )
+
+    return CoverageItem(
+        clause_key=clause.clause_key,
+        status=COVERAGE_GAP if gaps else COVERAGE_IMPLEMENTED,
+        probed_fen=tuple(sorted(probed)),
+        gaps=tuple(gaps),
+    )
+
+
 # ------------------------------------------------------------------ 小工具
 
 
@@ -489,6 +585,9 @@ def _yuan(fen: int) -> str:
 
 
 __all__ = [
+    "COVERAGE_GAP",
+    "COVERAGE_IMPLEMENTED",
+    "COVERAGE_UNVERIFIABLE",
     "DEVIATION_EXTRA",
     "DEVIATION_MATCH",
     "DEVIATION_MISSING",
@@ -504,10 +603,13 @@ __all__ = [
     "ClauseCheck",
     "ClauseProblem",
     "ClauseSpec",
+    "CoverageGap",
+    "CoverageItem",
     "Deviation",
     "amount_bound",
     "check_clause",
     "clause_key_is_valid",
+    "classify_coverage",
     "classify_deviation",
     "context_variants",
     "probe_amounts",

@@ -100,6 +100,11 @@ PAYMENT_FAILED = "PAYMENT_FAILED"
 #: 归档。**改变主单状态**（`PAID → CLOSED`，终态）。
 REQUEST_CLOSED = "REQUEST_CLOSED"
 
+#: 退款冲正（M16 / 16.2）。**不改变主单状态** —— 钱退回来不等于这张单子没发生过。
+#: payload 带本次退款额、累计已退、是否退满；`REFUNDED` 只是付款单的摘要状态，
+#: 时间线上要能按"退了几次、每次多少"重放，所以每次退款都单独记一条。
+REFUND_COMPLETED = "REFUND_COMPLETED"
+
 #: 全套事件类型。测试拿它做白名单断言：
 #: 出现词表以外的事件 = 有人绕过常量直接写了字符串，时间线上会显示成英文码。
 EVENT_TYPES: frozenset[str] = frozenset(
@@ -125,6 +130,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         PAYMENT_CREATED,
         PAYMENT_COMPLETED,
         PAYMENT_FAILED,
+        REFUND_COMPLETED,
         REQUEST_CLOSED,
     }
 )

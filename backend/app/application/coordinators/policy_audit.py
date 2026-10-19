@@ -1,0 +1,286 @@
+"""A′ 闭环的三件事：覆盖矩阵、偏差报告、条款确认（M15）。
+
+三个用途放在同一个协调者里，因为它们共享**同一个判据来源**：
+"现在生效的已确认条款"（`clauses.list_active()`）。分开写三份，迟早出现
+"矩阵用新判定、偏差报告用旧判定"这种差分 —— A′ 的价值就是四个环节对同一条款
+给出同一套说法。
+
+============================ 三类结论为什么必须分开 ============================
+覆盖矩阵的"没问题"有两种来源：
+
+  · **真的落实了**：临界点探测下每一档链里都有条款要求的角色；
+  · **压根查不了**：条款没写审批角色，或条件引用了金额以外的字段。
+
+第一种叫 `IMPLEMENTED`，第二种叫 `UNVERIFIABLE`，并**必须把原因原文带出来**。
+合并成"通过"的话，界面会把"查不了"显示成"已实现" —— 这正是 A′ 想消灭的那种静默。
+`domain/clause.py:classify_coverage` 是这条判据的唯一实现，这里只做数据装配。
+
+============================ 偏差报告的两条纪律 ============================
+缺级（`MISSING`）是**内控失效，要告警**；多级（`EXTRA`）通常是加了内控，**只记录**。
+两者的 `kind` 由 `domain/clause.classify_deviation` 给出（缺级优先于多级），
+这里只把 `kind` 翻成界面用的 `level`：
+
+    MISSING → ALERT        （红色，需要有人看）
+    EXTRA   → INFO         （灰色，记录备查）
+
+**只判定有锚点的申请**：`approval_tasks.clause_key` 为 NULL 的历史单据不参与判定。
+没锚点不等于没问题，所以报告里把"锚定了多少张申请"一起报出来，
+让"0 条偏差"能被读成"这些单据里没有偏差"，而不是"全公司都没有偏差"。
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from app.application.ports import (
+    ApprovalRepositoryPort,
+    CatalogRepositoryPort,
+    ClauseRepositoryPort,
+    UnitOfWork,
+)
+from app.domain.clause import (
+    DEVIATION_MATCH,
+    DEVIATION_MISSING,
+    CoverageItem,
+    classify_coverage,
+    classify_deviation,
+)
+from app.errors import NotFoundError
+
+#: 覆盖矩阵的排序权重：缺口在前（要处理），不可核查其次（要人工看），已实现最后。
+_COVERAGE_ORDER = {"GAP": 0, "UNVERIFIABLE": 1, "IMPLEMENTED": 2}
+
+#: 偏差报告的排序权重：缺级在前。
+_DEVIATION_ORDER = {"MISSING": 0, "EXTRA": 1}
+
+
+@dataclass(frozen=True)
+class CoverageRow:
+    """覆盖矩阵的一行（一条条款 × 全部现行策略的结论）。"""
+
+    clause_key: str
+    version: int
+    requirement: str
+    source_quote: str
+    status: str
+    reason: str | None
+    probed_fen: tuple[int, ...]
+    #: `(品类编码, 说明)`；`GAP` 之外为空。
+    gaps: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
+class DeviationRow:
+    """偏差报告的一行：一张申请 × 一条锚定条款。"""
+
+    request_id: uuid.UUID
+    request_code: str
+    request_title: str
+    clause_key: str
+    kind: str
+    #: `ALERT`（缺级）/ `INFO`（多级）。
+    level: str
+    missing: tuple[str, ...]
+    extra: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DeviationReport:
+    """偏差报告本体 + 三个"这份报告能覆盖多少"的口径数字。"""
+
+    rows: tuple[DeviationRow, ...]
+    alert_count: int
+    info_count: int
+    #: 有条款锚点的申请数。**0 不等于合规** —— 只说明还没有单据绑定条款。
+    anchored_requests: int
+    #: 锚定了条款、但条款本身不可机械核查（没写审批角色）的配对数。
+    unverifiable_pairs: int
+
+
+@dataclass(frozen=True)
+class ClauseRow:
+    """条款列表/确认接口的一行。"""
+
+    id: uuid.UUID
+    clause_key: str
+    version: int
+    requirement: str
+    source_quote: str
+    required_roles: tuple[str, ...]
+    condition: dict
+    testable: bool
+    testable_reason: str | None
+    confirmed: bool
+    confirmed_at: datetime | None
+    effective_from: datetime
+    effective_to: datetime | None
+    created_at: datetime
+
+
+class PolicyAuditCoordinator:
+    """A′ 闭环的只读查询 + 条款确认。"""
+
+    def __init__(
+        self,
+        *,
+        clauses: ClauseRepositoryPort,
+        catalog: CatalogRepositoryPort,
+        approvals: ApprovalRepositoryPort,
+        uow: UnitOfWork,
+    ) -> None:
+        self._clauses = clauses
+        self._catalog = catalog
+        self._approvals = approvals
+        self._uow = uow
+
+    # ---------------------------------------------------------------- 覆盖矩阵
+
+    async def coverage(self) -> Sequence[CoverageRow]:
+        """每条生效条款在**所有现行策略**上的覆盖结论。
+
+        策略集合取 `only_active=True` 的品类：停用品类不会再有新申请走它的策略，
+        拿它去比会把"历史策略与制度不一致"算成当前的缺口 —— 那是噪声，不是缺口。
+        """
+        categories = await self._catalog.list_categories(only_active=True)
+        policies = [
+            (str(category.code), dict(category.approval_policy or {}))
+            for category in categories
+            if category.approval_policy
+        ]
+        rows: list[CoverageRow] = []
+        for record in await self._clauses.list_active():
+            spec = self._clauses.to_spec(record)
+            item = classify_coverage(spec, policies)
+            rows.append(self._row(record, item))
+        rows.sort(key=lambda row: (_COVERAGE_ORDER.get(row.status, 9), row.clause_key))
+        return rows
+
+    @staticmethod
+    def _row(record: Any, item: CoverageItem) -> CoverageRow:
+        return CoverageRow(
+            clause_key=item.clause_key,
+            version=int(record.version),
+            requirement=record.requirement or "",
+            source_quote=record.source_quote or "",
+            status=item.status,
+            reason=item.reason,
+            probed_fen=item.probed_fen,
+            gaps=tuple((gap.policy_code, gap.detail) for gap in item.gaps),
+        )
+
+    # ---------------------------------------------------------------- 偏差报告
+
+    async def deviations(self) -> DeviationReport:
+        """已发生审批 vs 条款：缺级告警、多级只记录。"""
+        specs = {
+            record.clause_key: self._clauses.to_spec(record)
+            for record in await self._clauses.list_active()
+        }
+        raw = await self._approvals.list_clause_deviations()
+
+        # 同一申请会被展开成"每个锚定条款 × 每一级任务"，先按 (申请, 条款) 收拢角色集合。
+        grouped: dict[tuple[Any, str], dict[str, Any]] = {}
+        anchored: set[Any] = set()
+        for row in raw:
+            anchored.add(row["request_id"])
+            key = (row["request_id"], str(row["clause_key"]))
+            bucket = grouped.setdefault(
+                key,
+                {
+                    "request_id": row["request_id"],
+                    "request_code": row["request_code"],
+                    "request_title": row["request_title"],
+                    "roles": set(),
+                },
+            )
+            bucket["roles"].add(str(row["role"]))
+
+        rows: list[DeviationRow] = []
+        unverifiable = 0
+        for (request_id, clause_key), bucket in grouped.items():
+            spec = specs.get(clause_key)
+            if spec is None:
+                # 条款已作废或根本不存在（例如锚点打错了字）：没有权威要求可依，
+                # **不判定**。拿不到要求就报警，会把"锚点写错"混成"内控失效"。
+                continue
+            if not spec.required_roles:
+                unverifiable += 1
+                continue
+            deviation = classify_deviation(spec.required_roles, tuple(bucket["roles"]))
+            if deviation.kind == DEVIATION_MATCH:
+                continue
+            rows.append(
+                DeviationRow(
+                    request_id=request_id,
+                    request_code=str(bucket["request_code"]),
+                    request_title=str(bucket["request_title"]),
+                    clause_key=clause_key,
+                    kind=deviation.kind,
+                    level="ALERT" if deviation.kind == DEVIATION_MISSING else "INFO",
+                    missing=deviation.missing,
+                    extra=deviation.extra,
+                )
+            )
+
+        rows.sort(key=lambda row: (_DEVIATION_ORDER.get(row.kind, 9), row.request_code))
+        return DeviationReport(
+            rows=tuple(rows),
+            alert_count=sum(1 for row in rows if row.level == "ALERT"),
+            info_count=sum(1 for row in rows if row.level == "INFO"),
+            anchored_requests=len(anchored),
+            unverifiable_pairs=unverifiable,
+        )
+
+    # ---------------------------------------------------------------- 条款确认
+
+    async def list_clauses(self, *, limit: int = 200) -> Sequence[ClauseRow]:
+        """全部条款（含未确认候选），新→旧 —— 界面据此发起确认。"""
+        return [self._clause_row(record) for record in await self._clauses.list_all(limit=limit)]
+
+    async def confirm_clause(
+        self, clause_id: uuid.UUID, *, actor_id: uuid.UUID
+    ) -> ClauseRow:
+        """人确认一条候选条款。
+
+        `ClauseRepository.confirm` 已经把三条不变式写在仓库层了：
+        不存在 → 404；重复确认 → 409；取代旧版时先结束旧版再点亮新版。
+        这里只补两件：把"谁确认的"传下去，以及**提交事务**（仓库只 flush）。
+        """
+        record = await self._clauses.get(clause_id)
+        if record is None:
+            raise NotFoundError(f"条款不存在：{clause_id}")
+        updated = await self._clauses.confirm(clause_id, confirmed_by=actor_id)
+        await self._uow.commit()
+        return self._clause_row(updated)
+
+    @staticmethod
+    def _clause_row(record: Any) -> ClauseRow:
+        return ClauseRow(
+            id=record.id,
+            clause_key=record.clause_key,
+            version=int(record.version),
+            requirement=record.requirement or "",
+            source_quote=record.source_quote or "",
+            required_roles=tuple(str(role) for role in (record.required_roles or [])),
+            condition=dict(record.condition or {}),
+            testable=bool(record.testable),
+            testable_reason=record.testable_reason,
+            confirmed=record.confirmed_at is not None,
+            confirmed_at=record.confirmed_at,
+            effective_from=record.effective_from,
+            effective_to=record.effective_to,
+            created_at=record.created_at,
+        )
+
+
+__all__ = [
+    "ClauseRow",
+    "CoverageRow",
+    "DeviationReport",
+    "DeviationRow",
+    "PolicyAuditCoordinator",
+]

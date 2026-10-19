@@ -84,8 +84,9 @@ class ApprovalRepository:
         而"现在轮到谁"由流的 `current_step_order` 单独表达 —— 见 `domain/enums.py`
         里"任务状态刻意没有 WAITING"的说明。
 
-        `tasks` 每项：`step_order / role / mode / assignee_id`。
+        `tasks` 每项：`step_order / role / mode / assignee_id / clause_key`。
         `assignee_id` 只有会签会预分配；或签留 NULL（谁先认领谁审）。
+        `clause_key` 可缺省（策略没绑条款时就是 NULL）。
         """
         records: list[ApprovalTaskRecord] = []
         for item in tasks:
@@ -97,6 +98,7 @@ class ApprovalRepository:
                 mode=str(item.get("mode", "SINGLE")),
                 status=TASK_PENDING,
                 assignee_id=item.get("assignee_id"),
+                clause_key=item.get("clause_key"),
             )
             self.session.add(record)
             records.append(record)
@@ -506,6 +508,65 @@ class ApprovalRepository:
         # 异步 Result 的类型标注里没有 rowcount（mypy 会直接报错），
         # 而且 RETURNING 还能顺带拿到被取消的是哪几条。M2 起一直沿用这个写法。
         return len(list(result.scalars().all()))
+
+
+    # ------------------------------------------------------------------ 偏差报告
+
+    async def list_clause_deviations(self) -> Sequence[Any]:
+        """偏差报告的原料：锚定过条款的申请 × 这些申请上的每一级角色。
+
+        **为什么把整张申请的任务都摊出来**：一条条款的要求是对"这张申请走的链"提的，
+        不是对"绑了这个 clause_key 的那一级"提的。只看绑定的那一级，
+        "条款要求 DEPT_HEAD + GM、策略只给了 DEPT_HEAD"就会被判成一致。
+        所以用 `anchor`（有 clause_key 的 request_id × clause_key）去 JOIN 全部任务。
+
+        一条 SQL 而不是两次查询：两次查询之间有人提交新单据时，
+        拼出来的分组会是"A 条款配上 B 单据的角色"——对账错配不会报错。
+        """
+        anchor = (
+            select(
+                ApprovalTaskRecord.request_id.label("request_id"),
+                ApprovalTaskRecord.clause_key.label("clause_key"),
+            )
+            .where(ApprovalTaskRecord.clause_key.is_not(None))
+            .distinct()
+            .subquery("anchor")
+        )
+        statement = (
+            select(
+                ApprovalTaskRecord.request_id,
+                PurchaseRequestRecord.code,
+                PurchaseRequestRecord.title,
+                PurchaseRequestRecord.status,
+                ApprovalFlowRecord.status,
+                anchor.c.clause_key,
+                ApprovalTaskRecord.role,
+                ApprovalTaskRecord.status,
+            )
+            .join(anchor, anchor.c.request_id == ApprovalTaskRecord.request_id)
+            .join(
+                PurchaseRequestRecord,
+                PurchaseRequestRecord.id == ApprovalTaskRecord.request_id,
+            )
+            .join(ApprovalFlowRecord, ApprovalFlowRecord.id == ApprovalTaskRecord.flow_id)
+            .order_by(PurchaseRequestRecord.code, anchor.c.clause_key)
+        )
+        result = await self.session.execute(statement)
+        rows = []
+        for row in result.all():
+            rows.append(
+                {
+                    "request_id": row[0],
+                    "request_code": row[1],
+                    "request_title": row[2],
+                    "request_status": row[3],
+                    "flow_status": row[4],
+                    "clause_key": row[5],
+                    "role": row[6],
+                    "task_status": row[7],
+                }
+            )
+        return rows
 
 
 __all__ = ["ApprovalRepository", "MODE_ALL", "TASK_APPROVED", "TASK_REJECTED"]

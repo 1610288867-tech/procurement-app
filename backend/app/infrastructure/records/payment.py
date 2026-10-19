@@ -72,6 +72,12 @@ class PaymentRecord(Base):
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_payment_amount_positive"),
         CheckConstraint("attempt_no > 0", name="ck_payment_attempt_positive"),
+        #: 退款不许把"已退"冲过"实付"。应用层有条件更新兜着，这里是最后一道
+        #: —— 两处都写，是因为条件更新可能被某条新路径绕过，而账不能负。
+        CheckConstraint(
+            "refunded_fen >= 0 AND refunded_fen <= amount",
+            name="ck_payment_refund_window",
+        ),
         CheckConstraint(
             "status IN (" + ", ".join(f"'{value}'" for value in PAYMENT_STATUSES) + ")",
             name="ck_payment_status_known",
@@ -102,6 +108,11 @@ class PaymentRecord(Base):
     attempt_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     #: 失败的**原因**（一句话）。成功时为 NULL
     failure_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    #: 累计已退金额（分）。**退款金额的权威**：状态只是它的人话摘要
+    #: （部分退款时状态仍是 `PAID`，退满才进 `REFUNDED`）。
+    refunded_fen: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default=text("0")
+    )
     # RESTRICT：谁发起的付款要留得住（内控：付款要有责任人）
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
@@ -112,4 +123,41 @@ class PaymentRecord(Base):
     #: 付款成功那一刻（`PENDING` / `FAILED` 时为 NULL）
     paid_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+
+class PaymentRefundRecord(Base):
+    """退款冲正流水（M16 / 16.2）。**只追加**，一次退款一行。
+
+    ============================ 为什么单独一张表 ============================
+    `payments.refunded_fen` 只记**累计数**，它回答"现在退了多少"，回答不了
+    "哪几笔、为什么退、谁批的"。部分退款可能发生多次，每次都留一行才追得回来。
+
+    金额不设"累计"列：累计 = `SUM(amount)`，与 `payments.refunded_fen` 互为对账
+    （两处对不上就是 bug，而不是"以哪个为准"的问题）。
+    """
+
+    __tablename__ = "payment_refunds"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_refund_amount_positive"),
+        Index("ix_payment_refunds_payment_created", "payment_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    # CASCADE：退款是付款单的从属事实（付款单没了它也就没有意义）
+    payment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("payments.id", ondelete="CASCADE"), nullable=False
+    )
+    #: 本次退回金额（分）
+    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    #: 退款原因（一句话）。内控上这是必填的语义，但它不该挡住补录 —— 允许 NULL
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # RESTRICT：谁退的钱要留得住（与 `payments.created_by` 同一纪律）
+    created_by: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

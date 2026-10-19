@@ -28,7 +28,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.database import SessionFactory
-from app.domain.enums import TX_RELEASE, TX_SPEND, RequestStatus
+from app.domain.enums import PAYMENT_REFUNDED, TX_REFUND, TX_RELEASE, TX_SPEND, RequestStatus
 from app.domain.permissions import (
     ROLE_DEPT_HEAD,
     ROLE_DEPT_MANAGER,
@@ -1095,3 +1095,111 @@ async def test_full_chain_from_draft_to_closed(world: World) -> None:
         (TX_SPEND, ORDER_AMOUNT_FEN),
         (TX_RELEASE, REQUEST_AMOUNT_FEN - ORDER_AMOUNT_FEN),
     ]
+
+
+# ================================================================ 7. 退款冲正（M16 / 16.2）
+
+
+async def _drive_to_paid(world: World) -> dict:
+    """造到"已付款"：`_drive_to_invoiced` → 建付款单 → 付款成功。"""
+    driven = await _drive_to_invoiced(world)
+    created = await _create_payment(world, driven["request_id"])
+    assert created.status_code == 201, created.text
+    version = await _version(driven["request_id"])
+    paid = await _pay(world, created.json()["payment"]["id"], version)
+    assert paid.status_code == 200, paid.text
+    return {**driven, "payment_id": created.json()["payment"]["id"]}
+
+
+async def _refund(
+    world: World,
+    payment_id: str,
+    amount_fen: int,
+    *,
+    reason: str | None = "供应商退回部分货款",
+    client: AsyncClient | None = None,
+):
+    return await (client or world.finance).post(
+        f"/api/v1/payments/{payment_id}/refunds",
+        json={"amount_fen": amount_fen, "reason": reason},
+    )
+
+
+async def test_partial_refund_keeps_paid_and_credits_the_budget(world: World) -> None:
+    """**验收：部分退款 —— 状态仍是 `PAID`，累计已退增加，预算已花减少，写一条 REFUND 流水。**
+
+    三条断言分别对应三个"不说就会错"的事实：
+
+        状态仍是 PAID        部分退款不等于没付过；标成 REFUNDED 会让人以为还能退的额度没了
+        `refunded_fen` 累加  界面的"可退余额"靠它算，少一次累加就是超退的入口
+        `amount_spent` 减少  只改付款单不改预算，"本月已花"会永远虚高
+    """
+    driven = await _drive_to_paid(world)
+    request_id = driven["request_id"]
+    assert world.budget_id is not None
+    _, _, spent_after_pay = await _budget_numbers(world.budget_id)
+    assert spent_after_pay == ORDER_AMOUNT_FEN
+
+    partial = 9_000
+    response = await _refund(world, driven["payment_id"], partial)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["payment"]["status"] == "PAID", "部分退款后仍是已付款"
+    assert body["payment"]["refunded_fen"] == partial
+    assert body["refundable_fen"] == ORDER_AMOUNT_FEN - partial
+    assert body["request_status"] == RequestStatus.PAID.value
+
+    total, reserved, spent = await _budget_numbers(world.budget_id)
+    assert total == BUDGET_AMOUNT_FEN, "总额不变"
+    assert reserved == 0, "退款不退回预留 —— 那一段早在结算时结清了"
+    assert spent == ORDER_AMOUNT_FEN - partial, "已花按退款额减少"
+
+    assert (TX_REFUND, partial) in await _transactions(request_id)
+
+
+async def test_full_refund_marks_refunded_and_further_refund_is_409(world: World) -> None:
+    """**验收：全退 —— 状态转 `REFUNDED`、可退余额归零；此后再退是 409。**"""
+    driven = await _drive_to_paid(world)
+    payment_id = driven["payment_id"]
+
+    first = await _refund(world, payment_id, 10_000)
+    assert first.status_code == 201, first.text
+
+    rest = ORDER_AMOUNT_FEN - 10_000
+    response = await _refund(world, payment_id, rest)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["payment"]["status"] == PAYMENT_REFUNDED
+    assert body["payment"]["refunded_fen"] == ORDER_AMOUNT_FEN
+    assert body["refundable_fen"] == 0
+
+    again = await _refund(world, payment_id, 1)
+    assert again.status_code == 409, again.text
+
+
+async def test_over_refund_is_refused_with_a_named_code(world: World) -> None:
+    """**验收：退超 —— 422 且 `code == "REFUND_EXCEEDS_PAID"`（不是笼统的 422）。**
+
+    这条用例盯的是"报错要指得准"：只说"金额不合法"，财务会以为是填错了数字
+    而反复重试；说"超过可退余额"，他才知道该去核对流水。
+    """
+    driven = await _drive_to_paid(world)
+    payment_id = driven["payment_id"]
+    assert (await _refund(world, payment_id, 4_000)).status_code == 201
+
+    response = await _refund(world, payment_id, ORDER_AMOUNT_FEN)
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "REFUND_EXCEEDS_PAID"
+
+    # 被拒之后账没动：累计仍是那 4000
+    detail = (await world.finance.get(f"/api/v1/payments/{payment_id}")).json()
+    assert detail["refunded_fen"] == 4_000
+
+
+async def test_refund_requires_finance_role(world: World) -> None:
+    """**验收：非 FINANCE 403**（退款动的是钱，与付款同一档权限）。"""
+    driven = await _drive_to_paid(world)
+    response = await _refund(
+        world, driven["payment_id"], 1_000, client=world.requester
+    )
+    assert response.status_code == 403, response.text

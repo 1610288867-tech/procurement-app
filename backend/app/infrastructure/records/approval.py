@@ -110,6 +110,8 @@ class ApprovalTaskRecord(Base):
         Index("ix_tasks_flow_step", "flow_id", "step_order"),
         # 审批链进度视图：按申请取全部任务
         Index("ix_tasks_request", "request_id"),
+        # 偏差报告：按条款汇总"实际走过哪些角色"
+        Index("ix_tasks_clause_key", "clause_key"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -139,6 +141,10 @@ class ApprovalTaskRecord(Base):
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 乐观锁：两个人同时点"通过"只有一个成功
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    #: 这一级在落实**哪一条制度条款**（M15.3）。提交时从策略步骤原样带过来。
+    #: **可空**：历史单据、以及没在策略里绑定条款的步骤都是 NULL ——
+    #: 存量数据不改，偏差报告只判定有锚点的那部分。
+    clause_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

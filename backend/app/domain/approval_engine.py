@@ -42,6 +42,11 @@ class ApprovalStep:
     role: str
     mode: str  # SINGLE（或签） / ALL（会签）
     source: str  # POLICY / URGENCY
+    #: 这一级在落实**哪一条制度条款**（M15.3）。策略步骤里可选写 `clause_key`，
+    #: 写了的会被原样带进 `approval_tasks.clause_key`，成为"实际审批 ↔ 条款"对账的锚点。
+    #: 没写就是 `None`：历史单据、未绑定条款的步骤都属于这种，
+    #: 偏差报告只判定**有锚点**的那部分（没锚点就无从判定，不能当成"没问题"）。
+    clause_key: str | None = None
 
 
 # ============================================================ 职责分离（SoD）
@@ -76,6 +81,20 @@ def exclude_requester(candidates: Sequence[Any], requester_id: Any) -> list[Any]
     只做前者，申请人照样能批掉自己的单（M6 就是这么漏的）。
     """
     return [item for item in candidates if is_eligible_approver(item.id, requester_id)]
+
+
+def _clause_key_of(step: Mapping[str, Any]) -> str | None:
+    """取出步骤上声明的 `clause_key`（没有就是 `None`）。
+
+    **只做"是不是一个非空字符串"这一层**，形状校验在保存策略时做
+    （`application/coordinators/catalog.py` 会调 `clause.clause_key_is_valid`）——
+    这里不做，是因为 `domain/clause.py` 已经 import 本模块，
+    反向 import 会成环；而"读的时候再校验"也来不及阻止脏数据落库。
+    """
+    raw = step.get("clause_key")
+    if isinstance(raw, str) and raw:
+        return raw
+    return None
 
 
 def resolve_approval_chain(
@@ -119,6 +138,7 @@ def resolve_approval_chain(
                         role=str(item.get("role", "")),
                         mode=str(item.get("mode", "SINGLE")),
                         source="POLICY",
+                        clause_key=_clause_key_of(item),
                     )
                 )
 
@@ -135,6 +155,7 @@ def resolve_approval_chain(
                     role=str(urgency.get("role", "")),
                     mode=str(urgency.get("mode", "SINGLE")),
                     source="URGENCY",
+                    clause_key=_clause_key_of(urgency),
                 )
             )
 

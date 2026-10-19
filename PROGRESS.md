@@ -8,7 +8,7 @@
 > [docs/history/PROGRESS-M0-M11-全文-2026-10-14.md](docs/history/PROGRESS-M0-M11-全文-2026-10-14.md)。
 > 当前状态速查在 [NOW.md](NOW.md)；真债与风险在 [RISKS.md](RISKS.md)。
 >
-> 最后更新：2026-10-15
+> 最后更新：2026-10-19
 
 ## 进度总览
 
@@ -32,10 +32,10 @@
 | **换模型** | 对话模型 3B → **7B**（GGUF 分片合并 + 本地导入） | ✅ 完成 | 2026-10-15 |
 | **容灾第一步** | 备份（`pg_dump` + 三重校验）与恢复演练（真恢复 + 逐表核对，RTO 下界 4.1 秒） | ✅ 完成 | 2026-10-15 |
 | **A′ 第一段** | 条款对齐：`clauses` 表 + 纯函数判定 + 抽取规则层 + 种子制度 + 4 条条款生效（矩阵已能跑出缺口） | ✅ 完成 | 2026-10-17 |
-| **M13** | 收口：结构债 + 数据一致性（组合根、品类策略与制度对齐、清理脚本认新表） | 🟡 进行中 | — |
-| **M14** | 审计与内控补强（被拒留痕、可见性收一处） | ⏳ 未开始 | — |
-| **M15** | A′ 闭环（覆盖矩阵接口 + 管理页面、运行时 `clause_key`、偏差报告、条款确认接口） | ⏳ 未开始 | — |
-| **M16** | 功能补齐（建号端点、`payments` 退款冲正） | ⏳ 未开始 | — |
+| **M13** | 收口：结构债 + 数据一致性（组合根、品类策略与制度对齐、清理脚本认新表） | ✅ 完成 | 2026-10-18 |
+| **M14** | 审计与内控补强（被拒留痕、可见性收一处） | ✅ 完成 | 2026-10-18 |
+| **M15** | A′ 闭环（覆盖矩阵接口 + 管理页面、运行时 `clause_key`、偏差报告、条款确认接口） | ✅ 完成 | 2026-10-18 |
+| **M16** | 功能补齐（建号端点、`payments` 退款冲正） | ✅ 完成 | 2026-10-19 |
 | **M17** | 容灾加固（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） | ⏳ 未开始 | — |
 | **M18** | 压测与工程级验收（并发压测数据 + 全量回归 + 收尾报告） | ⏳ 未开始 | — |
 | M12 | 桌面壳与移动端 | ⏸️ **暂不做**（加分项，不影响主干） | — |
@@ -74,18 +74,18 @@
 
 | # | 事项 | 验收项 | 状态 |
 | --- | --- | --- | --- |
-| 15.1 | 覆盖矩阵接口 | `GET /api/v1/admin/policy/coverage` 返回**三类**：已实现 / 不可机械核查（带原因）/ 缺口；有集成测试 | ⏳ |
-| 15.2 | 覆盖矩阵页面 | 管理员页面上能看到"哪条制度没落到策略上"，并区分三类；浏览器自检 +1 条断言 | ⏳ |
-| 15.3 | 运行时写 `clause_key` | `approval_tasks` 迁新增 `clause_key` 列；提交时按策略步骤回填；历史行为不变（可空） | ⏳ |
-| 15.4 | 偏差报告 | 已发生审批 vs 条款：**缺级告警、多级只记录**；一条集成测试覆盖两种判定 | ⏳ |
-| 15.5 | 条款确认接口 | `POST /api/v1/admin/clauses/{id}/confirm`（ADMIN）；替代现在只能写脚本的做法；重复确认 409 | ⏳ |
+| 15.1 | 覆盖矩阵接口 | `GET /api/v1/admin/policy/coverage` 返回**三类**：已实现 / 不可机械核查（带原因）/ 缺口；有集成测试 | ✅ 2026-10-18。路由在 `boundaries/http/policy.py`（ADMIN 组），判定是纯函数 `domain/clause.py::classify_coverage`：空策略库 / 无 `required_roles` / 条件引用非金额字段 → **不可机械核查并带原因**；任一品类策略在临界金额上缺角色 → **缺口**（逐条 `policy_code: detail`）；不可机械核查**优先于**缺口（不知道能不能判，就不能说它没落地）。验证：`tests/test_api_policy_audit.py::test_coverage_matrix_three_classes`（三类齐全、计数自洽）+ `tests/test_clause.py` 6 条覆盖分类单测 |
+| 15.2 | 覆盖矩阵页面 | 管理员页面上能看到"哪条制度没落到策略上"，并区分三类；浏览器自检 +1 条断言 | ✅ 2026-10-18。新页 `/admin/policy-coverage`（`pages/admin/PolicyCoverage.tsx`，菜单「制度落地」，仅 ADMIN）：三个分色计数 + 逐条「条款 / 状态 / 制度要求 / 结论依据」，缺口一条条写清是哪个品类缺哪一级。`HintNote` 明写"不可机械核查 ≠ 通过"。验证：浏览器自检新增 **C4**（进页面、等三个计数、断言菜单项与三类都在），17 → **18/18 全绿** |
+| 15.3 | 运行时写 `clause_key` | `approval_tasks` 迁新增 `clause_key` 列；提交时按策略步骤回填；历史行为不变（可空） | ✅ 2026-10-18。迁移 `e8f2b7a10c43` 加列（`String(64)` 可空 + 索引，**不回填历史**、不加外键——锚的是业务键不是版本 id，换版不该让历史任务失联）。`ApprovalStep` 增 `clause_key`，`_plan_tasks` 原样带进任务，`TaskOut` 暴露给待办页。形状校验在 `catalog._assert_policy_valid`：唯一权威是 `domain/clause.clause_key_is_valid`，放进 `rules` 会与 `clause` 成环（`clause` 已 import `approval_engine`）。验证：`test_submit_fills_clause_key_from_policy_step`（绑定的那级有值、没绑的那级为 `None`） |
+| 15.4 | 偏差报告 | 已发生审批 vs 条款：**缺级告警、多级只记录**；一条集成测试覆盖两种判定 | ✅ 2026-10-18。`GET /api/v1/admin/policy/deviations`：按「单据 × 条款锚点」把**整条链**的角色集合与条款要求比（只看绑定那一级会把缺级误判成一致），`MISSING` → `ALERT`、`EXTRA` → `INFO`（多级只记录，制度常比策略严，不该每条都比规则更严就当事故）。没有锚点的历史单、条款无角色要求的，都记「不可核查」而不是"一致"。验证：`test_deviation_report_missing_alerts_and_extra_only_records`（同一响应里 ALERT/MISSING 与 INFO/EXTRA 各一条） |
+| 15.5 | 条款确认接口 | `POST /api/v1/admin/clauses/{id}/confirm`（ADMIN）；替代现在只能写脚本的做法；重复确认 409 | ✅ 2026-10-18。`POST /api/v1/admin/clauses/{id}/confirm` 复用 `ClauseRepository.confirm`（结束旧版、钉生效起点、写确认人），重复确认 / 已结束版本 → **409 `CONFLICT`**；配套 `GET /api/v1/admin/clauses?limit=` 列出**含未确认候选**的条款（`list_all`，否则"抽出来等人确认"这一步在界面上无从下手），响应带 `pending` 计数。验证：`test_confirm_clause_twice_conflicts`（候选 `confirmed=false` → 确认 200 → 再确认 409） |
 
 ### M16 · 功能补齐
 
 | # | 事项 | 验收项 | 状态 |
 | --- | --- | --- | --- |
-| 16.1 | 建号 HTTP 端点（ADMIN） | `POST /api/v1/admin/users`；用户名唯一冲突 409；密码走与登录同一套哈希；集成测试 + 权限断言（非 ADMIN 403） | ⏳ |
-| 16.2 | `payments` 退款冲正 | **新状态** `REFUNDED` + 反向流水（不改 `PAID` 语义）；已付金额不可超退；集成测试覆盖"部分退 / 全退 / 退超" | ⏳ |
+| 16.1 | 建号 HTTP 端点（ADMIN） | `POST /api/v1/admin/users`；用户名唯一冲突 409；密码走与登录同一套哈希；集成测试 + 权限断言（非 ADMIN 403） | ✅ 2026-10-19。`POST /api/v1/admin/users`（201）→ `AuthCoordinator.create_account`：用户名 `strip().lower()`（与登录同规则）、口令走 `hash_password`（同一套）、短口令/未知角色/无角色/不存在的部门各给 422 且**带业务 code**（`WEAK_PASSWORD` / `INVALID_ROLE` / `NO_ROLE` / `INVALID_DEPARTMENT`），重名由 `create_user` 的 `IntegrityError` 翻成 **409 `CONFLICT`**；响应 `UserOut` **不含任何哈希字段**。`require_department` 先查部门，避免外键违约变成 500。验证：`test_api_users.py` 7 passed（含"新号能登录"、"非 ADMIN 403"、"ADMIN 角色可授予并回显"） |
+| 16.2 | `payments` 退款冲正 | **新状态** `REFUNDED` + 反向流水（不改 `PAID` 语义）；已付金额不可超退；集成测试覆盖"部分退 / 全退 / 退超" | ✅ 2026-10-19。迁移 `a17c40f8b26e`：`payments.refunded_fen`（+ CHECK `refunded_fen <= amount`）、新表 `payment_refunds`（每次退款一行：金额/原因/谁/何时）、状态枚举加 `REFUNDED`；`budget_transactions` 的 `UNIQUE(request_id, kind)` 改成**部分唯一索引**（`WHERE kind <> 'REFUND'`）—— 其余三类仍唯一，退款可累积多行。用例 `SettlementCoordinator.refund`：**条件更新**（`status='PAID'` + `refunded_fen` 乐观锁 + `<= amount` 守卫）→ 写退款流水 → 预算冲正（`amount_spent -= 本次退款`，写 `REFUND` 流水）→ `REFUND_COMPLETED` 事件（主单状态不变）→ commit。判定在纯函数 `domain/payment_refund.plan_refund`（先判账坏 `STATE_BROKEN`、再判金额非法、再判超退）。**`PAID` 语义不变**：部分退款后仍是 `PAID`，退满才 `REFUNDED`。验证：`test_payment_refund.py` 11 passed（纯函数）+ `test_api_payments.py` 28 passed（部分退：状态仍 PAID / 累计累加 / 预算减 / REFUND 流水；全退：`REFUNDED` / 可退 0 / 再退 409；退超：422 `REFUND_EXCEEDS_PAID` 且账没动；非 FINANCE 403） |
 
 ### M17 · 容灾加固
 
@@ -412,7 +412,7 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 | # | 缺口 | 性质 | 何时做 |
 | --- | --- | --- | --- |
-| 6 | **被拒的尝试未留痕**（越权 / 越级 / 无权） | 🟡 可补强（**真债**） | 新表存安全/审计事件，字段 `actor/action/resource/timestamp/result=DENIED/request_id`；**不要**混进 `request_events` |
+| 6 | ~~被拒的尝试未留痕~~（越权 / 越级 / 无权） | ✅ **已落地**（2026-10-18，M14.1） | 见上表 14.1：`denied_attempts` + `infrastructure/audit_sink.py`，**没有**混进 `request_events` |
 | 7 | 菜单/按钮权限由前端自判 | 🟡 取舍已定：**继续前端自判**，后端始终是最终边界 | 角色复杂度明显上升时 |
 | 3/4/5/8 | 超预算直接 422 / 询价与定标 v1 不分离 / 财务 v1 不拆出纳 / 不做委托转办 | 定稿口径 | 已在 M7/M10 落地或列为"暂缓" |
 
