@@ -65,6 +65,7 @@ from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
 from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
 from app.infrastructure.object_store import LocalObjectStore
+from app.infrastructure.resilient_chat import wrap_if_remote
 from app.infrastructure.token_quota import estimate_tokens, token_quota
 
 router = APIRouter(tags=["制度助手"])
@@ -85,10 +86,14 @@ def _chat_model() -> Any:
         and settings.knowledge_llm_api_key
         and settings.knowledge_llm_model
     ):
-        return OpenAiCompatibleChat(
-            base_url=settings.knowledge_llm_base_url,
-            api_key=settings.knowledge_llm_api_key,
-            model=settings.knowledge_llm_model,
+        # 远端才套重试/熔断（M17.3）：网络会抖，本地纯函数不会
+        # （见 `infrastructure/resilient_chat.py` 的 `wrap_if_remote`）。
+        return wrap_if_remote(
+            OpenAiCompatibleChat(
+                base_url=settings.knowledge_llm_base_url,
+                api_key=settings.knowledge_llm_api_key,
+                model=settings.knowledge_llm_model,
+            )
         )
     return LocalExtractiveChat()
 
@@ -354,7 +359,7 @@ async def ask(
     AI 接口的滥用成本在 token 上而不在请求数上，所以按 token 限额。
     """
     now = time.time()
-    reason = token_quota.check(str(user.id), now=now)
+    reason = await token_quota.check(str(user.id), now=now)
     if reason is not None:
         raise _quota_error(reason)
 
@@ -366,11 +371,11 @@ async def ask(
         actor=user,
         run_id=payload.run_id,
     )
-    _charge_quota(user, body, question=payload.question, now=now)
+    await _charge_quota(user, body, question=payload.question, now=now)
     return AskOut.model_validate(body)
 
 
-def _charge_quota(
+async def _charge_quota(
     user: CurrentUser, body: dict[str, Any], *, question: str, now: float
 ) -> None:
     """按这次问答记一笔 token 用量。
@@ -390,8 +395,7 @@ def _charge_quota(
             sources=body.get("sources") or [],
             answer=str(body.get("answer") or ""),
         )
-    token_quota.record(str(user.id), tokens=charged, now=now)
-
+    await token_quota.record(str(user.id), tokens=charged, now=now)
 
 @router.post("/api/v1/chat/stream", summary="问制度（SSE 流式）")
 async def ask_stream(
@@ -406,7 +410,7 @@ async def ask_stream(
     前端走的就是流式那条路，等于没有限流。
     """
     now = time.time()
-    reason = token_quota.check(str(user.id), now=now)
+    reason = await token_quota.check(str(user.id), now=now)
     if reason is not None:
         raise _quota_error(reason)
 
@@ -455,7 +459,7 @@ async def _charge_quota_stream(
             answer_pieces.append(str(data.get("text") or ""))
         if name in ("done", "error") and not charged_already:
             charged_already = True
-            _charge_quota(
+            await _charge_quota(
                 user,
                 {
                     "prompt_tokens": data.get("prompt_tokens"),

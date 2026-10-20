@@ -1027,14 +1027,13 @@ async def test_chat_quota_charges_more_than_the_question_length(world: World) ->
     from app.infrastructure.token_quota import token_quota
 
     await upload(world)
-    token_quota.reset()
     token_quota.configure(max_tokens_per_window=10_000_000, min_interval_seconds=0.0)
 
     question = "多少钱要招标？"
     response = await world.asker.post("/api/v1/chat", json={"question": question})
     assert response.status_code == 200, response.text
 
-    used = token_quota.used_tokens(str(world.asker_user_id), now=time.time() + 1)
+    used = await token_quota.used_tokens(str(world.asker_user_id), now=time.time() + 1)
     # 只按问题估算是 ~7；算上来源应当显著更大
     assert used > len(question) * 5, (
         f"记账要把来源算进去：已记 {used}，而问题本身只有 {len(question)} 字"

@@ -1,17 +1,26 @@
-﻿<#
+<#
 .SYNOPSIS
     启动前端（Vite 开发服务器）。
 
 .DESCRIPTION
     没装依赖会提前拦下并告诉你怎么办；端口占用同理。
 
+    后端不在默认的 8000 时，用 `-ApiPort` 告诉它：本脚本会设 `VITE_API_TARGET`，
+    Vite 的 `/api`、`/health` 代理跟着改（代理写死在 vite.config.ts 里会静默连错）。
+
 .EXAMPLE
     .\scripts\run-web.ps1
+
+.EXAMPLE
+    .\scripts\run-web.ps1 -ApiPort 8001 -Port 5174
 #>
 [CmdletBinding()]
 param(
     [ValidateRange(1, 65535)]
-    [int]$Port = 5173
+    [int]$Port = 5173,
+
+    [ValidateRange(1, 65535)]
+    [int]$ApiPort = 8000
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +36,13 @@ if ($busy) {
     throw "$Port 端口已被占用（PID $($busy[0].OwningProcess)）。先停掉它，或用 -Port 换一个端口。"
 }
 
+# 代理目标：Vite 在 vite.config.ts 里读它（默认 http://127.0.0.1:8000）
+$env:VITE_API_TARGET = "http://127.0.0.1:$ApiPort"
+
 Write-Host "前端启动中 → http://localhost:$Port   （Ctrl+C 停止）"
+if ($ApiPort -ne 8000) {
+    Write-Host "  代理 /api 与 /health → http://127.0.0.1:$ApiPort"
+}
+
 Set-Location $frontend
 npm run dev -- --port $Port

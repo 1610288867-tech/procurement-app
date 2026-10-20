@@ -23,7 +23,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 import httpx
@@ -93,7 +93,7 @@ class LocalExtractiveChat:
         *,
         system_prompt: str,
         user_prompt: str,
-        sources: list[Source],
+        sources: Sequence[Source],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[str]:
         if not sources:
@@ -169,8 +169,8 @@ class OpenAiCompatibleChat:
     async def stream_turn(
         self,
         *,
-        messages: list[ChatMessage],
-        tools: list[dict[str, Any]],
+        messages: Sequence[ChatMessage],
+        tools: Sequence[dict[str, Any]],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[TurnResult]:
         """走 Ollama 原生 `/api/chat` 跑一个回合（**唯一支持工具调用的路径**）。
@@ -241,7 +241,7 @@ class OpenAiCompatibleChat:
         *,
         system_prompt: str,
         user_prompt: str,
-        sources: list[Source],
+        sources: Sequence[Source],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[str]:
         payload = {

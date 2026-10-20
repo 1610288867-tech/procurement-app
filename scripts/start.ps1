@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     启动前后端（各开一个新窗口），并验证它们真的起来了。
 
@@ -29,6 +29,12 @@
 .NOTES
     前提：数据库容器在跑（先执行 .\scripts\dev-up.ps1）。
     本脚本只启动进程，不删任何数据。
+
+    端口是**写死的 8000 / 5173**（就绪探测、Vite 代理都按这两个配）。
+    要换端口就别用本脚本，分别起：
+        .\scripts\run-api.ps1 -Port 8001
+        .\scripts\run-web.ps1 -ApiPort 8001 -Port 5174
+    Vite 的代理目标由 run-web.ps1 通过 `VITE_API_TARGET` 传下去。
 #>
 [CmdletBinding()]
 param(

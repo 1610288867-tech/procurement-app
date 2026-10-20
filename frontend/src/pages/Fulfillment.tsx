@@ -43,6 +43,7 @@ import {
   usePlaceOrder,
   useReceiptQueue,
   useReceive,
+  useRefundPayment,
   useSourcingQueue,
   useVoidInvoice,
 } from "../api/hooks/useFulfillment";
@@ -66,7 +67,7 @@ import {
   Table,
 } from "../components/ui";
 import { newIdempotencyKey } from "../lib/idempotency";
-import { formatFen, yuanToFen } from "../lib/money";
+import { formatFen, fenToYuan, yuanToFen } from "../lib/money";
 import { PAYMENT_STATUS_LABEL, QUOTATION_STATUS_LABEL } from "../api/fulfillment";
 
 /** 三个队列分别要的角色。**与后端 `require_roles` 同源**（抄一份就会漂）。 */
@@ -1079,17 +1080,24 @@ function PaymentPanel({
   const create = useCreatePayment(requestId);
   const pay = usePay(requestId);
   const fail = useFailPayment(requestId);
+  const refund = useRefundPayment(requestId);
   const close = useCloseRequest(requestId);
   const [createKey, rotateCreateKey] = useIdempotencyKey();
   const [payKey, rotatePayKey] = useIdempotencyKey();
 
   const active = payments.data?.find((payment) => payment.status !== "FAILED") ?? null;
   const lastPaid = payments.data?.find((payment) => payment.status === "PAID") ?? null;
+  // 退款对象只可能是"付过款"的那一张：部分退仍是 PAID，退满变 REFUNDED（可退已为 0）
+  const paidOne =
+    payments.data?.find(
+      (payment) => payment.status === "PAID" || payment.status === "REFUNDED",
+    ) ?? null;
+  const refundable = paidOne ? paidOne.amount_fen - paidOne.refunded_fen : 0;
 
   return (
     <Card
       title="付款与归档"
-      description="付款是这个系统里唯一真正动钱的操作：先抢付款权，再动预算（SPEND 实付 + RELEASE 差额）。"
+      description="付款与退款是真正动钱的两个操作：先抢权（条件更新），再动预算（付款 SPEND+释放差额 / 退款冲正 amount_spent）。"
     >
       {payments.isPending && <Loading label="读取付款单…" />}
       {payments.isError && <ErrorNote error={payments.error} />}
@@ -1099,11 +1107,18 @@ function PaymentPanel({
           {payments.data.length === 0 ? (
             <EmptyState>还没创建付款单 —— 创建付款单只校验「已收票 + 有有效发票」；三单匹配在付款那一刻才跑。</EmptyState>
           ) : (
-            <Table head={["第几次", "金额", "状态", "创建时间", "付款时间", "失败原因"]}>
+            <Table head={["第几次", "金额", "已退", "状态", "创建时间", "付款时间", "失败原因"]}>
               {payments.data.map((payment) => (
                 <Row key={payment.id}>
                   <Cell>第 {payment.attempt_no} 次</Cell>
                   <Cell>{formatFen(payment.amount_fen)}</Cell>
+                  <Cell>
+                    {payment.refunded_fen > 0
+                      ? `${formatFen(payment.refunded_fen)}（可退 ${formatFen(
+                          payment.amount_fen - payment.refunded_fen,
+                        )}）`
+                      : "—"}
+                  </Cell>
                   <Cell>
                     <Badge
                       tone={
@@ -1111,7 +1126,9 @@ function PaymentPanel({
                           ? "success"
                           : payment.status === "FAILED"
                             ? "danger"
-                            : "warning"
+                            : payment.status === "REFUNDED"
+                              ? "neutral"
+                              : "warning"
                       }
                     >
                       {PAYMENT_STATUS_LABEL[payment.status]}
@@ -1172,6 +1189,46 @@ function PaymentPanel({
               </>
             )}
 
+            {canWrite && paidOne && refundable > 0 && (
+              <Button
+                variant="ghost"
+                disabled={refund.isPending}
+                onClick={() => {
+                  // 金额与原因都走 prompt：退款是低频动作，为一个表单单开一页不划算，
+                  // 但**两个数都由后端复核**（超退 422、并发 409），界面只是输入口。
+                  const raw = window.prompt(
+                    `本次退多少（元）？可退 ${fenToYuan(refundable)} 元`,
+                    fenToYuan(refundable),
+                  );
+                  if (raw === null) return;
+                  let amount: number;
+                  try {
+                    amount = yuanToFen(raw);
+                  } catch {
+                    window.alert("金额格式不对：最多两位小数");
+                    return;
+                  }
+                  if (amount <= 0) {
+                    window.alert("退款金额必须大于 0");
+                    return;
+                  }
+                  if (amount > refundable) {
+                    window.alert(`最多可退 ${fenToYuan(refundable)} 元`);
+                    return;
+                  }
+                  const reason = window.prompt("退款原因（可留空）：", "");
+                  if (reason === null) return;
+                  refund.mutate({
+                    paymentId: paidOne.id,
+                    amount_fen: amount,
+                    reason: reason.trim() || null,
+                  });
+                }}
+              >
+                {refund.isPending ? "退款中…" : `退款（可退 ${formatFen(refundable)}）`}
+              </Button>
+            )}
+
             {canWrite && status === "PAID" && (
               <Button
                 variant="ghost"
@@ -1195,6 +1252,23 @@ function PaymentPanel({
                 付款完成：实付 {formatFen(pay.data.amount_fen)}，
                 释放预留差额 {formatFen(pay.data.released_fen)}。
                 两笔流水都已写入（`SPEND` 与 `RELEASE`）。
+              </HintNote>
+            </div>
+          )}
+          {refund.isError && (
+            <div className="mt-3">
+              <ErrorNote error={refund.error} />
+            </div>
+          )}
+          {refund.isSuccess && (
+            <div className="mt-3">
+              <HintNote>
+                退款完成：本次退 {formatFen(refund.data.amount_fen)}，累计已退{" "}
+                {formatFen(refund.data.refunded_fen)}，还可退{" "}
+                {formatFen(refund.data.refundable_fen)}。
+                {refund.data.refundable_fen === 0
+                  ? " 已退满，付款单转为「已全额退款」，预算同时冲正。"
+                  : " 部分退款：付款单仍是「已付款」，预算已按本次退款冲正。"}
               </HintNote>
             </div>
           )}

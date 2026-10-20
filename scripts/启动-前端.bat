@@ -1,6 +1,7 @@
 @echo off
 rem 只启动前端（Vite）。这个窗口会被前端占住，Ctrl+C 停止。
 rem 额外参数会原样传下去：启动-前端.bat -Port 5174
+rem 后端换了端口要一起带：启动-前端.bat -Port 5174 -ApiPort 8001
 
 chcp 65001 > nul
 setlocal

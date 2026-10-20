@@ -18,6 +18,8 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -39,9 +41,11 @@ from app.boundaries.http import (
 )
 from app.boundaries.http import requests as requests_api
 from app.config import get_settings
-from app.database import SessionFactory
+from app.database import SessionFactory, engine
 from app.errors import BusinessError
 from app.infrastructure.audit_sink import record_denied_attempt
+from app.infrastructure.lifecycle import drain
+from app.infrastructure.rate_limit_sweeper import RateLimitSweeper
 
 settings = get_settings()
 
@@ -51,10 +55,42 @@ logging.basicConfig(
 )
 logger = logging.getLogger("procurement")
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """启动清理任务；**收尾按顺序排水**（M17.1）。
+
+    顺序是"停止接新 → 等在途 → 停清理任务 → 释放连接池"，理由与代价写在
+    `infrastructure/lifecycle.py` 的模块说明里。这里只负责把它执行出来，
+    并把三个数写进日志 —— 停机是否干净，事后只能靠这行日志判断。
+
+    ⚠️ 清理任务必须在 `engine.dispose()` **之前**停：它是唯一一个
+    "没事也会用连接"的后台任务，停晚了会拿着已关闭的池去扫表。
+    """
+    sweeper = RateLimitSweeper()
+    await sweeper.start()
+    try:
+        yield
+    finally:
+        started = time.perf_counter()
+        inflight_at_drain = drain.begin_drain()
+        drained, remaining = await drain.wait_drained()
+        await sweeper.stop()
+        await engine.dispose()
+        logger.info(
+            "shutdown drain inflight_at_drain=%d drained=%s remaining=%d wait_ms=%.1f",
+            inflight_at_drain,
+            drained,
+            remaining,
+            (time.perf_counter() - started) * 1000,
+        )
+
+
 app = FastAPI(
     title="企业采购审批系统",
     description="个人学习项目：动态多级审批 / 预算并发预留 / 三单匹配",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -68,8 +104,24 @@ async def observability_middleware(request: Request, call_next):
     request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]
     request.state.request_id = request_id
 
+    # 排水开始后**不再让新请求进事务**（M17.1）。返回 503 而不是直接断连接：
+    # 客户端能看到"服务正在关"这种可重试的明确原因，而不是一个空的连接错误。
+    if drain.draining:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": {
+                    "code": "SERVER_DRAINING",
+                    "message": "服务正在优雅停机，请稍后重试",
+                    "request_id": request_id,
+                }
+            },
+            headers={"X-Request-Id": request_id},
+        )
+
     started = time.perf_counter()
-    response = await call_next(request)
+    async with drain.track():
+        response = await call_next(request)
     duration_ms = (time.perf_counter() - started) * 1000
 
     response.headers["X-Request-Id"] = request_id

@@ -1,4 +1,4 @@
-"""问答的 token 配额（M11 增强）。
+"""问答的 token 配额（M11 增强；M17.5 改为**共享存储**）。
 
 ============================ 为什么 AI 接口的限流与登录限流不同 ============================
 `login_throttle.py` 管的是"**多少次尝试**"，因为密码爆破靠次数。
@@ -9,15 +9,17 @@
 所以这里按 **token 配额**限流，而不是按请求数。请求数只是一个**次要**的防抖
 （`min_interval_seconds`），它抓的是"脚本式连点"，那种连点会让首字延迟整体变差。
 
-============================ 为什么仍然是进程内字典 ============================
-与 `login_throttle` 同一个理由，不重复引 Redis：本项目是单进程 uvicorn 本地跑，
-不存在多实例共享状态的问题。**代价要写清楚**：多 worker 或多实例部署时
-每个进程各算各的，配额会被放大（"N 个进程 × 每日上限"）。
-真要多实例，这一层要换成共享存储 —— 那是部署形态变化时要处理的事，
-不是现在该为一个用不上的活动部件付的复杂度。
+============================ 为什么是 PostgreSQL 而不是进程内字典 ============================
+M11 时的理由是"单进程本地跑，不存在共享状态"，M17.5 把这个前提去掉了：
+多 worker 下每个进程各算各的，配额会被放大成"N × 每日上限"。选型理由见
+[DECISIONS.md] 第九节 —— 用已有的 PostgreSQL，不引入 Redis。
+
+代价要写清楚：每次提问多两次数据库往返（`sum` 与 `insert`）。
+实测这个代价在毫秒级（表按 `(bucket, subject, occurred_at)` 建了索引），
+而它换来的是"多实例下仍然成立"这一条**验收项**。
 
 ============================ 时间由调用方传入 ============================
-与 `login_throttle` 一样：`now` 是参数。这样测试里"跨过一天"是瞬间完成的，
+与 `login_throttle` 一样：`now` 是 epoch 秒。这样测试里"跨过一天"是瞬间完成的，
 不需要 `sleep` 也不需要打桩时钟。
 
 ============================ 两个容易算错的地方 ============================
@@ -34,6 +36,8 @@ from __future__ import annotations
 
 import math
 
+from app.infrastructure.rate_limit_repo import RateLimitStore, rate_limit_store
+
 #: 估算一个中文字符的 token 数。
 #: 取值理由：主流分词器对中文大致是 1 字 ≈ 0.6–1 token（英文 1 词 ≈ 1.3 token，
 #: 而制度文本以中文为主）。取 **1.0**（偏保守、偏大）是**刻意**的：
@@ -42,10 +46,9 @@ import math
 #: （那里必须是真实用量，见 `domain/cost.py` 的口径说明）。
 _CHARS_TO_TOKENS = 1.0
 
-#: 字典超过这个规模时做一次全扫（见 `_sweep_if_bloated`）。
-#: 取 512：正常使用下远达不到，而一旦达到说明用户很多、那次扫描的代价可以忽略。
-#: 它决定了内存占用的**上界量级** —— 不是"永不清理"，而是"最多多留 512 个过期用户"。
-_SWEEP_THRESHOLD = 512
+#: 桶名：一次问答消耗的 token 与"最小间隔"的闸门分开存。
+BUCKET_CHAT_TOKENS = "CHAT_TOKENS"
+BUCKET_CHAT_LEASE = "CHAT_QUESTION"
 
 
 def estimate_tokens(text: str) -> int:
@@ -61,7 +64,7 @@ def estimate_tokens(text: str) -> int:
 class TokenQuota:
     """按用户统计 token 用量，超出窗口上限就拒绝。
 
-    与 `LoginThrottle` 一样是进程内、有界的（过期记录会在读取时被丢掉）。
+    记录在 PostgreSQL（`rate_limit_events`），所以多 worker / 多实例下仍然成立。
     """
 
     def __init__(
@@ -70,6 +73,7 @@ class TokenQuota:
         max_tokens_per_window: int = 200_000,
         window_seconds: float = 86_400.0,
         min_interval_seconds: float = 0.35,
+        store: RateLimitStore | None = None,
     ) -> None:
         #: 窗口内允许的 token 上限。默认 20 万 ≈ 一次 7B 本地模型几十轮问答；
         #: 规模上够日常用，又能拦住"跑脚本刷"。**部署时按预算调**。
@@ -88,10 +92,7 @@ class TokenQuota:
         #: 又不至于把"换个会话马上再问"这种正常操作误伤。
         #: 成本护栏交给上面的 token 上限，**不要用这个值去承担它做不到的事**。
         self._min_interval = min_interval_seconds
-        #: 用户 id → [(时间戳, token 数)]，只保留窗口内的
-        self._usage: dict[str, list[tuple[float, int]]] = {}
-        #: 用户 id → 上一次提问的时间戳（只用于最小间隔判断）
-        self._last_seen: dict[str, float] = {}
+        self._store = store or rate_limit_store
 
     def configure(
         self,
@@ -119,37 +120,32 @@ class TokenQuota:
         if min_interval_seconds is not None:
             self._min_interval = min_interval_seconds
 
-    def _recent(self, user_id: str, now: float) -> list[tuple[float, int]]:
-        """取窗口内的记录，顺手丢掉过期的（"字典有界"就是这样做到的）。"""
-        kept = [
-            (stamp, tokens)
-            for stamp, tokens in self._usage.get(user_id, ())
-            if now - stamp < self._window_seconds
-        ]
-        if kept:
-            self._usage[user_id] = kept
-        else:
-            self._usage.pop(user_id, None)
-            # 用量记录清空之后，`last_seen` 也该清掉 ——
-            # 否则它会随着"只问过一次的用户"一直累积（那正是字典变大的原因）。
-            self._last_seen.pop(user_id, None)
-        return kept
-
-    def used_tokens(self, user_id: str, *, now: float) -> int:
+    async def used_tokens(self, user_id: str, *, now: float) -> int:
         """窗口内已用 token。给界面与排障看。"""
-        return sum(tokens for _, tokens in self._recent(user_id, now))
+        return await self._store.sum_events(
+            bucket=BUCKET_CHAT_TOKENS, subject=user_id, since=now - self._window_seconds
+        )
 
-    def check(self, user_id: str, *, now: float) -> str | None:
+    async def check(self, user_id: str, *, now: float) -> str | None:
         """能不能提问？返回 `None` 表示可以；否则返回**拒绝原因**（给人看的）。
 
         ⚠️ 返回原因字符串而不是布尔值：调用方要把它翻成给用户的错误信息，
         而"被限流了"与"问得太快"要说不同的话 —— 否则用户只知道"失败了"。
+
+        ⚠️ 最小间隔用**原子租约**（`rate_limit_leases`）判定：多实例下同一个用户
+        同时发两个请求，只有一个能把 `last_at` 推到 `now`，另一个直接拿到"还要等几秒"。
+        先查后写在这里会留一个竞态窗口 —— 而"连点"正是要打这个窗口的行为。
         """
-        last = self._last_seen.get(user_id)
-        if last is not None and now - last < self._min_interval:
-            wait = self._min_interval - (now - last)
-            return f"提问过于频繁，请等 {wait:.1f} 秒后再试"
-        used = self.used_tokens(user_id, now=now)
+        if self._min_interval > 0:
+            wait = await self._store.take_lease(
+                bucket=BUCKET_CHAT_LEASE,
+                subject=user_id,
+                now=now,
+                gap_seconds=self._min_interval,
+            )
+            if wait is not None:
+                return f"提问过于频繁，请等 {wait:.1f} 秒后再试"
+        used = await self.used_tokens(user_id, now=now)
         if used >= self._max_tokens:
             return (
                 f"本窗口内的 token 配额已用完（已用 {used} / 上限 {self._max_tokens}），"
@@ -157,53 +153,35 @@ class TokenQuota:
             )
         return None
 
-    def record(self, user_id: str, *, tokens: int, now: float) -> None:
-        """记一次用量。**拿不到真实用量时要传估算上界**，不能传 0（见模块说明）。"""
-        stamps = self._recent(user_id, now)
-        stamps.append((now, max(0, tokens)))
-        self._usage[user_id] = stamps
-        self._last_seen[user_id] = now
-        self._sweep_if_bloated(now)
+    async def record(self, user_id: str, *, tokens: int, now: float) -> None:
+        """记一次用量。**拿不到真实用量时要传估算上界**，不能传 0（见模块说明）。
 
-    def _sweep_if_bloated(self, now: float) -> None:
-        """字典变大时做一次**全扫**，把所有过期用户清掉。
-
-        ============================ 为什么需要这一步（实测踩到）============================
-        惰性清理只在**读某个用户时**清**那个用户**。于是一个人如果只问过一次、
-        再也不来，他的记录会**永远留着** —— 实测：造 50 个用户、只读其中一个，
-        字典里还剩 49 个。
-
-        `LoginThrottle` 也有同样的毛病，但登录失败是**少数事件**、影响小；
-        而问答是**每个正常用户**都会留下一条记录，长期跑下来字典会跟着用户总数长大。
-
-        做法是"机会式"的：只在**超过阈值**时才全扫一次，而不是每次写入都扫
-        （每次扫描是 O(用户数)，那会把一次提问变成随用户数变慢的操作）。
-        摊销下来接近 O(1)，而内存占用有确定上界。
+        ⚠️ 配额判断与记账之间**不是原子的**：两个并发请求可能都通过检查、
+        各自记一笔，于是超出一轮的额度。这是刻意的取舍 —— 配额是**成本护栏**，
+        不是账本；把它做成"先扣后补"会让正文回答失败时还要回滚配额，
+        而多算一轮 token 的代价远小于那个复杂度。
         """
-        if len(self._usage) <= _SWEEP_THRESHOLD:
-            return
-        expired = [
-            user
-            for user, records in self._usage.items()
-            if not any(now - stamp < self._window_seconds for stamp, _ in records)
-        ]
-        for user in expired:
-            self._usage.pop(user, None)
-            self._last_seen.pop(user, None)
+        await self._store.add_event(
+            bucket=BUCKET_CHAT_TOKENS, subject=user_id, amount=max(0, tokens), at=now
+        )
+        await self._store.sweep(bucket=BUCKET_CHAT_TOKENS, before=now - self._window_seconds)
+        # lease 行没有窗口过滤，长期不动的要单独清；否则表跟着用户数长大。
+        await self._store.expire_leases(before=now - max(self._window_seconds, 86_400.0))
 
-    def remaining_tokens(self, user_id: str, *, now: float) -> int:
-        return max(0, self._max_tokens - self.used_tokens(user_id, now=now))
+    async def remaining_tokens(self, user_id: str, *, now: float) -> int:
+        return max(0, self._max_tokens - await self.used_tokens(user_id, now=now))
 
-    def tracked_users(self) -> int:
-        """当前被跟踪的用户数。给测试用，顺便证明字典不会无限长大。"""
-        return len(self._usage)
+    async def tracked_users(self, *, now: float) -> int:
+        """窗口内被跟踪的用户数。给测试用，顺便证明表不会无限长大。"""
+        return await self._store.tracked_subjects(
+            bucket=BUCKET_CHAT_TOKENS, since=now - self._window_seconds
+        )
 
-    def reset(self) -> None:
+    async def reset(self) -> None:
         """清空全部记录。**只给测试用** —— 生产代码没有清空入口
         （清空等于给滥用者一个重置配额的机会）。"""
-        self._usage.clear()
-        self._last_seen.clear()
+        await self._store.reset_all()
 
 
-#: 应用级单例。测试要隔离状态时自己 new 一个。
+#: 应用级单例。测试要隔离状态时自己 new 一个（指向同一张表）。
 token_quota = TokenQuota()

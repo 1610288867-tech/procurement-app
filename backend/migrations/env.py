@@ -28,6 +28,7 @@ from app.infrastructure.records import invoice as _invoice  # noqa: F401  autoge
 from app.infrastructure.records import knowledge as _knowledge  # noqa: F401  autogenerate
 from app.infrastructure.records import payment as _payment  # noqa: F401  autogenerate
 from app.infrastructure.records import purchase as _purchase  # noqa: F401  autogenerate
+from app.infrastructure.records import rate_limit as _rate_limit  # noqa: F401  autogenerate
 from app.infrastructure.records import sourcing as _sourcing  # noqa: F401  autogenerate
 from app.infrastructure.records.base import Base
 

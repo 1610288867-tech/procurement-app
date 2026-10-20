@@ -32,12 +32,16 @@
     打印环境与已安装模型，不做任何修改（默认行为）。
 
 .PARAMETER Pull
-    拉取模型。默认拉配置里那两个：对话模型 + embedding 模型。
+    拉取模型。默认只拉 embedding 模型（`quentinz/bge-small-zh-v1.5`，48 MB）。
+    **对话模型 7B 不走这里**：本机到 registry.ollama.ai 只有 50–210 KB/s，
+    拉 4.4 GB 试过 4 次全失败；正确路径是从 ModelScope 下 GGUF 再
+    `.\scripts\导入GGUF.ps1`（它导入后的名字是 `qwen2.5-7b-instruct`，与 `.env` 一致）。
+    任意模型可以用 `-Model` 指定。
 
 .EXAMPLE
     .\scripts\ollama.ps1                 # 看状态
     .\scripts\ollama.ps1 -Serve          # 启动（模型落在项目内 .ollama\models）
-    .\scripts\ollama.ps1 -Pull           # 拉默认的两个模型
+    .\scripts\ollama.ps1 -Pull           # 拉 embedding 模型（48 MB）
     .\scripts\ollama.ps1 -Pull -Model qwen2.5:7b
     .\scripts\ollama.ps1 -ModelsDir E:\models
 #>
@@ -94,7 +98,10 @@ $env:OLLAMA_MODELS = $modelsDir
 #: （写一条迁移改 `vector(1024)` 并重建 HNSW 索引），
 #: 而且 `domain/embedding.py` 的 `MODEL_DIMENSIONS` 里要登记它的维度。
 #: 只 pull 不改维度的话，插入时会在数据库层报维度不符。
-$defaultModels = @('qwen2.5:7b', 'quentinz/bge-small-zh-v1.5')
+#: 默认要拉的模型。**只有 embedding** —— 对话模型 7B 在本机走
+#: `.\scripts\导入GGUF.ps1`（registry 只有 50–210 KB/s，4.4 GB 拉过 4 次全失败，
+#: 而 ModelScope 的 GGUF 约 850 KB/s）。导入后的名字是 `qwen2.5-7b-instruct`。
+$defaultModels = @('quentinz/bge-small-zh-v1.5')
 
 function Get-OllamaExe {
     $cmd = Get-Command ollama -ErrorAction SilentlyContinue
@@ -152,7 +159,7 @@ if ($Pull) {
     }
     $targets = if ($Model) { @($Model) } else { $defaultModels }
     foreach ($name in $targets) {
-        Write-Host "拉取 $name …（7B 量化约 4–5 GB，embedding 约 1–2 GB）"
+        Write-Host "拉取 $name …（embedding 约 48 MB；对话模型不要走这里，见脚本说明）"
         & $ollama pull $name
         if ($LASTEXITCODE -ne 0) { throw "拉取 $name 失败" }
     }
@@ -178,7 +185,7 @@ Write-Host ''
 Write-Host '【对话模型 —— 可选】三个都不配时走"本地抽取式兜底"（摘原文、标引用，不调模型）'
 Write-Host '  KNOWLEDGE_LLM_BASE_URL=http://127.0.0.1:11434/v1'
 Write-Host '  KNOWLEDGE_LLM_API_KEY=ollama      # Ollama 不校验，随便填'
-Write-Host '  KNOWLEDGE_LLM_MODEL=qwen2.5:7b'
+Write-Host '  KNOWLEDGE_LLM_MODEL=qwen2.5-7b-instruct'
 Write-Host ''
 Write-Host '⚠️ 换 embedding 模型会换掉整个向量空间（旧文档按模型名过滤、将检索不到），'
 Write-Host '   需要重新上传制度文档；维度不同的模型还要改列定义（见本脚本上方说明）。'

@@ -8,7 +8,7 @@
 > [docs/history/PROGRESS-M0-M11-全文-2026-10-14.md](docs/history/PROGRESS-M0-M11-全文-2026-10-14.md)。
 > 当前状态速查在 [NOW.md](NOW.md)；真债与风险在 [RISKS.md](RISKS.md)。
 >
-> 最后更新：2026-10-19
+> 最后更新：2026-10-20
 
 ## 进度总览
 
@@ -36,7 +36,7 @@
 | **M14** | 审计与内控补强（被拒留痕、可见性收一处） | ✅ 完成 | 2026-10-18 |
 | **M15** | A′ 闭环（覆盖矩阵接口 + 管理页面、运行时 `clause_key`、偏差报告、条款确认接口） | ✅ 完成 | 2026-10-18 |
 | **M16** | 功能补齐（建号端点、`payments` 退款冲正） | ✅ 完成 | 2026-10-19 |
-| **M17** | 容灾加固（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） | ⏳ 未开始 | — |
+| **M17** | 容灾加固（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） | ✅ 完成 | 2026-10-20 |
 | **M18** | 压测与工程级验收（并发压测数据 + 全量回归 + 收尾报告） | ⏳ 未开始 | — |
 | M12 | 桌面壳与移动端 | ⏸️ **暂不做**（加分项，不影响主干） | — |
 
@@ -91,11 +91,11 @@
 
 | # | 事项 | 验收项 | 状态 |
 | --- | --- | --- | --- |
-| 17.1 | 优雅停机 | `lifespan` 收尾：停止接新请求 → 等在途请求 → `engine.dispose()`；脚本验证"进程收到终止信号时不留半截事务" | ⏳ |
-| 17.2 | 连接池显式上限 | `pool_size` / `max_overflow` 进配置（默认值写明），并有一条断言"并发超过池上限时排队而不是报错" | ⏳ |
-| 17.3 | 模型调用重试 + 熔断 | 有限次重试（只重试可重试错误）、熔断时间窗、熔断打开时**明确报错**而不是静默降级；纯函数单测 + 一条集成验证 | ⏳ |
-| 17.4 | WAL 归档 / PITR | `archive_mode` + `archive_command`；`恢复演练.ps1` 扩成"按时间点恢复"并实测一次 | ⏳ |
-| 17.5 | 共享限流/配额 | 登录限流与对话配额不再用进程内 `dict`；多实例下仍生效（存储选型见 DECISIONS） | ⏳ |
+| 17.1 | 优雅停机 | `lifespan` 收尾：停止接新请求 → 等在途请求 → `engine.dispose()`；脚本验证"进程收到终止信号时不留半截事务" | ✅ 2026-10-19。`backend/app/infrastructure/lifecycle.py` 的 `DrainController`（`begin_drain()` / `track()` / `wait_drained(10s)`）+ `backend/app/main.py` 的 `lifespan`：`yield` 之后先排水、再 `engine.dispose()`，并打一行 `shutdown drain inflight_at_drain=… drained=… remaining=… wait_ms=…`；排水期间新请求直接 503 `SERVER_DRAINING`（带 `X-Request-Id`）。脚本 `backend/scripts/shutdown_probe.py`：独立起 8021 → 6 线程提交（100 条明细/单）→ `CTRL_BREAK_EVENT` → 回查"非 DRAFT 必有审批链、有链必有任务"。实测：`inflight_at_drain=0 drained=True remaining=0 wait_ms=76.8`、**信号后仍有 6 次提交成功**、25 张单无半截、无 5xx。⚠️ Windows + uvicorn 0.54.0 收到 `CTRL_BREAK_EVENT` 走完优雅停机后**退出码是 3**（不是 0），判据写成"退出码 0 或 3 + 日志含 `Application shutdown complete`" |
+| 17.2 | 连接池显式上限 | `pool_size` / `max_overflow` 进配置（默认值写明），并有一条断言"并发超过池上限时排队而不是报错" | ✅ 2026-10-19。`config.py` 新增 `db_pool_size=5` / `db_max_overflow=5`（上限写出来才可核验），`database.py` 的 `create_async_engine` 显式传 `pool_size` / `max_overflow`。验证 `backend/tests/test_db_pool.py`（integration，2 passed）：引擎池尺寸 == 配置值；独立引擎 `pool_size=1, max_overflow=0, pool_timeout=5` 下 3 个并发各 `pg_sleep(0.15)` **全部成功、峰值并发 == 1**（排队而不是报错）。坑：`async with factory() as session` 是懒的，不 `await session.connection()` 就不会从池里取连接 |
+| 17.3 | 模型调用重试 + 熔断 | 有限次重试（只重试可重试错误）、熔断时间窗、熔断打开时**明确报错**而不是静默降级；纯函数单测 + 一条集成验证 | ✅ 2026-10-19。纯函数 `domain/model_resilience.py`：`should_retry` / `classify`（可重试状态码 408/425/429/500/502/503/504 + 连接类错误；`yielded_any` 已吐出内容就不再重试，避免重复生成）、`CircuitBreaker`（阈值 3、恢复 30s、半开只放一个探针、探针失败立刻重开）。基础设施 `infrastructure/resilient_chat.py` 的 `ResilientChatModel` 每次尝试**重新构造**生成器，首个 chunk 到达即记成功；熔断打开时抛 `CircuitOpenError`（带 `retry_after_seconds`），**不静默降级**。接线在 `boundaries/http/knowledge.py` 的 `_chat_model()`：远端模型才包（本地 `LocalExtractiveChat` 不包）。验证 `tests/test_model_resilience.py` 12 passed（判据矩阵 5 + 熔断 6 + 一条真 HTTP 集成：前两次 503、第三次 SSE 成功、`attempts==3`、熔断器仍关闭） |
+| 17.4 | WAL 归档 / PITR | `archive_mode` + `archive_command`；`恢复演练.ps1` 扩成"按时间点恢复"并实测一次 | ✅ 2026-10-20。`D:\develop\procurement\docker-compose.yml`（仓库外，备份 `.bak-20261020-wal`）：卷 `./data/archive:/var/lib/postgresql/archive` + `command: postgres -c archive_mode=on -c archive_command=… -c archive_timeout=60s`（写 `command` 不改数据目录，容器重建不丢）。实测 `archive_mode=on`、`archived_count` 递增、16 MB 段落到宿主机。`scripts/恢复演练.ps1 -Pitr`：`pg_basebackup` → 写入 `before`/`after` 两个标记并取 `clock_timestamp()` 作目标 → 切 WAL 等归档 → `postgresql.auto.conf` 写 `restore_command`/`recovery_target_time`/`recovery_target_action=promote` + `recovery.signal` → 临时实例（5433）恢复到目标时刻 → 断言只有 `before`。实跑 `PITR_IN_RECOVERY=f`、`PITR_LABELS=before`、`PITR_AFTER_ROWS=0`、日志 `archive recovery complete`。**演练用 `pitr_probe` 表在源库留下两行标记**（脚本 `.NOTES` 已写明）。 |
+| 17.5 | 共享限流/配额 | 登录限流与对话配额不再用进程内 `dict`；多实例下仍生效（存储选型见 DECISIONS） | ✅ 2026-10-20。迁移 `b7f19c3d5e21`：`rate_limit_events`（bucket/subject/amount/occurred_at，追加式）+ `rate_limit_leases`（`(bucket,subject)` 复合主键 `last_at`，原子租约）。`RateLimitStore` 用 `insert … on conflict do update … where last_at <= now-gap … returning`，最小间隔**一次原子操作定胜负**；`LoginThrottle` / `TokenQuota` 全部改 async 走它；清理由 `rate_limit_sweeper.RateLimitSweeper` 每小时扫一次（7 天保留期，`lifespan` 里起、停机时**先停任务再 dispose 池**，失败只记 warning）。验证：`test_login_throttle.py` 8 + `test_token_quota.py` 14（1 unit + 13 integration）+ `test_rate_limit_shared.py` 5 —— 两实例共享 / 20 并发写入一条不少 / 10 并发租约只放行 1 / 过期清理 / **换引擎（模拟重启）后计数仍在**。取舍：配额是成本护栏不是账本，并发下允许多放一轮（模块注释写明）。 |
 
 ### M18 · 压测与工程级验收
 

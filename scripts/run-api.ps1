@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     启动后端（uvicorn，带热重载）。
 
@@ -11,11 +11,16 @@
 
     热重载需要 watchfiles（已在 requirements.txt 的「开发工具」里）。
 
+    ⚠️ 换端口要**两边一起换**：前端的 `/api`、`/health` 代理默认指向 8000，
+    只起后端 `-Port 8001` 而前端还在等 8000 时，页面会一直转圈、日志里是 ECONNREFUSED。
+    正确做法：`run-api.ps1 -Port 8001` 之后再 `run-web.ps1 -ApiPort 8001`
+    （后者会设 `VITE_API_TARGET`，见 vite.config.ts）。
+
 .EXAMPLE
     .\scripts\run-api.ps1
 
 .EXAMPLE
-    .\scripts\run-api.ps1 -Port 8001
+    .\scripts\run-api.ps1 -Port 8001     # 前端要同时 run-web.ps1 -ApiPort 8001
 #>
 [CmdletBinding()]
 param(

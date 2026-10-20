@@ -216,7 +216,13 @@ export type MatchResult = {
 
 // ------------------------------------------------ 付款与归档（8.4）
 
-export type PaymentStatus = "PENDING" | "PAID" | "FAILED";
+/** 付款状态。
+ *
+ * `PAID` 与 `REFUNDED` 的区别是"钱还在不在"：**部分退款后仍是 `PAID`**
+ * （钱付过、只是退回来一部分），退满才进 `REFUNDED`。能退多少看 `refunded_fen`，
+ * 不看状态 —— 用一个状态表达"退了一部分"，报表就再也算不出余额。
+ */
+export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
 
 /** 付款单。
  *
@@ -234,6 +240,8 @@ export type Payment = {
   created_by: string;
   created_at: string;
   paid_at: string | null;
+  /** 累计已退（M16）。可退余额 = `amount_fen - refunded_fen`（后端算好回给界面）。 */
+  refunded_fen: number;
 };
 
 export type PaymentCreated = {
@@ -258,6 +266,21 @@ export type PayResult = {
 };
 
 export type CloseResult = { request_id: string; status: string; version: number };
+
+/** 一次退款的结果。
+ *
+ * `refunded_fen`（累计）与 `refundable_fen`（还能退多少）都由后端算好回给界面 ——
+ * 前端自己拿 `amount_fen - 累计` 去减，只要有一次并发就会显示成"还能多退"。
+ */
+export type RefundResult = {
+  payment: Payment;
+  refund_id: string;
+  amount_fen: number;
+  refunded_fen: number;
+  refundable_fen: number;
+  request_status: string;
+  request_version: number;
+};
 
 // ================================================================ 接口
 
@@ -419,6 +442,15 @@ export const fulfillmentApi = {
   listPayments: (requestId: string) =>
     request<Payment[]>(`/api/v1/requests/${requestId}/payments`),
 
+  /** 退款冲正（部分退 / 全退）。只对 `PAID` 生效；退超 422、并发冲突 409。
+   *
+   * 金额是**这次退多少**（不是累计），分两次退就调两次。 */
+  refund: (paymentId: string, body: { amount_fen: number; reason?: string | null }) =>
+    request<RefundResult>(`/api/v1/payments/${paymentId}/refunds`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   getPayment: (paymentId: string) => request<Payment>(`/api/v1/payments/${paymentId}`),
 
   /** 归档（`PAID → CLOSED`，终态）。 */
@@ -444,4 +476,5 @@ export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
   PENDING: "待付款",
   PAID: "已付款",
   FAILED: "付款失败",
+  REFUNDED: "已全额退款",
 };

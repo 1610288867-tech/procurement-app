@@ -21,6 +21,16 @@ class Settings(BaseSettings):
     # PostgreSQL（容器见 D:\develop\procurement\docker-compose.yml）
     database_url: str = "postgresql+asyncpg://app:devpassword@localhost:5432/procurement"
 
+    # M17.2：连接池**显式上限**。不给上限时 SQLAlchemy 默认 5 + 溢出 10，
+    # 而"默认值"与"我们核对过的值"在故障时不是一回事：
+    # 池子满了以后新请求是**排队**（超 `pool_timeout` 才报错），
+    # 排多久、最多允许多少连接，必须写出来，压测（M18）才有可解释的口径。
+    #
+    # 两个值都保持个位数：本机 PostgreSQL 默认 `max_connections=100`，
+    # 多实例部署时按实例数分摊，别让一个实例把连接吃光。
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
+
     # M3 起用。本地开发默认值不要用于任何真实环境；
     # 长度不短于 32 字节（HS256 的密钥短了 PyJWT 会警告）。
     jwt_secret: str = "dev-only-change-me-before-any-real-use"

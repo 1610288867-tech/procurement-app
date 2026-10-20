@@ -69,13 +69,21 @@ cd D:\procurement-app
 分工：`dev-up.ps1` 管基础设施，`start.ps1` 管应用；`-WithApi/-WithFrontend` 只是转发给
 `start.ps1`，**没有第二份实现**。
 
+**换端口**（`start.ps1` 把 8000/5173 写死，就绪探测与代理都按它配）：
+别用 `start.ps1`，分别起 `run-api.ps1 -Port 8001` 与
+`run-web.ps1 -ApiPort 8001 -Port 5174` —— `run-web.ps1` 会设 `VITE_API_TARGET`，
+Vite 的 `/api`、`/health` 代理跟着改。只改一边的表现：页面一直转圈、日志里 `ECONNREFUSED 127.0.0.1:8000`。
+
 ### 1.4 本地模型（AI 功能需要）（✅ 已执行验证）
 
 ```powershell
 .\scripts\ollama.ps1 -Serve     # 一个窗口常驻：起服务（Ctrl+C 停止）
-.\scripts\ollama.ps1 -Pull      # 另一个窗口：拉默认模型
+.\scripts\ollama.ps1 -Pull      # 另一个窗口：拉 embedding 模型（48 MB）
 .\scripts\ollama.ps1            # 看状态：模型目录 / 已装模型 / 该配什么
 ```
+
+- **对话模型（7B）不走 `-Pull`**：本机到 registry 只有 50–210 KB/s，拉 4.4 GB 试过 4 次全失败。
+  正确路径是从 ModelScope 下 GGUF，再 `.\scripts\导入GGUF.ps1`（导入后名字 `qwen2.5-7b-instruct`）。
 
 - 模型目录是**项目内** `.ollama\models`（已 gitignore）；本脚本只在**自己的进程里**设
   `OLLAMA_MODELS`，**不碰用户环境变量**。
@@ -88,11 +96,13 @@ cd D:\procurement-app
 ```ini
 KNOWLEDGE_LLM_BASE_URL=http://127.0.0.1:11434/v1
 KNOWLEDGE_LLM_API_KEY=ollama
-KNOWLEDGE_LLM_MODEL=qwen2.5-3b-instruct
+KNOWLEDGE_LLM_MODEL=qwen2.5-7b-instruct      # 本机当前模型（3B 已于 2026-10-17 删除）
 ```
 
 - **三项齐了才会开启 Agent（工具调用）路径**；缺任何一项都退回本地抽取式兜底，
   那时问业务数据问题只会得到"制度中没有找到相关规定"。
+- **模型名要写成 `qwen2.5-7b-instruct`**（`导入GGUF.ps1` 导入后的名字）。
+  `ollama pull qwen2.5:7b` 在本机拉不动（registry 50–210 KB/s），拉下来的名字也对不上。
 - **必须放在 `backend/.env`**（不是仓库根）——原因见 [MAP.md](MAP.md) 第四节。
 - 改完**要重启后端**：运行中的实例不会重读 `.env`。
 - 完整键表与本机实际值见仓库根 [.env.example](.env.example)。
@@ -105,7 +115,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONUTF8 = "1"                                        # 中文注释会撞 GBK 解码
 python -m pip install -r requirements.txt --only-binary=:all: # 不加会尝试源码编译并挂死
-alembic upgrade head
+python -m alembic upgrade head                                # 用 -m 调，别调 alembic.exe（本机会静默退出 1）
 
 cd ..\frontend
 npm install
@@ -205,16 +215,20 @@ Get-ChildItem "$appDir\infrastructure\repositories" -Recurse -Filter *.py |
 
 ```powershell
 cd D:\procurement-app
-node scripts\浏览器自检.mjs          # 17 项；自起无窗口 Edge（9332），不碰你自己的 Edge
+node scripts\浏览器自检.mjs          # 18 项；自起无窗口 Edge（9332），不碰你自己的 Edge
 node scripts\m11-知识库实测.mjs      # 6 项；自起 Edge（9333）
 node scripts\窄屏自检.mjs            # 20 项；自设视口 375×812（9334）
 node scripts\m6-页面实测.mjs         # 51 项 + 截图；⚠️ 需外部已开好 9222 端口的 Edge
 
 cd backend
 .\.venv\Scripts\python.exe scripts\m6_smoke.py            # 19 项，对着真实服务打 HTTP
-.\.venv\Scripts\python.exe scripts\regression_probes.py   # 21 项，静默失败与接缝
+.\.venv\Scripts\python.exe scripts\regression_probes.py   # 22 项，静默失败与接缝
 .\.venv\Scripts\python.exe scripts\knowledge_eval.py --gate  # 只看 AI 质量门禁
+.\.venv\Scripts\python.exe scripts\shutdown_probe.py      # 优雅停机：独立起 8021，发 CTRL_BREAK 后回查半截事务
 ```
+
+> `shutdown_probe.py` 会**自己起一个 8021 端口的服务**（不碰 8000），跑完自清理；
+> Windows 上进程按优雅停机路径退出时**退出码是 3**（uvicorn 0.54.0 的现状），不是 0 —— 别当成失败。
 
 ### 2.5 清理测试数据（✅ 已执行验证）
 
@@ -233,9 +247,12 @@ cd backend
 
 ```powershell
 cd backend
-.\.venv\Scripts\alembic.exe upgrade head     # 当前 head：0e9f1c4a77b2
-.\.venv\Scripts\alembic.exe heads            # 应只有一个 head
+.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：b7f19c3d5e21
+.\.venv\Scripts\python.exe -m alembic heads            # 应只有一个 head
 ```
+
+> ⚠️ 用 `python -m alembic`，不要直接调 `alembic.exe`：本机实测它**静默退出码 1**
+> （没有任何输出），看起来像"什么都没发生"。迁移文件、连接与权限都是好的。
 
 > ⚠️ **新增枚举值必须同时改三处**，漏一处会被包装成"数据库暂不可用"（完全指错方向）：
 > Python 枚举、状态机转移表、**数据库 CHECK 约束**。
@@ -268,8 +285,64 @@ cd D:\procurement-app
 > 2. **二进制不能走 PowerShell 管道**：`docker exec ... cat 二进制 | Set-Content -AsByteStream`
 >    实测得到 **0 字节**。所以两个脚本都是"**容器内落盘 → `docker cp` 取出**"。
 
-**这份演练不覆盖**：备份与本机同盘（本机坏了一起没）、WAL 归档与时间点恢复（PITR）。
-后者见 [RISKS.md](RISKS.md) 第一节第 11 条。
+**这份演练不覆盖**：备份与本机同盘（本机坏了一起没）；时间点恢复（PITR）走 2.8 的 `-Pitr`。
+
+### 2.8 时间点恢复演练（PITR）（✅ 已执行验证，2026-10-20）
+
+```powershell
+cd D:\procurement-app
+.\scripts\恢复演练.ps1 -Pitr
+```
+
+它做的是"**回到某个时刻**"，不是"重灌一份备份"：
+
+1. `pg_basebackup` 取一份基础备份到容器内 `/tmp/pitr-base-<stamp>`；
+2. 建 `pitr_probe` 表，写 `before` → 取 `clock_timestamp()` 当目标 → 睡 1 秒 → 写 `after`；
+3. `pg_switch_wal()` 并轮询 `pg_stat_archiver.archived_count` 确认 WAL 已归档；
+4. 在恢复副本的 `postgresql.auto.conf` 写 `restore_command` / `recovery_target_time` /
+   `recovery_target_action=promote`，放 `recovery.signal`；
+5. 用 **5433** 端口起一个临时实例（socket 在 `/tmp`），轮询到 `pg_is_in_recovery()=f`；
+6. **断言只剩 `before` 那一行**（`after` 必须不存在）→ 停实例、删副本。
+
+**实测数字**（2026-10-20）：`archive_mode=on`、基础备份 52 MB、`archived_count=5`、
+`recovery_target_time=2026-10-20 21:24:46.826688+08`、`in_recovery=f`、
+`labels=before`、`after_rows=0`、日志含 `archive recovery complete`。
+
+前置条件（缺了这一步 `-Pitr` 会直接报"没有归档"）：
+`D:\develop\procurement\docker-compose.yml` 里开了
+`archive_mode=on` + `archive_command` + `archive_timeout=60s`，
+归档目录是宿主机 `D:\develop\procurement\data\archive`（挂进容器 `/var/lib/postgresql/archive`）。
+改了这行要 `docker compose up -d` 重建容器，再用
+
+```powershell
+docker exec procurement-db psql -U app -d procurement -tAc "show archive_mode; select archived_count from pg_stat_archiver;"
+```
+
+确认归档开始工作。
+
+> ⚠️ **演练会在源库留下 `pitr_probe` 表**（两行标记）—— 这是脚本故意留的证据，
+> 不影响业务表；要清掉就 `drop table pitr_probe;`。
+
+> ⚠️ **归档与数据在同一块盘**：本机容器只能这样。生产必须放到另一块盘或对象存储，
+> 否则磁盘坏了备份和 WAL 一起没 —— 见 [RISKS.md](RISKS.md) 第一节第 11 条。
+
+### 2.9 限流/配额表的自动清理（✅ 已执行验证，2026-10-20）
+
+`rate_limit_events` / `rate_limit_leases` 由**进程内的后台任务**每小时清一次
+（7 天前的行），不需要手工跑脚本，也不依赖外部 cron：
+
+```powershell
+# 后端是前台进程（run-api.ps1 的那个窗口），日志直接打在窗口里 ——
+# 在那个窗口搜 `rate limit sweep` 即可。有行被删时形如：
+#   level=INFO logger=procurement.ratelimit rate limit sweep events=12 leases=3 retention_days=7
+```
+
+- 启动时**不会**立刻扫（先睡一小时再扫），避免与迁移抢锁；
+- 有行被删时打 `rate limit sweep events=… leases=… retention_days=7`；
+- 扫描失败只打 `rate limit sweep failed error=<类型>` 并继续跑 —— **保洁失败不该让服务起不来**；
+- 停机顺序里它排在 `engine.dispose()` **之前**（先停任务、再关池）。
+
+验证：`backend/tests/test_rate_limit_sweeper.py`（7 passed，含"跨桶删过期 / 保留期内不删 / 租约过期 / start-stop 幂等 / 失败只记 warning"）。
 
 ## 三、出问题时先看这四条（✅ 均已验证）
 
@@ -278,7 +351,7 @@ cd D:\procurement-app
 | 页面「请求失败：500 —— 后端可能没启动」 | **后端没跑**。Vite 代理在后端不可达时返回的是**空响应体的 500**，不是连接错误，看起来像后端 bug | 跑 `.\scripts\start.ps1`。**判断口诀：看响应体长度是不是 0** |
 | 页面「请求失败：503」/「数据库暂不可用」 | 后端在跑，但连不上数据库 | 跑 `.\scripts\dev-up.ps1` 拉起容器 |
 | 端口被占用 | 脚本会直接告诉你被哪个 PID 占了（8000 后端 / 5173 前端） | `Stop-Process -Id <PID>` |
-| 登录报"用户名或密码不正确"/"次数过多" | 账号是 `seed.ps1` 建的（确认跑过）；连错 5 次锁 5 分钟 | 等窗口过去即可；**限流在进程内存里，重启也会清空** |
+| 登录报"用户名或密码不正确"/"次数过多" | 账号是 `seed.ps1` 建的（确认跑过）；连错 5 次锁 5 分钟 | 等窗口过去即可。**限流计数在库里**（`rate_limit_events`），重启后端**不会**解锁；急着解锁就按账号删那几行（`bucket='LOGIN_FAILURE'`） |
 
 **另一个高频现象**：评测门禁报"embedding 调用失败" → Ollama 没起，跑 `.\scripts\ollama.ps1 -Serve`。
 
@@ -304,13 +377,14 @@ docker compose stop        # 停库但保留数据
 | `scripts\ollama.ps1` | 本地模型启停与拉取（`-Serve` / `-Pull` / `-Status`） |
 | `scripts\回归验收.ps1` | **★ 一条命令 14 步回归，无开关，退出码 0 = 全过** |
 | `scripts\备份数据库.ps1` | `pg_dump` 全量 + gzip + 三重校验（落仓库外，默认留 14 份） |
-| `scripts\恢复演练.ps1` | 真恢复进临时库 + 逐表核对行数 + 自动 DROP（**备份没恢复过等于没有备份**） |
-| `scripts\浏览器自检.mjs` | 17 项浏览器验收（自起 Edge） |
+| `scripts\恢复演练.ps1` | 真恢复进临时库 + 逐表核对行数 + 自动 DROP（**备份没恢复过等于没有备份**）；`-Pitr` = 按时间点恢复演练（见 2.8） |
+| `scripts\浏览器自检.mjs` | 18 项浏览器验收（自起 Edge） |
 | `scripts\m6-页面实测.mjs` | 51 项 + 截图（需外部 9222 Edge） |
 | `scripts\m11-知识库实测.mjs` | 6 项知识库全链路 |
 | `scripts\窄屏自检.mjs` | 20 项，375×812 |
 | `backend\scripts\m6_smoke.py` | 19 项真实服务 HTTP 冒烟 |
-| `backend\scripts\regression_probes.py` | 20 项静默失败与接缝探针 |
+| `backend\scripts\regression_probes.py` | 22 项静默失败与接缝探针 |
+| `backend\scripts\shutdown_probe.py` | 优雅停机验证：独立 8021 起服务，`CTRL_BREAK` 后回查"非 DRAFT 必有审批链、有链必有任务" |
 | `backend\scripts\knowledge_eval.py` | 27 条 Golden QA 评测（`--gate` = 只跑门禁） |
 | `backend\scripts\testdata_cleanup.py` | 清测试前缀数据（`--dry-run` 可选） |
 

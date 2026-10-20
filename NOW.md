@@ -3,7 +3,7 @@
 > **用途**：接续任务时**先读这一份**（它很短）。
 > 历史过程不写在这里 —— 阶段验收去 [PROGRESS.md](PROGRESS.md)，决策去 [DECISIONS.md](DECISIONS.md)。
 >
-> 最后更新：2026-10-19
+> 最后更新：2026-10-20
 
 ## 一、当前目标
 
@@ -12,33 +12,33 @@
 
 | | 内容 |
 | --- | --- |
-| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正） |
-| **当前在做** | **M16 · 功能补齐 —— 2 项全绿**（16.1 `POST /api/v1/admin/users` 建号 / 16.2 `payments` 退款冲正 + `REFUNDED`）。**下一步 M17 · 容灾加固**（验收项只在 [PROGRESS.md](PROGRESS.md)） |
-| 之后依次 | M17 容灾加固 → M18 压测与总验收 |
+| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正，含履约页退款入口） / **M17 容灾加固**（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） |
+| **当前在做** | **M17 已收尾（5/5），M18 尚未开工**。17.4 的 WAL 归档在 `D:\develop\procurement\docker-compose.yml`（仓库外），`恢复演练.ps1 -Pitr` 已实测通过；17.5 的计数落在 `rate_limit_events` / `rate_limit_leases`。**下一步 M18 · 压测与工程级总验收**（验收项只在 [PROGRESS.md](PROGRESS.md) 第 M18 节） |
+| 之后依次 | M18 压测与总验收（最后一个阶段） |
 | 明确不做 | M12 桌面壳与移动端、多 Agent、MCP、部分收货、拆单、PDF 制度、视觉回归（理由见 [DECISIONS.md](DECISIONS.md) 第七节） |
 
 **每个阶段的完成判据只有一条**：`.\scripts\回归验收.ps1` 退出码 0 + 该阶段验收项逐条打勾。
 
-## 二、进展（实测，截至 2026-10-19）
+## 二、进展（实测，截至 2026-10-20）
 
 | 维度 | 数值 | 证据 |
 | --- | --- | --- |
-| 后端源码 | **101** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
-| 数据表 | **29** 张（ORM 模型，含 `agent_runs` / `denied_attempts` / `payment_refunds`） | `records/*.py` 里的 `__tablename__` |
-| 迁移 | **24** 个，head = `a17c40f8b26e` | `python -m alembic heads` |
+| 后端源码 | **107** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
+| 数据表 | **31** 张（ORM 模型，含 `agent_runs` / `denied_attempts` / `payment_refunds` / `rate_limit_events` / `rate_limit_leases`） | `records/*.py` 里的 `__tablename__` |
+| 迁移 | **25** 个，head = `b7f19c3d5e21` | `python -m alembic heads` |
 | HTTP 接口 | **65** 条路径 / **76** 个操作 | `app.openapi()["paths"]` |
 | 前端源码 | **40** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
-| 测试 | `pytest -m ""` **799 passed** | 实跑 |
-| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-19） |
+| 测试 | `pytest -m ""` **829 passed** | 实跑 |
+| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-20） |
 | 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-19 复验） | 见下面第四节「已核实的两件事」 |
 
 **回归 14 步各自的数字**（最近一次全绿）：
 
 ```
-一键回归 14 步      exit 0（2026-10-19）
+一键回归 14 步      exit 0（2026-10-20）
 三条分层自查        命中 0 处（自证探针通过）
-pytest -m ""        799 passed
-ruff + mypy         0 问题 / 101 files
+pytest -m ""        829 passed
+ruff + mypy         0 问题 / 107 files
 前端 tsc            0 错误
 前端 vitest         28 passed
 前端 build          built

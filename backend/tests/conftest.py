@@ -25,7 +25,6 @@ from sqlalchemy import delete, select
 
 from app.database import SessionFactory
 from app.domain.permissions import ROLE_ADMIN
-from app.infrastructure.login_throttle import login_throttle
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
 from app.infrastructure.records.purchase import (
     IdempotencyRecord,
@@ -51,10 +50,9 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-@pytest.fixture(autouse=True)
-def _reset_login_throttle() -> None:
-    """限流器是进程内单例，用例之间必须隔离，否则会互相锁死账号。"""
-    login_throttle.reset()
+# 登录限流从 M17.5 起存在 PostgreSQL（`rate_limit_events`），不再需要"每个用例前清字典"：
+# 每个用例的账号名都是 `t-<uuid>`，键天然隔离。**不做全局清空**也是刻意的 ——
+# 全局 DELETE 会让所有单元测试都依赖数据库，而 `pytest -m unit` 必须是毫秒级、无外部依赖。
 
 
 # 名字刻意不叫 TestXxx：pytest 会把它当成待收集的测试类，报 PytestCollectionWarning。
@@ -207,12 +205,13 @@ async def client() -> AsyncIterator[AsyncClient]:
 
 @pytest.fixture(autouse=True)
 def _reset_token_quota() -> None:
-    """每个用例前重置问答的 token 配额，并把 embedding 强制成**离线实现**。
+    """把问答配额调成"测试用参数"，并把 embedding 强制成**离线实现**。
 
-    ============================ 为什么必须有这个夹具 ============================
-    配额是**应用级单例**（进程内一份），所以它会**跨用例累积**。
-    实测踩到：`test_follow_up_question_reuses_the_session` 连问两次，
-    第二次撞上 1 秒最小间隔，直接 429 失败 —— 而那条用例跟限流毫无关系。
+    ============================ 为什么不再清空配额记录 ============================
+    M17.5 起配额存在 PostgreSQL（`rate_limit_events`），不再有"进程内字典跨用例累积"。
+    每个用例的账号 id 都是新造的（`user_factory`），键天然隔离，所以这里只**调参数**
+    （默认 20 万 token 不可能在测试里跑满），不做任何数据库清理 ——
+    全局 DELETE 会让 `pytest -m unit` 也依赖数据库，破坏"毫秒级、无外部依赖"。
 
     ============================ 为什么测试要用 `local` embedding ============================
     默认配置是 `ollama`（真模型、效果更好），但**测试不该依赖外部服务在跑**：
@@ -228,7 +227,6 @@ def _reset_token_quota() -> None:
     """
     from app.config import get_settings
 
-    token_quota.reset()
     token_quota.configure(
         max_tokens_per_window=200_000, window_seconds=86_400.0, min_interval_seconds=0.0
     )
@@ -239,8 +237,6 @@ def _reset_token_quota() -> None:
     settings.knowledge_embedding_provider = "local"
     yield
     settings.knowledge_embedding_provider = original_provider
-    # 用完再重置一次：留下状态会让"下一条用例为什么失败"变得难以解释
-    token_quota.reset()
     token_quota.configure(min_interval_seconds=0.0)
 
 

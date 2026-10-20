@@ -2,6 +2,11 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
+// 后端地址：默认 8000，可用环境变量覆盖。
+// `scripts\run-web.ps1 -ApiPort 8001` 就是靠设 `VITE_API_TARGET` 让代理跟着走 ——
+// 否则脚本允许换后端端口、代理却写死 8000，前端会静默连错（表现为一直"等就绪"）。
+const apiTarget = process.env.VITE_API_TARGET ?? "http://127.0.0.1:8000";
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
@@ -28,11 +33,11 @@ export default defineConfig({
       //
       // 出错时的表现也更直观：代理层直接报 ECONNREFUSED，一眼看出是后端没起；
       // 而 CORS 错误会让人误以为后端有 bug。
-      "/api": { target: "http://127.0.0.1:8000", changeOrigin: true },
+      "/api": { target: apiTarget, changeOrigin: true },
 
       // 健康检查在根路径下（这是通用约定，不改它去迁就代理），
       // 所以这里要单独转发一次——否则前端调 /health/ready 会 404。
-      "/health": { target: "http://127.0.0.1:8000", changeOrigin: true },
+      "/health": { target: apiTarget, changeOrigin: true },
     },
   },
 });

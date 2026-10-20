@@ -90,16 +90,16 @@ class AuthCoordinator:
         key = username.strip().lower()
         now = time.time()
 
-        if self._throttle.is_locked(key, now=now):
+        if await self._throttle.is_locked(key, now=now):
             raise TooManyAttemptsError()
 
         user = await self._users.find_by_username(key)
         # 三个条件写在一起：不存在 / 已冻结 / 口令不对，对外表现完全一致
         if user is None or not user.active or not verify_password(password, user.password_hash):
-            self._throttle.record_failure(key, now=now)
+            await self._throttle.record_failure(key, now=now)
             raise UnauthorizedError(_LOGIN_FAILED, code="INVALID_CREDENTIALS")
 
-        self._throttle.clear(key)
+        await self._throttle.clear(key)
         principal = await self._build_principal(user)
         return LoginResult(
             principal=principal,

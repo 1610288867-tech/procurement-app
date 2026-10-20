@@ -48,8 +48,11 @@
 | 模型 | 体积 | 用途 |
 | --- | --- | --- |
 | `qwen2.5-7b-instruct` | 4.7 GB | **对话模型（当前）** —— 从 ModelScope 分片 GGUF 合并后导入，`num_ctx 8192` |
-| `qwen2.5-3b-instruct` | 2.1 GB | 旧对话模型，保留备用（换回去只需改 `KNOWLEDGE_LLM_MODEL`） |
 | `quentinz/bge-small-zh-v1.5` | 48 MB | embedding（512 维），制度检索用 |
+
+> 旧的 `qwen2.5-3b-instruct` 已于 2026-10-17 删除（腾出 2.0 GB）；要回退就重新导入，
+> 并把 `KNOWLEDGE_LLM_MODEL` 改回 3B 的名字。
+> `ollama.ps1 -Pull` 默认只拉 embedding：对话模型走下面的 GGUF 路径。
 
 > ⚠️ **`ollama pull` 在本机走不通**：到 `registry.ollama.ai` 实测 **50–210 KB/s**，
 > 4.4 GB 的 7B 拉过 4 次全失败（最后一次失败后 Ollama 把 blob 与 `-partial` 一起清掉）。
@@ -69,6 +72,8 @@
 | 配置项 | 默认 | 用途 |
 | --- | --- | --- |
 | `DATABASE_URL` | 本机 compose 的 DSN | 异步引擎（`postgresql+asyncpg`） |
+| `DB_POOL_SIZE` | `5` | 连接池常驻连接数（M17：**显式写出来才可核验**） |
+| `DB_MAX_OVERFLOW` | `5` | 池满后最多再开的临时连接数；再超出就**排队**（`pool_timeout` 默认 30s）而不是直接报错 |
 | `JWT_SECRET` | `dev-only-change-me` | 双令牌签名；**真实环境必须换** |
 | `UPLOAD_DIR` | `uploads` | 附件与制度原文落盘根目录；**绝不要挂成静态目录** |
 | `SOURCING_THRESHOLD_FEN` | `1000000`（1 万元） | **比价线**：金额 ≥ 此线要求至少 3 家有效报价 |

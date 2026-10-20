@@ -30,14 +30,24 @@
 .PARAMETER KeepDrill
     演练结束后**保留**临时库（排查用）。默认删掉。
 
+.PARAMETER Pitr
+    走**时间点恢复（PITR）**演练，而不是整库还原：`pg_basebackup` 取基础备份 →
+    写入两个标记行 → 切一次 WAL 并等它归档 → 把基础备份恢复到指定时间点（临时实例 5433 端口）
+    → 断言"目标时间之前的那行在、之后的那行不在"。跑完删掉临时实例，**不碰源库数据**。
+
 .EXAMPLE
     .\scripts\恢复演练.ps1
 
 .EXAMPLE
     .\scripts\恢复演练.ps1 -BackupFile D:\develop\procurement\backups\procurement-20261015T130312Z.sql.gz
 
+.EXAMPLE
+    .\scripts\恢复演练.ps1 -Pitr
+
 .NOTES
-    会 CREATE / DROP 一个临时数据库；**不碰源库的数据**，不删任何备份文件。
+    会 CREATE / DROP 一个临时数据库（整库还原模式），或占一个临时端口/数据目录（PITR 模式）；
+    **不碰源库的数据**，不删任何备份文件。PITR 模式额外写一张 `pitr_probe` 表（演练后可留着，
+    它只有两行标记；`testdata_cleanup.py` 不管它）。
 #>
 [CmdletBinding()]
 param(
@@ -51,7 +61,9 @@ param(
 
     [string]$User = 'app',
 
-    [switch]$KeepDrill
+    [switch]$KeepDrill,
+
+    [switch]$Pitr
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +89,149 @@ function Invoke-Psql {
 $state = docker inspect $Container --format '{{.State.Status}}' 2>&1
 if ($LASTEXITCODE -ne 0 -or $state -notmatch 'running') {
     throw "容器 $Container 不在运行（状态：$state）。先跑 .\scripts\dev-up.ps1"
+}
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  PITR 演练（-Pitr）：基础备份 + WAL 归档 → 恢复到指定时间点 → 断言
+# ═══════════════════════════════════════════════════════════════════════════
+function Invoke-PitrDrill {
+    param([string]$Stamp)
+
+    # 为什么要生成一个 bash 脚本送进容器，而不是在 PowerShell 里拼 docker exec：
+    # 这段流程有嵌套引号、`%f`/`%p`、heredoc 与 `trap`，在 PowerShell 里拼会被
+    # 反引号与双引号吃掉几层（本仓库 MAP.md 第七节点过名）。脚本文件是**唯一**
+    # 能让"容器里真正执行的那段命令"可读、可 diff 的形式。
+    $bash = @'
+set -eu
+
+STAMP="$1"
+PORT=5433
+BASE="/tmp/pitr-base-$STAMP"
+SOCK="/tmp/pitr-sock-$STAMP"
+LOG="/tmp/pitr-$STAMP.log"
+ARCHIVE=/var/lib/postgresql/archive
+
+q() { psql -U app -d procurement -tAc "$1"; }
+
+cleanup() {
+  if [ -f "$BASE/postmaster.pid" ]; then
+    pg_ctl -D "$BASE" -m immediate stop >/dev/null 2>&1 || true
+  fi
+  rm -rf "$BASE" "$SOCK"
+}
+trap cleanup EXIT
+
+ARCH=$(q "show archive_mode")
+[ "$ARCH" = "on" ] || { echo "PITR_FAIL 归档没开（archive_mode=$ARCH）：先按 RUNBOOK 第 2.8 节打开"; exit 1; }
+echo "PITR_ARCHIVE_MODE=$ARCH"
+
+# ---- 1) 基础备份（流式 WAL，-Xs）----
+rm -rf "$BASE"; mkdir -p "$SOCK"
+pg_basebackup -D "$BASE" -Fp -Xs -c fast -U app -h /var/run/postgresql >/dev/null 2>&1 \
+  || { echo "PITR_FAIL pg_basebackup 失败"; exit 1; }
+echo "PITR_BASE_MB=$(du -sm "$BASE" | cut -f1)"
+
+# ---- 2) 两个标记：before 在目标时间之前，after 在之后 ----
+q "create table if not exists pitr_probe(id bigserial primary key, label text not null, at timestamptz not null default clock_timestamp())" >/dev/null
+q "truncate pitr_probe" >/dev/null
+q "insert into pitr_probe(label) values ('before')" >/dev/null
+TARGET=$(q "select clock_timestamp()")
+sleep 1
+q "insert into pitr_probe(label) values ('after')" >/dev/null
+
+# ---- 3) 切 WAL 并等它归档（否则恢复时读不到目标时间点所在的那一段）----
+COUNT0=$(q "select archived_count from pg_stat_archiver")
+q "select pg_switch_wal()" >/dev/null
+COUNT=$COUNT0
+for _ in $(seq 1 120); do
+  COUNT=$(q "select archived_count from pg_stat_archiver")
+  [ "$COUNT" -gt "$COUNT0" ] && break
+  sleep 0.5
+done
+[ "$COUNT" -gt "$COUNT0" ] || { echo "PITR_FAIL WAL 没有归档（archived_count 停在 $COUNT0）"; exit 1; }
+echo "PITR_ARCHIVED_COUNT=$COUNT"
+
+# ---- 4) 配置"恢复到 TARGET 为止，到了就 promote" ----
+{
+  echo "restore_command = 'cp $ARCHIVE/%f %p'"
+  echo "recovery_target_time = '$TARGET'"
+  echo "recovery_target_action = 'promote'"
+} >> "$BASE/postgresql.auto.conf"
+touch "$BASE/recovery.signal"
+
+# ---- 5) 起临时实例（5433 端口 + 独立 socket 目录，不碰源库）----
+pg_ctl -D "$BASE" -l "$LOG" -o "-p $PORT -k $SOCK" -w -t 90 start >/dev/null 2>&1 \
+  || { echo "PITR_FAIL 临时实例没起来"; tail -n 20 "$LOG"; exit 1; }
+
+INREC="t"
+for _ in $(seq 1 120); do
+  INREC=$(psql -h "$SOCK" -p "$PORT" -U app -d procurement -tAc "select pg_is_in_recovery()" 2>/dev/null || echo t)
+  [ "$INREC" = "f" ] && break
+  sleep 0.5
+done
+
+# ---- 6) 断言：目标之前那行在、之后那行不在 ----
+LABELS=$(psql -h "$SOCK" -p "$PORT" -U app -d procurement -tAc \
+  "select coalesce(string_agg(label, ',' order by id), '') from pitr_probe" 2>/dev/null || echo "QUERY_FAILED")
+AFTERS=$(psql -h "$SOCK" -p "$PORT" -U app -d procurement -tAc \
+  "select count(*) from pitr_probe where label='after'" 2>/dev/null || echo -1)
+
+echo "PITR_TARGET=$TARGET"
+echo "PITR_IN_RECOVERY=$INREC"
+echo "PITR_LABELS=$LABELS"
+echo "PITR_AFTER_ROWS=$AFTERS"
+echo "PITR_LOG_TAIL=$(tail -n 4 "$LOG" | tr '\n' ' ' | tr -d '\r')"
+
+[ "$LABELS" = "before" ] && [ "$AFTERS" = "0" ] && [ "$INREC" = "f" ]
+'@
+
+    # ⚠️ 必须是 LF：容器里是 sh，CRLF 会让每行末尾带 \r（`set -eu\r` 直接报错）。
+    $bash = $bash.Replace("`r`n", "`n")
+    $hostPath = Join-Path ([System.IO.Path]::GetTempPath()) "pitr-drill-$Stamp.sh"
+    Set-Content -LiteralPath $hostPath -Value $bash -NoNewline -Encoding utf8NoBOM
+    $inPath = "/tmp/pitr-drill-$Stamp.sh"
+
+    docker cp $hostPath "${Container}:${inPath}"
+    if ($LASTEXITCODE -ne 0) { throw "docker cp 失败：$hostPath" }
+
+    Write-Host '---- PITR 演练输出 ----'
+    try {
+        $out = docker exec -u postgres $Container sh $inPath $Stamp 2>&1
+        $code = $LASTEXITCODE
+    }
+    finally {
+        docker exec $Container rm -f $inPath 2>&1 | Out-Null
+        Remove-Item -LiteralPath $hostPath -ErrorAction SilentlyContinue
+    }
+    $out | ForEach-Object { Write-Host "  $_" }
+
+    $labels = ($out | Where-Object { $_ -like 'PITR_LABELS=*' }) -replace '^PITR_LABELS=', ''
+    $afterRows = ($out | Where-Object { $_ -like 'PITR_AFTER_ROWS=*' }) -replace '^PITR_AFTER_ROWS=', ''
+    $inRec = ($out | Where-Object { $_ -like 'PITR_IN_RECOVERY=*' }) -replace '^PITR_IN_RECOVERY=', ''
+
+    return [pscustomobject]@{
+        Code      = $code
+        Labels    = "$labels"
+        AfterRows = "$afterRows"
+        InRecovery = "$inRec"
+        Ok        = ($code -eq 0 -and "$labels".Trim() -eq 'before' -and "$afterRows".Trim() -eq '0' -and "$inRec".Trim() -eq 'f')
+    }
+}
+
+if ($Pitr) {
+    $stamp = (docker exec $Container date -u '+%Y%m%dT%H%M%SZ' 2>&1).Trim()
+    Write-Host ''
+    Write-Host '================ PITR 演练（基础备份 + WAL 归档 → 恢复到时间点）================'
+    Write-Host "标记时间点之后插入的那行**必须不在**，之前的那行**必须在**。"
+    Write-Host ''
+    $r = Invoke-PitrDrill -Stamp $stamp
+    Write-Host ''
+    if ($r.Ok) {
+        Write-Host '✅ PITR 演练通过：恢复到指定时间点后，只有 `before` 在、`after` 不在，实例已 promote（pg_is_in_recovery=f）'
+        exit 0
+    }
+    Write-Host ("❌ PITR 演练失败：labels={0} after_rows={1} in_recovery={2} exit={3}" -f $r.Labels, $r.AfterRows, $r.InRecovery, $r.Code)
+    exit 1
 }
 
 if (-not $BackupFile) {
@@ -177,5 +332,5 @@ Write-Host ''
 Write-Host '================ 演练结论 ================'
 Write-Host ("RTO 实测下界（仅恢复耗时，不含故障发现与切换）：{0:N1} 秒" -f $sw.Elapsed.TotalSeconds)
 Write-Host ''
-Write-Host '⚠️ 这份演练**不覆盖**：备份文件本身丢失（备份与本机同盘）、'
-Write-Host '   增量/时间点恢复（需要 WAL 归档，见 RISKS 一.11）。'
+Write-Host '⚠️ 这条路径**不覆盖**：备份文件本身丢失（备份与本机同盘）、增量/时间点恢复。'
+Write-Host '   时间点恢复走 `.\scripts\恢复演练.ps1 -Pitr`（需要 WAL 归档，见 RUNBOOK 第 2.8 节）。'
