@@ -223,12 +223,18 @@ node scripts\m6-页面实测.mjs         # 51 项 + 截图；⚠️ 需外部已
 cd backend
 .\.venv\Scripts\python.exe scripts\m6_smoke.py            # 19 项，对着真实服务打 HTTP
 .\.venv\Scripts\python.exe scripts\regression_probes.py   # 22 项，静默失败与接缝
+.\.venv\Scripts\python.exe scripts\concurrent_stress.py   # 8 项并发断言 + QPS/P50/P95/P99/错误率（约 30 秒，跑完自清理）
 .\.venv\Scripts\python.exe scripts\knowledge_eval.py --gate  # 只看 AI 质量门禁
 .\.venv\Scripts\python.exe scripts\shutdown_probe.py      # 优雅停机：独立起 8021，发 CTRL_BREAK 后回查半截事务
 ```
 
 > `shutdown_probe.py` 会**自己起一个 8021 端口的服务**（不碰 8000），跑完自清理；
 > Windows 上进程按优雅停机路径退出时**退出码是 3**（uvicorn 0.54.0 的现状），不是 0 —— 别当成失败。
+>
+> `concurrent_stress.py` **故意不进 14 步回归**（它会抢预算、造并发、占满连接池）；
+> 数字口径与容量边界见 [docs/工程级完成-结项报告.md](docs/工程级完成-结项报告.md) 第三节 ——
+> 它是**本机 dev 单进程**的参考值，不是生产容量。跑它时别同时跑回归或别的压测
+> （同机抢负载会把 QPS 压到一半，实测过），否则数字不可对照。
 
 ### 2.5 清理测试数据（✅ 已执行验证）
 
@@ -385,6 +391,7 @@ docker compose stop        # 停库但保留数据
 | `backend\scripts\m6_smoke.py` | 19 项真实服务 HTTP 冒烟 |
 | `backend\scripts\regression_probes.py` | 22 项静默失败与接缝探针 |
 | `backend\scripts\shutdown_probe.py` | 优雅停机验证：独立 8021 起服务，`CTRL_BREAK` 后回查"非 DRAFT 必有审批链、有链必有任务" |
+| `backend\scripts\concurrent_stress.py` | 并发压测：抢预算 / 同键重放 / 并发撤回 / 读风暴 + QPS·P50·P95·P99·错误率（8 项断言，自清理） |
 | `backend\scripts\knowledge_eval.py` | 27 条 Golden QA 评测（`--gate` = 只跑门禁） |
 | `backend\scripts\testdata_cleanup.py` | 清测试前缀数据（`--dry-run` 可选） |
 

@@ -45,6 +45,7 @@
 | [docs/domain/权限矩阵.md](docs/domain/权限矩阵.md) | 两层权限：接口级 `require_roles` + 数据级 `WHERE` |
 | [docs/domain/遗留矛盾与盲点.md](docs/domain/遗留矛盾与盲点.md) | **核对用**：实施计划/领域设计与代码的 28 处不一致（C1–C28）+ 文档没回答的 16 个问题 |
 | [docs/api/README.md](docs/api/README.md) | 全部 HTTP 接口与认证要求 |
+| [docs/工程级完成-结项报告.md](docs/工程级完成-结项报告.md) | **一眼看结论**：M13–M18 六阶段是否全绿、规模数字、并发压测口径与容量边界、复跑命令 |
 
 **AI 模块**
 

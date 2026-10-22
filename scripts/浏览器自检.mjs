@@ -214,7 +214,11 @@ const sidebarTextExpr =
 const menuItemsExpr =
   "[].slice.call(document.querySelectorAll('[data-testid=app-nav] a'))"
   + ".map(function(a){return a.textContent.trim()})";
-const bodyTextExpr = "document.body.innerText.replace(/\\s+/g,' ')";
+// ⚠️ `document.body` 在 `Page.navigate` 刚发出、文档还没解析出来时是 **null**，
+// 直接 `.innerText` 会抛 `TypeError: Cannot read properties of null` 把整个自检中断在
+// 一条本该"再等等就通过"的断言上（2026-10-21 实测踩到，B7 处）。所以统一取成空串，
+// 让 waitFor/tick 自己重试 —— 不放松任何断言，只是不再把"页面还没建好"当成异常。
+const bodyTextExpr = "(document.body?document.body.innerText:'').replace(/\\s+/g,' ')";
 
 // 品类表单：input 顺序是 [名称, 编码, 阈值…]
 const createCategoryExpr = (name, code, threshold) => expr(

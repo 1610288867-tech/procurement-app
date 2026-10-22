@@ -44,7 +44,9 @@
 | ~~**配额与限流是进程内字典**~~ | 单进程 uvicorn 够用 | ✅ **已收口**（2026-10-20，M17.5）：改存 PostgreSQL（`rate_limit_events` / `rate_limit_leases`），多实例共享、重启后仍生效；验收见 `backend/tests/test_rate_limit_shared.py` |
 | **评测语料只有 3 份文档 / 27 个片段** | `Recall@5 = 1.000` 建立在**小语料**上，规模一大就会掉（这条边界已写进 baseline 文档） | 语料扩充时重新标定 |
 | **无视觉回归测试**（只断言 DOM + 截图人工看） | 像素级对比要引图像 diff 基建，收益还没到 | 页面数量稳定后 |
+| **写并发上限 ≈ 8–10**（开发配置 `pool_size=5 + max_overflow=5`，一次提交占两条连接；20 并发提交排满池、超 30s `pool_timeout` 后成批 503 `DATABASE_UNAVAILABLE`，实测 P50 ≈ 30 041ms、15/20 失败） | 这是**池大小的物理上限**，不是守卫缺陷：预算守卫在池之前就已拒掉超预算的请求。验收脚本专门用 8 并发（见 `backend/scripts/concurrent_stress.py` 注释与 [结项报告](docs/工程级完成-结项报告.md) 第三节） | 上真实并发或多实例时：按实例调池 / 加 PgBouncer / 读写分离——**改配置，不改业务** |
 | **`application/octet-stream` 兜底**只补类型、不替代校验 | 这是刻意的：不补会挡掉工具（`curl -F` 对 PDF 也送它），补了也不放过攻击者（改名成 `.pdf` 的 exe 依然 422） | 无需改 |
+| **`m11-知识库实测` 的验收 3 会被模型输出格式抖动带红** | 那条断言要求答案里出现 `[n]` 形式的引用（前端据此渲染引用芯片）。7B 偶尔把制度编号抄进方括号（实测 2026-10-21：同一份代码，3 次全量回归里 1 次写成 `[M11PAGE-MVI76WSO]`、另 2 次正常）；**不是代码回归**，单跑该脚本即绿 | 先照原样重跑该脚本确认；若变成常红，说明模型或提示词退化了，那时再改断言/提示词（不要让"重试一次"变成常规做法） |
 
 ## 三、反复出现的风险模式（**同类问题已多次发生**）
 
@@ -110,6 +112,9 @@
 | **Vite 代理把"后端没起"翻译成空的 500** | 页面上只显示"请求失败：500"，把排查方向误导向后端 bug | `client.ts` 特判 5xx 且无 `error` 体 → 提示"后端可能没启动"。口诀：**看 body 长度是不是 0** |
 | **`ToolSpec.required` 是空集** | 它是 `field(default_factory=frozenset)` 而 `__post_init__` 没算它 → **必填变成全部可选，不给参数也能过，还不报错** | 改成从 `schema` 派生的**属性**（不可能不同步） |
 | **`tool_name` 漏发** | Ollama 要求 `tool` 消息带 `tool_name`，只发 `tool_call_id`。3B 容错没暴露，换模型就可能开始报错，**而那种报错看起来像"模型不会用工具"** | 两个都给（`tool_name` 是 Ollama 认的，`tool_call_id` 是 OpenAI 认的） |
+| **熔断器"每请求新建"= 等于没有熔断** | `_chat_model()` 每次请求调一次、`wrap_if_remote()` 里 `breaker or CircuitBreaker()` 于是每次都是新对象 → 阈值 3 永远凑不齐，**代码、单测、日志都对，行为却是另一回事**。单测用同一个实例直接调，正好绕开了真实接线 | 状态挪进 `circuit_breaker_state` 表，按模型名共享；半开探针位用条件 UPDATE 抢（`tests/test_circuit_breaker_store.py` 覆盖"换实例仍可见"） |
+| **超时是三个数相乘，不是一个预算** | `MAX_TOTAL_SECONDS=180` 只在**每轮开头**看一眼，`_TOOL_READ_TIMEOUT=180`、重试 3 次、最多 4 轮 → 真实上界 ≈ 2160s，而日志里只写"某次超时" | 改成单一 `deadline`，每轮/每次工具/每次重试从剩余里扣（`test_total_budget_interrupts_a_slow_model`） |
+| **浏览器自检在"页面还没解析出 body"时直接中断** | `bodyTextExpr` 写的是 `document.body.innerText`，`Page.navigate` 刚发出时 `document.body` 还是 `null` → `TypeError: Cannot read properties of null`，把一条"再等 100ms 就过"的断言变成整个自检中断（2026-10-21 在 B7 处踩到一次） | 表达式改成 `(document.body?document.body.innerText:'')`，由 `waitFor`/`tick` 自己重试 —— **不放松断言**，只是不把"文档还没建好"当异常 |
 
 ## 七、这份风险表的维护规则
 

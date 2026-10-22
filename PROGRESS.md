@@ -37,7 +37,7 @@
 | **M15** | A′ 闭环（覆盖矩阵接口 + 管理页面、运行时 `clause_key`、偏差报告、条款确认接口） | ✅ 完成 | 2026-10-18 |
 | **M16** | 功能补齐（建号端点、`payments` 退款冲正） | ✅ 完成 | 2026-10-19 |
 | **M17** | 容灾加固（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） | ✅ 完成 | 2026-10-20 |
-| **M18** | 压测与工程级验收（并发压测数据 + 全量回归 + 收尾报告） | ⏳ 未开始 | — |
+| **M18** | 压测与工程级验收（并发压测数据 + 全量回归 + 收尾报告） | ✅ 完成 | 2026-10-21 |
 | M12 | 桌面壳与移动端 | ⏸️ **暂不做**（加分项，不影响主干） | — |
 
 ## 工程级完成 · 阶段计划（M13–M18，2026-10-17 定）
@@ -101,11 +101,24 @@
 
 | # | 事项 | 验收项 | 状态 |
 | --- | --- | --- | --- |
-| 18.1 | 并发压测 | 给出 **QPS / P95 / 错误率**；断言"并发预留不超预算、无残留锁"；脚本进 `scripts\` | ⏳ |
-| 18.2 | 全量回归 + 收尾 | 14 步回归退出码 0；`PROGRESS`/`NOW`/`RISKS`/`DECISIONS` 与代码一致；一份"工程级完成"结项报告 | ⏳ |
+| 18.1 | 并发压测 | 给出 **QPS / P95 / 错误率**；断言"并发预留不超预算、无残留锁"；脚本进 `scripts\` | ✅ 2026-10-21。脚本 `backend/scripts/concurrent_stress.py`（与 `m6_smoke.py` / `regression_probes.py` 同目录 —— 后端脚本的既有落点；**不进 14 步回归**：它会抢预算、造并发，与"每次提交都要能跑"不是一类）。四段：8 并发抢 360 000 分预算 → 8 并发同键重放（边界余额）→ 并发撤回 → 30 并发 × 4 轮读。断言：`200=4 / 422=4 / 0 个 5xx`、`reserved=成功数×80 000 ≤ total`、每张成功单**恰一条** RESERVE、成功单都有流有任务；同键 ×6 只执行一次（`200=1 / 409=5 / RESERVE=1`）；撤回后 `reserved=0`、每笔恰一条 RELEASE；`pg_locks` 未授予锁 0、`pg_prepared_xacts` 0。数字（本机 dev 单进程，四次运行）：提交 **12–21 QPS**（P95 476–644ms）、同键重放 11–24 QPS、撤回 10–15 QPS、并发读 **60–137 QPS**、**错误率每次 0.0%**（139–140 请求，0 个 5xx/网络异常）。新测出容量边界：20 并发提交排满 5+5 池、超 30s `pool_timeout` 成批 503 `DATABASE_UNAVAILABLE`（已记入 RISKS 第二节）。明细见 [docs/工程级完成-结项报告.md](docs/工程级完成-结项报告.md) 第三节 |
+| 18.2 | 全量回归 + 收尾 | 14 步回归退出码 0；`PROGRESS`/`NOW`/`RISKS`/`DECISIONS` 与代码一致；一份"工程级完成"结项报告 | ✅ 2026-10-21。`.\scripts\回归验收.ps1` **14 步退出码 0**（`829 passed in 191.65s`、ruff+mypy 107 files、tsc 0、vitest 28、build 1.04s、m6 19/19、探针 22/22、浏览器 18/18、m11 6/6、窄屏 20/20、评测门禁 27 条通过、清理 ✅干净）；文档链接 216 条 0 断链。结项报告 [docs/工程级完成-结项报告.md](docs/工程级完成-结项报告.md)（PROJECT_INDEX 已加路由），内容：六阶段结论、规模数字、压测口径与容量边界、边界指向、复跑命令。同轮更新 NOW（M13–M18 全绿、数字）、RISKS（容量边界）、DECISIONS（压测取值与"不进回归"）、Development progress（M18 四问）、RUNBOOK（2.4 与脚本清单加压测脚本）、README（数字与验证入口） |
 
 **明确不算在 M13–M18 里的**（已判定不做，理由见 [DECISIONS.md](DECISIONS.md) 第七节与 [RISKS.md](RISKS.md) 第二节）：
 M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按品类分档比价线、PDF 制度、看板分页/筛选、视觉回归、真云端 LLM。
+
+### M18 之后 · P0 补强（2026-10-21，不在阶段计划内）
+
+> 起因：拿本项目与外部 agent 项目/框架的做法对照后，发现三条**"看着有、实际没有"**的兜底。
+> 三条都只改 AI 调用路径，不动业务语义。权威取舍见 [DECISIONS.md](DECISIONS.md) 第六节末两行。
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| P0-1 | 熔断状态共享 | 熔断不再"每请求 new 一个"；多进程/多实例下连续失败真的会在共享状态上累计；半开只放一个探针 | ✅ 2026-10-21。表 `circuit_breaker_state`（`key`=模型名，`failures`/`opened_at`/`probe_until`）+ `CircuitBreakerStore`：`before_call` 用**一条条件 UPDATE 原子抢探针位**（`opened_at + recovery <= now` 且探针位空），抢不到就读行判 DENY 并回剩余秒数；`record_failure` 用 `select … for update` + 纯函数 `after_failure`（半开失败**立刻重开**，不重新累计）。`_chat_model()` 改为 `shared_breaker(f"chat:{model}")`。迁移 `c9d31e5a8f04`（head）。验证 `tests/test_circuit_breaker_store.py` 5 passed：三次失败开窗、窗口内 DENY 且剩余秒数正确、10 并发只放 1 个探针、探针失败立刻重开、成功清零、**换 store 实例仍看得到同一状态**（模拟重启/多实例） |
+| P0-2 | 结构化 `CIRCUIT_OPEN` | 熔断打开时返回机器可读的"别重试"（而不是裸 500/503 让调用方更用力重试） | ✅ 2026-10-21。`app/main.py` 注册 `CircuitOpenError` 处理器 → **503** + `{"code":"CIRCUIT_OPEN","retryable":false,"retry_after_seconds":N,"hint":"…请不要立即重试，也不要换一种问法…"}`；流式路径 `model_error_event()` 用**同一套词汇**（`CIRCUIT_OPEN` vs `MODEL_CALL_FAILED`），两处 `yield "error"` 都改了。验证：`test_circuit_open_handler_is_structured_and_says_do_not_retry` + `test_stream_error_event_uses_the_same_vocabulary`（hint 必须含"不要"） |
+| P0-3 | 单一总预算 | 模型调用、工具调用、重试**共用**一个 deadline，超时的真实上界不再是乘积 | ✅ 2026-10-21。`agent.py`：`deadline = started + MAX_TOTAL_SECONDS(180s)`，每轮开头取剩余、`<=0` 直接 guard + `stop_reason="timeout"`；`stream_turn(...)` 与每次工具 `_execute(...)` 都用 `asyncio.timeout(remaining)`；超时保留半截文本、发 guard 步并说明"已中断，不是模型答完"。验证 `test_total_budget_interrupts_a_slow_model`（把预算压到 0.05s，迟到的回答不得混入答案） |
+
+**全量回归**：补 P0 后第一次 14 步红（`::` 绑定参数坑）→ 修后 14 步退出码 0（`843 passed`）→ 再加两条结构化错误单测 → **最终 `845 passed`、14 步退出码 0**（2026-10-21 22:28，`pytest 435.73s`）。
 
 ## M0–M9 摘要（明细见归档）
 
