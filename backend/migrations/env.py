@@ -22,6 +22,9 @@ from app.infrastructure.records import approval as _approval  # noqa: F401  auto
 from app.infrastructure.records import attachment as _attachment  # noqa: F401  autogenerate
 from app.infrastructure.records import auth as _auth  # noqa: F401  autogenerate
 from app.infrastructure.records import catalog  # noqa: F401  autogenerate
+from app.infrastructure.records import (
+    circuit_breaker as _circuit_breaker,  # noqa: F401  autogenerate
+)
 from app.infrastructure.records import clause as _clause  # noqa: F401  autogenerate
 from app.infrastructure.records import fulfillment as _fulfillment  # noqa: F401  autogenerate
 from app.infrastructure.records import invoice as _invoice  # noqa: F401  autogenerate

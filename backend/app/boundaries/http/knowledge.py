@@ -63,6 +63,7 @@ from app.config import get_settings
 from app.domain.permissions import ROLE_ADMIN
 from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
+from app.infrastructure.circuit_breaker_store import shared_breaker
 from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
 from app.infrastructure.object_store import LocalObjectStore
 from app.infrastructure.resilient_chat import wrap_if_remote
@@ -88,12 +89,17 @@ def _chat_model() -> Any:
     ):
         # 远端才套重试/熔断（M17.3）：网络会抖，本地纯函数不会
         # （见 `infrastructure/resilient_chat.py` 的 `wrap_if_remote`）。
+        #
+        # 熔断状态**必须走共享存储**（P0，2026-10-21）：这个函数每个请求都会调用一次，
+        # 若在这里 new 一个进程内熔断器，等于每次请求都把计数清零 ——
+        # 失败攒不满阈值，熔断永远不打开（旧 bug 的具体成因）。
         return wrap_if_remote(
             OpenAiCompatibleChat(
                 base_url=settings.knowledge_llm_base_url,
                 api_key=settings.knowledge_llm_api_key,
                 model=settings.knowledge_llm_model,
-            )
+            ),
+            breaker=shared_breaker(f"chat:{settings.knowledge_llm_model}"),
         )
     return LocalExtractiveChat()
 

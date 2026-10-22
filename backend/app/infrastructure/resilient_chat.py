@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 
-from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, TurnResult
+from app.application.ports import BreakerPort, ChatMessage, ChatModelPort, ModelUsage, TurnResult
 from app.domain.grounded_answer import Source
 from app.domain.model_resilience import (
     CircuitBreaker,
@@ -49,6 +49,32 @@ async def _no_sleep(seconds: float) -> None:  # pragma: no cover - 测试用替�
     _ = seconds
 
 
+class InMemoryBreaker:
+    """进程内熔断状态（`domain.model_resilience.CircuitBreaker` 的异步外壳）。
+
+    ============================ 它现在还配不配当默认值 ============================
+    只配当**测试与单进程本地兜底**。生产路径上的权威状态在数据库里
+    （`PostgresBreaker` → `CircuitBreakerStore`）：进程内的计数在
+    "重启一次"或"起第二个实例"时就归零，而那时的症状是**熔断永远不打开**，
+    看起来跟"上游一直很稳"一模一样。
+    """
+
+    def __init__(self, breaker: CircuitBreaker | None = None) -> None:
+        self._breaker = breaker or CircuitBreaker()
+
+    async def before_call(self) -> None:
+        self._breaker.before_call()
+
+    async def record_success(self) -> None:
+        self._breaker.record_success()
+
+    async def record_failure(self) -> None:
+        self._breaker.record_failure()
+
+    async def state(self) -> str:
+        return self._breaker.state
+
+
 class ResilientChatModel:
     """给任意 `ChatModelPort` 套上重试与熔断，对调用方仍是同一个协议。
 
@@ -60,7 +86,7 @@ class ResilientChatModel:
         self,
         inner: ChatModelPort,
         *,
-        breaker: CircuitBreaker | None = None,
+        breaker: BreakerPort | None = None,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         backoff_seconds: Sequence[float] = DEFAULT_BACKOFF_SECONDS,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -68,7 +94,8 @@ class ResilientChatModel:
         if max_attempts < 1:
             raise ValueError("max_attempts 至少为 1")
         self._inner = inner
-        self._breaker = breaker or CircuitBreaker()
+        # 默认给进程内实现：**只有忘接线时才用得到它**，生产装配点见 `_chat_model()`
+        self._breaker: BreakerPort = breaker or InMemoryBreaker()
         self._max_attempts = max_attempts
         self._backoff = tuple(backoff_seconds) or (0.0,)
         self._sleep = sleep
@@ -113,12 +140,12 @@ class ResilientChatModel:
 
     # ---------------------------------------------------------------- 观测
 
-    @property
-    def breaker_state(self) -> str:
-        return self._breaker.state
+    async def state(self) -> str:
+        """当前熔断状态（异步：共享实现要去库里读）。"""
+        return await self._breaker.state()
 
-    def snapshot(self) -> dict[str, object]:
-        return {"model": self.name, **self._breaker.snapshot()}
+    async def snapshot(self) -> dict[str, object]:
+        return {"model": self.name, "state": await self._breaker.state()}
 
     # ---------------------------------------------------------------- 核心
 
@@ -137,7 +164,7 @@ class ResilientChatModel:
         attempt = 0
         while True:
             attempt += 1
-            self._breaker.before_call()
+            await self._breaker.before_call()
             yielded = False
             started = time.perf_counter()
             try:
@@ -146,7 +173,7 @@ class ResilientChatModel:
                         # 拿到第一段数据就算"这次调用活过来了"：后续中途断开
                         # 不该再计一次熔断失败（那属于上游流不稳，不是整个服务挂了）
                         yielded = True
-                        self._breaker.record_success()
+                        await self._breaker.record_success()
                     yield item
             except CircuitOpenError:
                 raise
@@ -178,7 +205,7 @@ class ResilientChatModel:
                     attempt=attempt,
                     max_attempts=self._max_attempts,
                 ):
-                    self._breaker.record_failure()
+                    await self._breaker.record_failure()
                     raise
                 await self._sleep(self._backoff_for(attempt))
                 continue
@@ -194,7 +221,7 @@ class ResilientChatModel:
                         attempt,
                         (time.perf_counter() - started) * 1000,
                     )
-                    self._breaker.record_success()
+                    await self._breaker.record_success()
                 return
 
     def _backoff_for(self, attempt: int) -> float:
@@ -211,13 +238,19 @@ def _status_of(exc: BaseException) -> int | None:
     return int(status) if isinstance(status, int) else None
 
 
-def wrap_if_remote(model: ChatModelPort) -> ChatModelPort:
-    """远端模型才套重试/熔断；本地兜底实现本来就是纯函数，重试没有意义。"""
+def wrap_if_remote(
+    model: ChatModelPort, *, breaker: BreakerPort | None = None
+) -> ChatModelPort:
+    """远端模型才套重试/熔断；本地兜底实现本来就是纯函数，重试没有意义。
+
+    `breaker` 由装配点传入（`boundaries/http/knowledge.py` 传数据库共享实现）：
+    包装层**不自己 new** 一个进程内的，否则"每个请求一个熔断器"的老问题会换个地方发生。
+    """
     if isinstance(model, ResilientChatModel):
         return model
     if _is_local(model):
         return model
-    return ResilientChatModel(model)
+    return ResilientChatModel(model, breaker=breaker)
 
 
 def _is_local(model: ChatModelPort) -> bool:
@@ -225,8 +258,8 @@ def _is_local(model: ChatModelPort) -> bool:
     return type(model).__module__.endswith("chat_models") and type(model).__name__ == "LocalExtractiveChat"
 
 
-def describe(model: ChatModelPort) -> dict[str, object]:
+async def describe(model: ChatModelPort) -> dict[str, object]:
     """自检/日志用的一句话描述。"""
     if isinstance(model, ResilientChatModel):
-        return model.snapshot()
+        return await model.snapshot()
     return {"model": getattr(model, "name", "unknown"), "state": "LOCAL"}

@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -54,8 +55,15 @@ logger = logging.getLogger("procurement")
 MAX_ROUNDS = 4
 
 #: 一次提问的总耗时上限（秒）。超过就**带着已有内容收尾**，不是报错。
-#: 取 180：比一次模型调用（`_TOOL_READ_TIMEOUT`=180）略宽 ——
-#: 下限是"至少让第一轮跑完"，上限是"别让用户等过 3 分钟还看不到东西"。
+#: 取 180：下限是"至少让第一轮跑完"，上限是"别让用户等过 3 分钟还看不到东西"。
+#:
+#: ⚠️ 这是一个**总预算**，不是一个"每轮检查一次的数"（P0，2026-10-21 修）。
+#: 旧写法只在每轮开头看一眼 `started`，于是：
+#: 一次模型调用可以跑 180s（`chat_models._TOOL_READ_TIMEOUT`），
+#: 又叠 3 次重试（`resilient_chat` 的 `max_attempts`），再乘 4 轮 ——
+#: 真正的上界是"180 × 3 × 4"，而不是这里写的 180。
+#: 现在改成 `deadline`：每次模型调用与每次工具执行都从**剩余时间**里扣，
+#: 于是这个常数才真的等于最坏情况下的等待上限。
 MAX_TOTAL_SECONDS = 180.0
 
 #: 连续这么多次工具失败就停止（见模块头的说明）。
@@ -240,6 +248,8 @@ async def run_agent(
     messages = rebuild_messages(recorded=recorded, history=history, question=question)
 
     started = time.perf_counter()
+    #: 唯一的时间事实：后面的模型调用与工具执行都只能用到这里为止
+    deadline = started + MAX_TOTAL_SECONDS
     consecutive_failures = 0
     usage: ModelUsage | None = None
     collected: list[str] = []
@@ -294,12 +304,15 @@ async def run_agent(
     round_no = 0
 
     for round_no in range(1, MAX_ROUNDS + 1):
-        if time.perf_counter() - started > MAX_TOTAL_SECONDS:
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
             # **带着已有内容收尾**，不是报错：用户宁可看到"我查到一半，还没查完"，
             # 也不愿看到一个 500。这一条与"不静默截断"并不矛盾 ——
             # 我们**明确告诉**他超时了，而不是把半截答案伪装成完整答案。
             stop_reason = "timeout"
-            step = AgentStep(round_no, "guard", f"超过总耗时上限 {MAX_TOTAL_SECONDS:.0f} 秒")
+            step = AgentStep(
+                round_no, "guard", f"超过总耗时上限 {MAX_TOTAL_SECONDS:.0f} 秒"
+            )
             trace.append(record(step))
             await persist()
             yield step
@@ -307,11 +320,31 @@ async def run_agent(
 
         turn_text = ""
         calls: tuple[ToolCall, ...] = ()
-        async for turn in chat_model.stream_turn(
-            messages=messages, tools=tools, on_usage=capture
-        ):
-            turn_text += turn.text
-            calls = calls + turn.tool_calls
+        try:
+            # **用剩余预算卡这一轮**：模型自己会重试、工具自己有超时，
+            # 再叠上多轮 —— 不在这里截断，`MAX_TOTAL_SECONDS` 就只是个装饰。
+            async with asyncio.timeout(remaining):
+                async for turn in chat_model.stream_turn(
+                    messages=messages, tools=tools, on_usage=capture
+                ):
+                    turn_text += turn.text
+                    calls = calls + turn.tool_calls
+        except TimeoutError:
+            # 已经吐出的半截内容**保留**（用户看到的就是这些），
+            # 但必须有一条明确的"没答完"，不能把半截答案伪装成完整答案。
+            if turn_text.strip():
+                collected.append(turn_text.strip())
+            stop_reason = "timeout"
+            step = AgentStep(
+                round_no,
+                "guard",
+                f"这一轮用光了剩余的 {remaining:.0f} 秒总预算"
+                f"（上限 {MAX_TOTAL_SECONDS:.0f} 秒），已停止",
+            )
+            trace.append(record(step))
+            await persist()
+            yield step
+            break
 
         messages.append(ChatMessage(role="assistant", content=turn_text, tool_calls=calls))
 
@@ -323,12 +356,14 @@ async def run_agent(
             # 模型既说了话又要调工具：把那句话留着，最后回答时一起给用户
             collected.append(turn_text.strip())
 
+        timed_out = False
         for call in calls:
             step = AgentStep(round_no, "tool_call", f"调用 {call.name}", call=call)
             trace.append(record(step))
             yield step
 
             # ---- 断点续跑：这一步跑过了就不再执行 ----
+            outcome: ToolOutcome | None
             decision = should_reuse(trace[: -1], step_index=calls_seen, tool=call.name)
             if decision.reuse:
                 reused_steps += 1
@@ -340,14 +375,39 @@ async def run_agent(
                     sources=list(decision.sources or []),
                 )
             else:
-                outcome = await _execute(
-                    call=call,
-                    specs=specs,
-                    actor=actor,
-                    purchase=purchase,
-                    approval=approval,
-                    search_policy=search_policy,
+                # 工具自己有 180 秒读超时，但**总预算可能已经不够了**：
+                # 这里用剩余时间卡住，超了就按"没答完"收尾，而不是再等 180 秒。
+                left = deadline - time.perf_counter()
+                if left <= 0:
+                    outcome = None
+                else:
+                    try:
+                        async with asyncio.timeout(left):
+                            outcome = await _execute(
+                                call=call,
+                                specs=specs,
+                                actor=actor,
+                                purchase=purchase,
+                                approval=approval,
+                                search_policy=search_policy,
+                            )
+                    except TimeoutError:
+                        outcome = None
+
+            if outcome is None:
+                stop_reason = "timeout"
+                step = AgentStep(
+                    round_no,
+                    "guard",
+                    f"工具 {call.name} 用光了总预算"
+                    f"（上限 {MAX_TOTAL_SECONDS:.0f} 秒），已停止",
                 )
+                trace.append(record(step))
+                await persist()
+                yield step
+                timed_out = True
+                break
+
             calls_seen += 1
             collect_sources(outcome.sources)
             consecutive_failures = 0 if outcome.ok else consecutive_failures + 1
@@ -385,6 +445,11 @@ async def run_agent(
                     tool_name=call.name,
                 )
             )
+
+        if timed_out:
+            # 工具阶段用光了总预算：上面已经发过 guard 步，这里只退出大循环，
+            # 不要再去碰 `consecutive_failures`（那不是失败，是没时间）
+            break
 
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
             stop_reason = "too_many_failures"

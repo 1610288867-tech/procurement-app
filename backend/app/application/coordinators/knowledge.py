@@ -82,6 +82,7 @@ from app.domain.grounded_answer import (
     has_confident_grounding,
 )
 from app.domain.model_pricing import parse_model_prices
+from app.domain.model_resilience import CircuitOpenError
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
@@ -89,6 +90,37 @@ from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 #: 与 `app/main.py` 用同一个 logger 名（`procurement`）——
 #: 这样日志的格式、级别与输出目标由**一处**决定，不在这里另起一套。
 logger = logging.getLogger("procurement")
+
+
+def model_error_event(exc: BaseException) -> dict[str, Any]:
+    """把"模型调用失败"翻译成前端能据此**决定要不要重试**的结构。
+
+    ============================ 为什么流式不能只发一句话 ============================
+    流式的 error 事件是前端唯一的信号源。原先只发 `{"message": "模型调用失败：…"}`，
+    于是"熔断打开"与"网络抖一下"在界面上长得一模一样 —— 前端只能盲重试，
+    而熔断期间重试恰好是最坏的动作（AWS 那篇断路器实践的原话：
+    调用方把 `CIRCUIT_OPEN` 当瞬时错误重试，是熔断打不灭的主要原因）。
+
+    所以这里按"能不能重试"分两档：
+    - 熔断打开：`CIRCUIT_OPEN` + `retryable: false` + 剩余秒数 + 一句"别换问法再试"；
+    - 其它失败：`MODEL_CALL_FAILED` + `retryable: true`（网络抖动确实值得再试一次）。
+
+    与 `app/main.py` 的 `circuit_open_handler` 字段保持一致 —— 同一种情况，
+    流式与非流式不能给前端两套口径。
+    """
+    if isinstance(exc, CircuitOpenError):
+        return {
+            "code": "CIRCUIT_OPEN",
+            "message": str(exc),
+            "retryable": False,
+            "retry_after_seconds": round(exc.retry_after_seconds, 1),
+            "hint": "上游模型连续失败，已暂时停止调用。请不要立即重试，也不要换一种问法再试；稍后再来。",
+        }
+    return {
+        "code": "MODEL_CALL_FAILED",
+        "message": f"模型调用失败：{exc}",
+        "retryable": True,
+    }
 
 
 def _merge_details(
@@ -921,7 +953,7 @@ class KnowledgeCoordinator:
                 # 但必须有一条 error 让它知道后面还有内容没出来。
                 # 这条例外**不吞**：它要被记进日志，否则线上"偶尔答一半"永远查不出来。
                 await self._record_failure(prepared, reason=f"模型调用失败：{exc}")
-                yield "error", {"message": f"模型调用失败：{exc}"}
+                yield "error", model_error_event(exc)
                 return
         model_ms = int((time.perf_counter() - model_started) * 1000)
 
@@ -1398,7 +1430,7 @@ class KnowledgeCoordinator:
                         yield "delta", {"text": piece}
                 except Exception as exc:  # noqa: BLE001
                     await self._record_failure(prepared, reason=f"模型调用失败：{exc}")
-                    yield "error", {"message": f"模型调用失败：{exc}"}
+                    yield "error", model_error_event(exc)
                     return
                 model_ms = int((time.perf_counter() - model_started) * 1000)
                 result = await self._finish(

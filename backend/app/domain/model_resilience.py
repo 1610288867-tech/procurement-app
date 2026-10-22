@@ -208,3 +208,84 @@ class CircuitBreaker:
             "consecutive_failures": self._consecutive_failures,
             "retry_after_seconds": round(self.retry_after_seconds, 3),
         }
+
+
+# ------------------------------------------------------------------ 共享熔断状态（落库，2026-10-21）
+#
+# 上面的 `CircuitBreaker` 是**进程内**的：进程一换实例、一重启，计数就归零。
+# 单实例开发时看不出问题，多实例/滚动重启时等于没有熔断 ——
+# 每个实例都以为自己看到的失败是第一次。
+#
+# 下面这三个纯函数是"把状态存进数据库"之后的判据：输入是一行状态 + 当前时间，
+# 输出是"放行/拒绝（还要等几秒）"或"新的状态"。**它们是纯函数**，
+# 所以并发与过期语义可以在毫秒级单测里撞出来，不需要真起两个进程。
+
+#: 放行；剩下的秒数用不到，给 0.0 让调用方不用判 None。
+DECISION_ALLOW = "ALLOW"
+#: 拒绝（熔断开着，或别人正在探针）。
+DECISION_DENY = "DENY"
+
+
+@dataclass(frozen=True)
+class BreakerRow:
+    """`circuit_breaker_state` 的一行（时间都是 epoch 秒）。
+
+    `opened_at` 为 None = 从没打开过；`probe_until` 非空 = 有一个探针正在飞。
+    """
+
+    failures: int = 0
+    opened_at: float | None = None
+    probe_until: float | None = None
+
+
+def cooling_until(row: BreakerRow, *, recovery_seconds: float) -> float | None:
+    """熔断窗口结束的时刻；没打开过则 None。"""
+    if row.opened_at is None:
+        return None
+    return row.opened_at + recovery_seconds
+
+
+def decide_after_claim(
+    row: BreakerRow, *, now: float, recovery_seconds: float
+) -> tuple[str, float]:
+    """拿到（或没拿到）探针位之后，这次调用放不放行。返回 `(决策, 还要等几秒)`。
+
+    ============================ 为什么"要不要放探针"不在这里判 ============================
+    "只放一个探针"必须**原子**：两个请求同时读到"窗口过了"，都放行就等于一次放两个。
+    所以抢占探针位是数据库里的一条条件更新（`WHERE probe_until IS NULL OR <= now`），
+    抢到的那一方把 `probe_until` 写进去，再把**写完之后的那一行**交给这个函数判定。
+    """
+    window_end = cooling_until(row, recovery_seconds=recovery_seconds)
+    if window_end is None:
+        return DECISION_ALLOW, 0.0
+    if now < window_end:
+        return DECISION_DENY, max(0.0, window_end - now)
+    if row.probe_until is not None and now < row.probe_until:
+        # 窗口已过，但另一个请求正拿着探针：不加人，等它回来
+        return DECISION_DENY, max(0.0, row.probe_until - now)
+    return DECISION_ALLOW, 0.0
+
+
+def after_failure(
+    row: BreakerRow, *, now: float, failure_threshold: int
+) -> BreakerRow:
+    """记一次失败之后的新状态。
+
+    ============================ 探针失败为什么要"立刻重开" ============================
+    探针放出去说明窗口已经过了。它失败就说明上游还没好 —— 此时若还按
+    "再攒满 3 次才打开"处理，剩下的 2 次会给每个用户都按满超时等一遍。
+    所以规则是：**已经有 `opened_at`（即刚从半开状态过来）或累计到阈值 → 立刻重新打开**。
+    """
+    failures = row.failures + 1
+    reopened = row.opened_at is not None or failures >= failure_threshold
+    return BreakerRow(
+        failures=failures,
+        opened_at=now if reopened else None,
+        # 探针已经结束（失败），把位子让出来，下一轮窗口过后可以再探
+        probe_until=None,
+    )
+
+
+def after_success() -> BreakerRow:
+    """一次成功之后：计数归零、窗口关闭。"""
+    return BreakerRow()

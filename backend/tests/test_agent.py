@@ -499,3 +499,39 @@ async def test_policy_tool_without_searcher_fails_loudly() -> None:
             purchase=FakePurchase(),
             approval=FakeApproval(),
         )
+
+
+# ---------------------------------------------------------------- P0：单一总预算
+#
+# 修的是"三个上限相乘"：模型调用 180s × 重试 3 次 × 4 轮 ≈ 2160s，
+# 而 `MAX_TOTAL_SECONDS=180` 只在每轮开头看一眼，管不住里面。
+# 这一条把预算改成 0.05s，让"慢模型"必然超时，验的是**收尾是否诚实**：
+# `stop_reason == "timeout"`、有一条 guard 步、答案非空（告诉用户没答完）。
+
+
+class SlowChat(ScriptedChat):
+    """永远迟到 0.3 秒的模型 —— 比预算慢，所以必定被 `asyncio.timeout` 打断。"""
+
+    async def stream_turn(
+        self,
+        *,
+        messages: list[ChatMessage],
+        tools: list[dict[str, Any]],
+        on_usage: Any = None,
+    ) -> AsyncIterator[TurnResult]:
+        import asyncio
+
+        await asyncio.sleep(0.3)
+        yield TurnResult(text="迟到的回答", tool_calls=())
+
+
+async def test_total_budget_interrupts_a_slow_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.application.agent as agent_module
+
+    monkeypatch.setattr(agent_module, "MAX_TOTAL_SECONDS", 0.05)
+    steps, result = await collect([], chat_model=SlowChat([]))
+
+    assert result.stop_reason == "timeout"
+    assert result.answer.strip(), "超时要给出诚实的收尾，不能是空字符串"
+    assert "迟到的回答" not in result.answer, "被打断的回答不能冒充完整答案"
+    assert any(step.kind == "guard" for step in steps), "必须留下一条 guard 步说明为什么停"

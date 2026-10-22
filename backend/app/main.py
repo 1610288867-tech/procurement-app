@@ -42,6 +42,7 @@ from app.boundaries.http import (
 from app.boundaries.http import requests as requests_api
 from app.config import get_settings
 from app.database import SessionFactory, engine
+from app.domain.model_resilience import CircuitOpenError
 from app.errors import BusinessError
 from app.infrastructure.audit_sink import record_denied_attempt
 from app.infrastructure.lifecycle import drain
@@ -192,6 +193,43 @@ async def validation_error_handler(
                 "code": "VALIDATION_ERROR",
                 "message": f"{location}: {message}" if location else message,
                 "request_id": getattr(request.state, "request_id", None),
+            }
+        },
+    )
+
+
+@app.exception_handler(CircuitOpenError)
+async def circuit_open_handler(
+    request: Request, exc: CircuitOpenError
+) -> JSONResponse:
+    """熔断打开 → **结构化** 503，而不是裸 500。
+
+    ============================ 为什么不能只返回 503 + 一句话 ============================
+    这是 AWS 那篇断路器实践里最有用的一条：裸 503 会被调用方当成"瞬时错误"，
+    于是前端重试、模型换个说法再调、脚本加个 while —— 结果是**熔断期间流量反而更高**。
+    所以响应体里必须明确三件事：这是什么（`CIRCUIT_OPEN`）、**不要重试**（`retryable: false`）、
+    什么时候可以再来（`retry_after_seconds`）。
+
+    状态码仍用 503（"依赖暂不可用"的语义是对的），只是**语义化**了它。
+    """
+    request_id = getattr(request.state, "request_id", None)
+    logger.warning(
+        "circuit open request_id=%s path=%s retry_after_seconds=%.1f",
+        request_id,
+        request.url.path,
+        exc.retry_after_seconds,
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error": {
+                "code": "CIRCUIT_OPEN",
+                "message": str(exc),
+                "request_id": request_id,
+                # 机器可读的"别试了"：前端据此关掉重试按钮，模型据此停止换措辞
+                "retryable": False,
+                "retry_after_seconds": round(exc.retry_after_seconds, 1),
+                "hint": "上游模型连续失败，已暂时停止调用。请不要立即重试，也不要换一种问法再试；稍后再来。",
             }
         },
     )

@@ -19,13 +19,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from app.domain.model_resilience import (
+    DECISION_ALLOW,
+    DECISION_DENY,
     RETRYABLE_STATUS,
     STATE_CLOSED,
     STATE_HALF_OPEN,
     STATE_OPEN,
     BreakerConfig,
+    BreakerRow,
     CircuitBreaker,
     CircuitOpenError,
+    after_failure,
+    after_success,
+    decide_after_claim,
     should_retry,
 )
 from app.infrastructure.chat_models import OpenAiCompatibleChat
@@ -240,4 +246,116 @@ async def test_wrapper_retries_through_real_http_errors() -> None:
 
     assert "".join(pieces) == "好", "重试之后应当拿到第三那次的内容"
     assert handler.attempts == 3, f"应当重试到第 3 次（实际 {handler.attempts} 次）"
-    assert model.breaker_state == STATE_CLOSED, "成功之后熔断要回到关闭"
+    assert await model.state() == STATE_CLOSED, "成功之后熔断要回到关闭"
+
+
+# ---------------------------------------------------------------- P0：共享状态判据
+#
+# 这一组是纯函数，覆盖"从共享表里读出来的那一行"该怎么判。
+# 真正把行锁在数据库里的是 store 的集成测试（`test_circuit_breaker_store.py`），
+# 这里只保证判据本身对：窗口未过 → 拒；探针在飞 → 只等不加入；窗口过了 → 放一个。
+
+
+def test_closed_row_allows_every_call() -> None:
+    assert decide_after_claim(BreakerRow(), now=1000.0, recovery_seconds=30.0) == (
+        DECISION_ALLOW,
+        0.0,
+    )
+
+
+def test_open_window_denies_and_reports_remaining_seconds() -> None:
+    row = BreakerRow(failures=3, opened_at=1000.0)
+    decision, wait = decide_after_claim(row, now=1010.0, recovery_seconds=30.0)
+    assert decision == DECISION_DENY
+    assert wait == pytest.approx(20.0)
+
+
+def test_probe_in_flight_is_not_joined() -> None:
+    """窗口已过、但别人正拿着探针：**不加人**，只告诉它还要等多久。
+
+    这一条是"只放一个探针"的一半 —— 另一半在 store 的条件更新里（原子抢占）。
+    """
+    row = BreakerRow(failures=3, opened_at=1000.0, probe_until=1040.0)
+    decision, wait = decide_after_claim(row, now=1031.0, recovery_seconds=30.0)
+    assert decision == DECISION_DENY
+    assert wait == pytest.approx(9.0)
+
+
+def test_window_passed_after_probe_expiry_allows_probe() -> None:
+    row = BreakerRow(failures=3, opened_at=1000.0, probe_until=1035.0)
+    assert decide_after_claim(row, now=1040.0, recovery_seconds=30.0) == (
+        DECISION_ALLOW,
+        0.0,
+    )
+
+
+def test_failures_below_threshold_do_not_open() -> None:
+    row = after_failure(BreakerRow(failures=1), now=1000.0, failure_threshold=3)
+    assert row.failures == 2
+    assert row.opened_at is None
+
+
+def test_reaching_threshold_opens_at_that_moment() -> None:
+    row = after_failure(BreakerRow(failures=2), now=1000.0, failure_threshold=3)
+    assert row.failures == 3
+    assert row.opened_at == 1000.0
+
+
+def test_probe_failure_reopens_immediately_without_reaccumulating() -> None:
+    """探针失败 → 立刻重开，**不从 0 再攒 3 次**（否则每个用户都要再等满一轮）。"""
+    row = after_failure(
+        BreakerRow(failures=3, opened_at=900.0, probe_until=930.0),
+        now=1000.0,
+        failure_threshold=3,
+    )
+    assert row.opened_at == 1000.0
+    assert row.probe_until is None
+
+
+def test_success_clears_everything() -> None:
+    assert after_success() == BreakerRow()
+
+
+# ---------------------------------------------------------------- P0：结构化 CIRCUIT_OPEN
+#
+# 为什么这两条要紧：熔断打开时如果只回一个"503 + 一句话"，前端会重试、模型会换措辞再问，
+# 熔断期间流量反而更高（AWS 那篇断路器实践的原话）。所以响应里必须机器可读地说
+# "别重试"和"等几秒"。这里直接调处理器与流式错误构造函数，不依赖真模型。
+
+
+class _FakeRequest:
+    """只带 `state.request_id` 与 `url.path` 的最小替身（处理器只用到这两个）。"""
+
+    def __init__(self, request_id: str = "req-1", path: str = "/api/v1/chat") -> None:
+        self.state = type("State", (), {"request_id": request_id})()
+        self.url = type("Url", (), {"path": path})()
+
+
+async def test_circuit_open_handler_is_structured_and_says_do_not_retry() -> None:
+    import json
+
+    from app.main import circuit_open_handler
+
+    response = await circuit_open_handler(
+        _FakeRequest(), CircuitOpenError(retry_after_seconds=12.34)
+    )
+    assert response.status_code == 503
+    error = json.loads(response.body)["error"]
+    assert error["code"] == "CIRCUIT_OPEN"
+    assert error["retryable"] is False
+    assert error["retry_after_seconds"] == 12.3
+    assert error["request_id"] == "req-1"
+    assert "不要" in error["hint"], "提示必须明确劝阻重试，否则调用方还会再试"
+
+
+def test_stream_error_event_uses_the_same_vocabulary() -> None:
+    from app.application.coordinators.knowledge import model_error_event
+
+    circuit = model_error_event(CircuitOpenError(retry_after_seconds=5.0))
+    assert circuit["code"] == "CIRCUIT_OPEN"
+    assert circuit["retryable"] is False
+    assert circuit["retry_after_seconds"] == 5.0
+
+    transient = model_error_event(RuntimeError("连接被重置"))
+    assert transient["code"] == "MODEL_CALL_FAILED"
+    assert transient["retryable"] is True

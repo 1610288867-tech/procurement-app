@@ -331,6 +331,27 @@ class TurnResult:
     tool_calls: tuple[ToolCall, ...] = ()
 
 
+class BreakerPort(Protocol):
+    """熔断状态的**读取与记账**（P0 加固，2026-10-21）。
+
+    ============================ 为什么是异步协议 ============================
+    状态的权威副本必须能被**多个实例**看到（见 `infrastructure/circuit_breaker_store.py`），
+    所以真实实现要读写数据库；进程内实现（`InMemoryBreaker`）只是测试与本地兜底用。
+    把协议定成 async，调用方就不会不小心把它当成"纯内存同步判断"来用。
+
+    失败时抛 `domain.model_resilience.CircuitOpenError`（带 `retry_after_seconds`），
+    而不是返回布尔值：调用方需要那句"还要等几秒"来生成结构化错误。
+    """
+
+    async def before_call(self) -> None: ...
+
+    async def record_success(self) -> None: ...
+
+    async def record_failure(self) -> None: ...
+
+    async def state(self) -> str: ...
+
+
 class ChatModelPort(Protocol):
     """生成回答的模型（M11）。`application` 只认这个协议，不认是哪一家。
 
