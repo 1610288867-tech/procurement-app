@@ -1,0 +1,139 @@
+name: CI
+
+# 三道门：后端（含数据库迁移可回滚）、前端、镜像可构建。
+# 说明（写给面试官也写给未来的自己）：
+#   - 这里**不跑知识库评测门禁**：门禁依赖本机 Ollama 真模型，GitHub runner 上没有。
+#     假装跑会让"绿色"变成假信号，所以宁可不跑，并在 README 里写明"评测门禁只在
+#     有模型的机器上跑"（RUNBOOK 第 2.1 节）。
+#   - 迁移要验证**可回滚**（downgrade -1 再 upgrade head），只验证"能升"是不够的：
+#     发版回滚时才发现迁移不可逆，代价最大。
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: 后端（ruff / mypy / pytest / 迁移）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        # 与本地一致：pgvector 预装，迁移里的 CREATE EXTENSION vector 才不会失败
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: procurement
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: devpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d procurement"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://app:devpassword@127.0.0.1:5432/procurement
+      JWT_SECRET: ci-only-secret-not-for-real-use
+      UPLOAD_DIR: uploads
+      # 没有 Ollama：强制离线哈希 embedding，测试不依赖外网/模型
+      KNOWLEDGE_EMBEDDING_PROVIDER: local
+      LOG_LEVEL: WARNING
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock.txt
+
+      - name: 安装依赖（锁定版本）
+        run: pip install -r requirements.lock.txt
+
+      - name: 静态检查（ruff）
+        run: ruff check app tests scripts
+
+      - name: 静态检查（mypy）
+        run: mypy app --ignore-missing-imports
+
+      - name: 迁移能升、能回滚、再升
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade -1
+          python -m alembic upgrade head
+
+      - name: 测试（unit + integration）
+        run: pytest -m "" -q
+
+  frontend:
+    name: 前端（tsc / vitest / build）
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npx tsc --noEmit
+
+      - name: 单元测试
+        run: npx vitest run
+
+      - name: 生产构建
+        run: npm run build
+
+  images:
+    name: 镜像可构建（api / web）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: 构建后端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: false
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: 构建前端镜像
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

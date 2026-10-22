@@ -28,6 +28,12 @@
 .PARAMETER Serve
     启动服务（前台阻塞，Ctrl+C 停止）。
 
+.PARAMETER Container
+    配合 `-Serve`：让 Ollama 监听 `0.0.0.0:11434`，这样**容器里的后端**
+    也能连到宿主机的模型（`docker compose` 起的 api 走 host.docker.internal）。
+    默认只监听 127.0.0.1 —— 容器里连过去会是 Connection refused。
+    ⚠️ 开了这个开关，同局域网的其他机器也能访问 11434；只在演示/排障时用。
+
 .PARAMETER Status
     打印环境与已安装模型，不做任何修改（默认行为）。
 
@@ -49,6 +55,9 @@
 param(
     [Parameter(ParameterSetName = 'Serve')]
     [switch]$Serve,
+
+    [Parameter(ParameterSetName = 'Serve')]
+    [switch]$Container,
 
     [Parameter(ParameterSetName = 'Status')]
     [switch]$Status,
@@ -147,6 +156,11 @@ if ($Serve) {
         exit 1
     }
     New-Item -ItemType Directory -Force -Path $modelsDir | Out-Null
+    if ($Container) {
+        # 容器里的后端走 host.docker.internal，而默认的 127.0.0.1 监听对容器不可达
+        $env:OLLAMA_HOST = '0.0.0.0:11434'
+        Write-Host '监听 0.0.0.0:11434（容器可用；同局域网也能访问，演示后记得关）'
+    }
     Write-Host "启动 ollama serve（模型落到 $modelsDir）… Ctrl+C 停止"
     & $ollama serve
     exit $LASTEXITCODE

@@ -100,7 +100,7 @@
 ```
 backend/app/
 ├── main.py              应用入口 + 三个健康检查 + request_id 中间件 + 全局异常处理
-├── config.py            配置（14 项）
+├── config.py            配置（16 项，见第四节）
 ├── errors.py            统一错误类型与响应体
 ├── domain/              纯 Python 业务逻辑 —— **禁止 import 任何框架**
 ├── application/         用例编排 —— **事务边界在这一层**
@@ -123,6 +123,12 @@ frontend/src/
 scripts/                 PowerShell / Node 脚本（启动、回归、浏览器验收、模型管理）
 docs/                    专题文档（领域、AI、面试、参考项目、历史归档）
 resume/                  简历构建（交付物 + 构建脚本）
+
+容器与 CI（阶段 1 交付底座）：
+├── backend/Dockerfile    后端镜像（python:3.12-slim、非 root、标准库探活）
+├── frontend/Dockerfile   前端镜像（node:24 构建 → nginx:1.27 托管静态文件）
+├── frontend/nginx.conf   同源反代 /api、/health；SSE 关缓冲
+└── .github/workflows/ci.yml  三道门：后端 / 前端 / 镜像可构建
 ```
 
 **四层的依赖方向是单向的**：`boundaries` → `application` → `domain`；`infrastructure` 实现端口，不反向依赖。
@@ -144,6 +150,7 @@ resume/                  简历构建（交付物 + 构建脚本）
 | 只起后端 / 前端 | `.\scripts\run-api.ps1` / `.\scripts\run-web.ps1` |
 | 灌演示数据（幂等） | `.\scripts\seed.ps1` |
 | 起/拉本地模型 | `.\scripts\ollama.ps1 -Serve` / `-Pull` |
+| 容器方式起全栈（不用装 Python/Node） | `docker compose up -d --build`（端口可用 `API_PORT`/`WEB_PORT` 覆盖） |
 | 停数据库（**保留数据**） | `cd D:\develop\procurement; docker compose stop` |
 
 > **`.bat` 只是转发给同名 `.ps1`**，启动逻辑只有一份。

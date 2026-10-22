@@ -121,6 +121,53 @@ cd ..\frontend
 npm install
 ```
 
+### 1.7 容器方式起全栈（✅ 已执行验证，2026-10-22）
+
+不用装 Python/Node，只要有 Docker：
+
+```powershell
+cd D:\procurement-app
+docker compose up -d --build          # db + migrate + api + web
+docker compose ps                     # api/web 要 healthy；migrate 应该是 Exited (0)
+docker compose logs -f api
+docker compose down                   # 停全部（**不要加 -v**：会删数据卷）
+```
+
+- 本机 8000/5173 已被开发服务器占用时：`$env:API_PORT='8010'; $env:WEB_PORT='5174'`。
+- 打开 `http://localhost:5173`（或 `WEB_PORT`）—— 前端容器里的 nginx 同源反代 `/api`、`/health`，
+  浏览器不直连后端，所以**没有第二套 CORS 配置**。
+- **容器里要用模型，Ollama 必须改监听地址**：默认 `127.0.0.1` 时容器连过去是
+  `Connection refused`。另开一个窗口跑：
+
+  ```powershell
+  .\scripts\ollama.ps1 -Serve -Container    # 监听 0.0.0.0:11434（同局域网也能访问，演示后关掉）
+  ```
+
+  这时 `docker compose` 里的 api 默认走 `host.docker.internal:11434`。
+  ⚠️ 别在 compose 里加 `extra_hosts: host-gateway` —— Docker Desktop 上反而 `Network is unreachable`（实测）。
+- 迁移在**一次性容器**里跑（`migrate`），不是 api 启动时顺手跑：多副本不会并发迁移，
+  迁移失败时 api 干脆不启动。
+- 镜像按 `requirements.lock.txt` 装（47 个包，可复现）。构建时 pip 走清华镜像
+  （`ARG PIP_INDEX_URL`），海外/CI 可以 `--build-arg PIP_INDEX_URL=https://pypi.org/simple` 覆盖。
+
+### 1.8 CI（✅ 已执行验证：actionlint + 本地等价命令）
+
+`.github/workflows/ci.yml` 三个并行 job：后端（ruff / mypy / 迁移**升-回滚-再升** / 全部 pytest）、
+前端（tsc / vitest / build）、镜像可构建（api / web）。
+
+```powershell
+# 不联网也能验的等价命令（与 CI 同一套）
+cd backend
+.\.venv\Scripts\ruff.exe check app tests scripts
+.\.venv\Scripts\mypy.exe app --ignore-missing-imports
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic downgrade -1
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+⚠️ **知识库评测门禁不在 CI 里**：它依赖本机 Ollama 真模型，GitHub runner 上没有。
+假装跑会让"绿色"变成假信号 —— 门禁只在有模型的机器上跑（第 2.1 节的第 13 步）。
+
 ## 二、验证（提交前必跑）
 
 ### 2.1 一条命令跑完（✅ 已执行验证，退出码 0）

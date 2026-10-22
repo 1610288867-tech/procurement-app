@@ -28,3 +28,76 @@ name: procurement
 
 include:
   - path: ../develop/procurement/docker-compose.yml
+
+# ---------------------------------------------------------------------------
+# 应用容器（M19 / 阶段 1）。基础设施（db）仍在被 include 的那份文件里，
+# 这里只描述"代码怎么跑起来"：
+#
+#   docker compose up -d --build        # db + 迁移 + api + web
+#   docker compose logs -f api          # 看后端
+#   docker compose down                 # 停全部（不要加 -v）
+#
+# 端口可覆盖（本机 8000/5173 已被开发服务器占用时）：
+#   $env:API_PORT=8010; $env:WEB_PORT=5174; docker compose up -d --build api web
+#
+# 关于 host.docker.internal：模型（Ollama）跑在**宿主机**上，容器里的
+# 127.0.0.1 是容器自己。Linux 上必须显式加 host-gateway，Windows/macOS 自带。
+# ---------------------------------------------------------------------------
+
+services:
+  # 一次性迁移任务：先于 api 启动，跑完即退出。
+  # 不让 api 在启动时顺便迁移 —— 多副本时会并发跑同一个迁移。
+  migrate:
+    build:
+      context: ./backend
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://app:devpassword@db:5432/procurement
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+    env_file:
+      # 本机 .env 里有模型地址与密钥；没有这个文件也能起（required: false）
+      - path: ./backend/.env
+        required: false
+    environment:
+      # environment 优先于 env_file：容器里连的是 db 服务名，不是 localhost
+      DATABASE_URL: postgresql+asyncpg://app:devpassword@db:5432/procurement
+      UPLOAD_DIR: /data/uploads
+      LOG_LEVEL: INFO
+      # 模型在宿主机上：默认值指向 host.docker.internal，本机 .env 若写了
+      # 127.0.0.1 会被这里覆盖（否则容器内会连不到模型）
+      KNOWLEDGE_EMBEDDING_BASE_URL: ${KNOWLEDGE_EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
+      KNOWLEDGE_LLM_BASE_URL: ${KNOWLEDGE_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+    # 注意：**不要**在这里加 extra_hosts: host-gateway —— Docker Desktop
+    # (Windows/macOS) 自带 host.docker.internal，显式映射成网关 IP 反而会
+    # "Network is unreachable"（本机实测）。Linux 上如果容器连不到宿主机，
+    # 再在本地覆盖文件里加：
+    #   extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - procurement-uploads:/data/uploads
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+    ports:
+      - "${WEB_PORT:-5173}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  procurement-uploads:
+

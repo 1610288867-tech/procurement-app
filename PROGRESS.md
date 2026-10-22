@@ -120,6 +120,20 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 **全量回归**：补 P0 后第一次 14 步红（`::` 绑定参数坑）→ 修后 14 步退出码 0（`843 passed`）→ 再加两条结构化错误单测 → **最终 `845 passed`、14 步退出码 0**（2026-10-21 22:28，`pytest 435.73s`）。
 
+### 工程级之后 · 阶段 1 交付底座（2026-10-22，不在阶段计划内）
+
+> 起因：项目"能跑、能测"，但**只在能跑 Python 的机器上能跑**——没有镜像、没有 CI，
+> 换台电脑要装 47 个包。这一阶段只补交付链，不改业务代码。
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| S1-1 | 容器化全栈 | `docker compose up -d --build` 起 db + migrate + api + web；前端 nginx 同源反代 `/api`、`/health`；SPA 刷新不 404；SSE 不缓冲 | ✅ 2026-10-22。`backend/Dockerfile`（python:3.12-slim、非 root、标准库探活）、`frontend/Dockerfile`（node:24 构建 → nginx:1.27，镜像 74 MB）、`frontend/nginx.conf`、compose 新增 `migrate`/`api`/`web` 三个服务（迁移用一次性容器，多副本不会并发迁移）。实测：`migrate` **Exited(0)**、`api`/`web` healthy、`/health/ready` 返回 `{"status":"ok","database":"up"}`、`GET /requests/<uuid>` 返回 200 text/html（SPA 回退）、**经 5174 反代登录 200**、**经反代问制度 200 且 `used_model=true`**（容器 → 宿主机 Ollama 打通）。端口可覆盖（`API_PORT`/`WEB_PORT`），本机 8000/5173 被占也能起 |
+| S1-2 | CI 三道门 | 后端（ruff / mypy / 迁移**升-回滚-再升** / 全部 pytest）、前端（tsc / vitest / build）、镜像可构建 | ✅ 2026-10-22。`.github/workflows/ci.yml` 三个并行 job；PG 用 `pgvector/pgvector:pg16`（与本地一致，`CREATE EXTENSION vector` 才不会挂）；`actionlint` 0 问题；本机等价命令全跑过（迁移 `downgrade -1 → upgrade head` 实测通过）。**评测门禁不进 CI**（依赖 Ollama 真模型，runner 上没有；假装跑会让绿色变假信号） |
+| S1-3 | 锁文件修复 | 镜像/CI 能按锁文件装出**能启动**的环境 | ✅ 2026-10-22。`requirements.lock.txt` 原来缺 `pgvector` / `Pillow` / `python-multipart`（镜像启动即 `ModuleNotFoundError: pgvector`），用工作 venv `pip freeze` 重生成 → **47 个包**，三个缺失项已补齐 |
+| S1-4 | 容器里的模型可达 | 容器内后端能连宿主机 Ollama | ✅ 2026-10-22。`scripts/ollama.ps1 -Serve -Container` 让 Ollama 监听 `0.0.0.0:11434`（默认 127.0.0.1 时容器连过去是 Connection refused）；compose 默认 `host.docker.internal`，且**不要**加 `extra_hosts: host-gateway`（Docker Desktop 上反而 Network unreachable，本机实测） |
+
+**验证**：`docker compose build` 两个镜像成功；容器栈起停一轮后已清理（只留 db）；`git status` 见提交记录。
+
 ## M0–M9 摘要（明细见归档）
 
 | 阶段 | 验收要点（**当时的实测**） |

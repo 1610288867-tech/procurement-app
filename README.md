@@ -69,6 +69,35 @@ cd D:\procurement-app
 
 不装它的话，知识库上传与问答会**明确报"embedding 调用失败"**，不会静默退回哈希。
 
+## 容器化与持续集成（M19 / 阶段 1）
+
+不用 Python/Node 环境也能起全栈：数据库、迁移、后端、前端各一个容器，前端容器里的 nginx 同源反代 `/api` 与 `/health`。
+
+```powershell
+cd D:\procurement-app
+docker compose up -d --build          # db + migrate + api + web
+docker compose ps                     # 四个容器都 healthy / migrate 是 Exited(0)
+docker compose logs -f api
+docker compose down                   # 停全部（**不要加 -v**，会删数据卷）
+```
+
+本机 8000/5173 已被开发服务器占用时，换端口：
+
+```powershell
+$env:API_PORT='8010'; $env:WEB_PORT='5174'; docker compose up -d --build api web
+```
+
+打开 <http://localhost:5173>（或 `$env:WEB_PORT`）即可。三处设计取舍：
+
+| 决定 | 为什么 |
+| --- | --- |
+| 迁移放进一次性的 `migrate` 容器，而不是 `api` 启动时顺手跑 | 多副本时不会并发跑同一个迁移；迁移失败时 api 根本不启动 |
+| 前端容器自带 nginx 反代，不让浏览器直连后端 | 同源 = 不需要 CORS，也没有第二套跨域配置要维护 |
+| 镜像装 `requirements.lock.txt` | 构建可复现；代价是镜像里带 pytest/ruff（宁可大一点） |
+
+**CI**（`.github/workflows/ci.yml`）三组并行任务：后端（ruff / mypy / 迁移**升-回滚-再升** / 全部 pytest）、前端（tsc / vitest / build）、镜像可构建。
+**知识库评测门禁不进 CI** —— 它依赖本机 Ollama 真模型，runner 上没有；假装跑会让绿色变成假信号，所以只在有模型的机器上跑（[RUNBOOK.md](RUNBOOK.md) 第 2.1 节）。
+
 ## 目录结构与四层依赖
 
 ```

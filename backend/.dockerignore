@@ -1,0 +1,17 @@
+# 构建上下文里不要进镜像的东西。
+# 目的有两个：构建更快（.venv 上万个文件）、以及不把本机密钥带进镜像层。
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.env
+.env.*
+!.env.example
+uploads/
+.tmp/
+scripts/
+tests/
