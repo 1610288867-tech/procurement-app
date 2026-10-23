@@ -98,6 +98,26 @@ $env:API_PORT='8010'; $env:WEB_PORT='5174'; docker compose up -d --build api web
 **CI**（`.github/workflows/ci.yml`）三组并行任务：后端（ruff / mypy / 迁移**升-回滚-再升** / 全部 pytest）、前端（tsc / vitest / build）、镜像可构建。
 **知识库评测门禁不进 CI** —— 它依赖本机 Ollama 真模型，runner 上没有；假装跑会让绿色变成假信号，所以只在有模型的机器上跑（[RUNBOOK.md](RUNBOOK.md) 第 2.1 节）。
 
+## 可观测（阶段 2）
+
+`/metrics` 按 Prometheus 文本格式暴露五组数，加上一个可选的 Prometheus + Grafana 看板：
+
+| 指标 | 回答 |
+| --- | --- |
+| `http_requests_total{method,route,status}` | 哪条路由、什么状态码、多少请求（路由是**模板**，不会因 id 炸成几千条线） |
+| `http_request_duration_seconds{method,route}` | 延迟分位（P50/P95/P99 由 `histogram_quantile` 算） |
+| `http_inflight_requests` | 此刻多少请求在途 |
+| `db_query_duration_seconds{operation}` | 数据库慢不慢（按语句类型） |
+| `db_slow_queries_total{operation}` | 有多少次查询慢到需要看日志（阈值 0.5s，日志带 `request_id`） |
+
+```powershell
+docker compose up -d --build migrate api web                 # api 要重建才带 /metrics
+docker compose --profile monitoring up -d prometheus grafana
+# Prometheus http://127.0.0.1:9090 · Grafana http://127.0.0.1:3000（admin/admin）
+```
+
+`/metrics` **不经 nginx**（nginx 只反代 `/api/` 与 `/health/`），所以浏览器和公网拿不到它；也没有配鉴权 —— Prometheus 抓取端发不了登录态，真要对外应在反代层限网段。指标是进程内的，多副本时每个副本各一份（细节见 [RUNBOOK.md](RUNBOOK.md) 1.9）。
+
 ## 目录结构与四层依赖
 
 ```

@@ -30,6 +30,8 @@
 | **11434** | 本机 Ollama | 对话模型与 embedding |
 | **9222** | Edge 调试端口 | **仅 `m6-页面实测.mjs` 需要外部已开好的** |
 | 9332 / 9333 / 9334 | 脚本自起的无窗口 Edge | 分别属于 `浏览器自检` / `m11-知识库实测` / `窄屏自检` —— **不要同时跑两个** |
+| **9090** | Prometheus（`--profile monitoring`） | 抓 `api:8000/metrics`，保留 7 天 |
+| **3000** | Grafana（`--profile monitoring`） | 看板「采购系统 · 运行概览」；本机 admin/admin，真实环境必须换 |
 
 ## 三、运行环境版本（实测）
 
@@ -129,6 +131,12 @@ resume/                  简历构建（交付物 + 构建脚本）
 ├── frontend/Dockerfile   前端镜像（node:24 构建 → nginx:1.27 托管静态文件）
 ├── frontend/nginx.conf   同源反代 /api、/health；SSE 关缓冲
 └── .github/workflows/ci.yml  三道门：后端 / 前端 / 镜像可构建
+
+monitoring/（阶段 2 可观测，只在 --profile monitoring 下起）
+├── prometheus.yml       抓 api:8000/metrics（15s）
+└── grafana/
+    ├── provisioning/    数据源（uid=prometheus）与看板提供器
+    └── dashboards/      procurement.json：5xx / 在途 / 速率 / P95 / 慢查询
 ```
 
 **四层的依赖方向是单向的**：`boundaries` → `application` → `domain`；`infrastructure` 实现端口，不反向依赖。
@@ -151,6 +159,7 @@ resume/                  简历构建（交付物 + 构建脚本）
 | 灌演示数据（幂等） | `.\scripts\seed.ps1` |
 | 起/拉本地模型 | `.\scripts\ollama.ps1 -Serve` / `-Pull` |
 | 容器方式起全栈（不用装 Python/Node） | `docker compose up -d --build`（端口可用 `API_PORT`/`WEB_PORT` 覆盖） |
+| 起可观测栈（Prometheus + Grafana） | `docker compose --profile monitoring up -d prometheus grafana` |
 | 停数据库（**保留数据**） | `cd D:\develop\procurement; docker compose stop` |
 
 > **`.bat` 只是转发给同名 `.ps1`**，启动逻辑只有一份。

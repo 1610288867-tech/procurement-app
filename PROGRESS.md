@@ -134,6 +134,21 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 **验证**：`docker compose build` 两个镜像成功；容器栈起停一轮后已清理（只留 db）；`git status` 见提交记录。
 
+### 工程级之后 · 阶段 2 可观测（2026-10-23）
+
+> 起因：系统原来只有一行访问日志。出问题时能回答"这次请求多慢"，
+> 回答不了"**这几分钟**到底慢在哪、错在哪、慢在 SQL 还是慢在模型"。
+> 这一阶段只补**看得到**，不改业务行为。
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| S2-1 | 指标端点 | `/metrics` 能吐出 HTTP 请求数/延迟/在途、数据库语句耗时、慢查询计数；路由标签是**模板**不是原始路径 | ✅ 2026-10-23。`app/infrastructure/metrics.py` 五个指标（`http_requests_total` / `http_request_duration_seconds` / `http_inflight_requests` / `db_query_duration_seconds` / `db_slow_queries_total`）+ `app_info{version}`；中间件在 `finally` 里记账（**抛异常的请求也计数**，否则错误率被系统性低估）；404 与爬虫统一归 `<unmatched>` 一个桶。实测：`/health/live` 后抓取可见 `route="/health/live",status="200"`；`/nope` → `<unmatched>,status="404"`；`/health/ready` 让它出现 `db_query_duration_seconds_count{operation="select"}` |
+| S2-2 | 慢查询可见 | 超过阈值（0.5s）的语句进计数器 + 一条带 `request_id` 的日志 | ✅ 2026-10-23。SQLAlchemy 引擎级事件（`before/after_cursor_execute`）计时，语句类型取首词（`select/insert/update/delete/with/other`）；**只记类型+耗时+request_id，不记 SQL 原文**（原文可能有金额、哈希）。验证：`tests/test_metrics.py` 集成用例跑 `select pg_sleep(0.6)` → 计数器增长、日志出现 `db slow query ... request_id=…`。阈值做成常量而不是配置项（固定口径，多一个开关只是多一个可核验面） |
+| S2-3 | 本机可观测栈 | `--profile monitoring` 起 Prometheus + Grafana，看板自动装载，抓取目标 UP | ✅ 2026-10-23。compose 加 `prometheus`（v2.55.1，15s 抓 `api:8000/metrics`，保留 7 天）与 `grafana`（11.3.0，数据源+看板由 provisioning 自动装载）；看板「采购系统 · 运行概览」五个面板：5xx 比例、在途请求、请求速率（按路由）、P95 延迟（按路由）、慢查询。实测：Prometheus `targets` → `health=up`；Grafana `/api/health` 200、`/api/search` 能看到 uid `procurement-overview`；面板渲染出 0.00% / 1 / 按路由曲线 |
+| S2-4 | 指标不外泄 | 经 nginx（5173）拿不到指标；`/metrics` 不进 OpenAPI | ✅ 2026-10-23。nginx 只反代 `/api/` 与 `/health/`，实测 `GET :5173/metrics` 返回 SPA 首页、正文里 **0 处** `# HELP http_requests_total`；接口 `include_in_schema=False`。**没有给它配密码**：Prometheus 抓取端发不了登录态，配密码只会让人把密码写进抓取配置；真要对公网开放应在反代层限网段 |
+
+**验证**：`pytest tests/test_metrics.py`（8 单测 + 3 集成）全绿；容器镜像重建后 `/metrics` 可用；`docker compose --profile monitoring up -d prometheus grafana` 起得来；`.\scripts\回归验收.ps1` 14 步退出码 0。
+
 ## M0–M9 摘要（明细见归档）
 
 | 阶段 | 验收要点（**当时的实测**） |

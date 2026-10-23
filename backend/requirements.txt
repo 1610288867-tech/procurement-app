@@ -52,6 +52,13 @@ PyJWT>=2.10,<3
 python-multipart>=0.0.20
 Pillow>=11.0
 
+# ---- 可观测（阶段 2）----
+# prometheus-client: 只负责"把数按 Prometheus 文本格式吐出来"，
+#   不引 OpenTelemetry SDK / collector —— 本项目要的是**能看懂的四五个数**
+#   （请求量、延迟分位、慢查询、在途请求），不是一套分布式追踪后端。
+#   指标暴露在 /metrics（不经 nginx 反代，只在容器/本机网络内可达）。
+prometheus-client>=0.20,<1.0
+
 # ---- 测试 ----
 pytest>=8.3,<10.0
 pytest-asyncio>=1.0,<2.0

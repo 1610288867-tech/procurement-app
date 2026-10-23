@@ -21,7 +21,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -46,6 +46,19 @@ from app.domain.model_resilience import CircuitOpenError
 from app.errors import BusinessError
 from app.infrastructure.audit_sink import record_denied_attempt
 from app.infrastructure.lifecycle import drain
+from app.infrastructure.metrics import (
+    APP_INFO,
+    HTTP_INFLIGHT,
+    observe_http,
+    route_template,
+    set_request_id,
+)
+from app.infrastructure.metrics import (
+    content_type as metrics_content_type,
+)
+from app.infrastructure.metrics import (
+    render as render_metrics,
+)
 from app.infrastructure.rate_limit_sweeper import RateLimitSweeper
 
 settings = get_settings()
@@ -94,47 +107,68 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# 版本作为标签打进去：以后看板能区分"部署前/部署后"，
+# 不靠人工记"这段数是什么时候的"。
+APP_INFO.labels(version=app.version).set(1)
+
 
 @app.middleware("http")
 async def observability_middleware(request: Request, call_next):
-    """给每个请求打上 request_id，并记录一条结构化访问日志。
+    """给每个请求打上 request_id，记一条访问日志，并记两笔指标。
 
-    request_id 同时进响应头和错误体：出错时你在日志里搜这 12 个字符
-    就能还原整条请求链路。
+    request_id 同时进响应头、错误体和 `ContextVar`：出错时你在日志里搜这 12 个
+    字符就能还原整条请求链路；慢查询那行日志也带同一个 id，所以"接口慢"
+    和"哪条 SQL 慢"能对上（M18 之后的阶段 2）。
+
+    指标记在 `finally` 里：**抛异常的请求也必须进计数**。否则错误率会被
+    "没人记账的那部分"系统性低估 —— 那正是最该被看见的部分。
     """
     request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]
     request.state.request_id = request_id
-
-    # 排水开始后**不再让新请求进事务**（M17.1）。返回 503 而不是直接断连接：
-    # 客户端能看到"服务正在关"这种可重试的明确原因，而不是一个空的连接错误。
-    if drain.draining:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "error": {
-                    "code": "SERVER_DRAINING",
-                    "message": "服务正在优雅停机，请稍后重试",
-                    "request_id": request_id,
-                }
-            },
-            headers={"X-Request-Id": request_id},
-        )
+    set_request_id(request_id)
 
     started = time.perf_counter()
-    async with drain.track():
-        response = await call_next(request)
-    duration_ms = (time.perf_counter() - started) * 1000
+    HTTP_INFLIGHT.inc()
+    status_code = 500  # 抛异常时按 500 记：没走到赋值就说明没拿到响应
+    try:
+        # 排水开始后**不再让新请求进事务**（M17.1）。返回 503 而不是直接断连接：
+        # 客户端能看到"服务正在关"这种可重试的明确原因，而不是一个空的连接错误。
+        if drain.draining:
+            response = JSONResponse(
+                status_code=503,
+                content={
+                    "error": {
+                        "code": "SERVER_DRAINING",
+                        "message": "服务正在优雅停机，请稍后重试",
+                        "request_id": request_id,
+                    }
+                },
+                headers={"X-Request-Id": request_id},
+            )
+        else:
+            async with drain.track():
+                response = await call_next(request)
 
-    response.headers["X-Request-Id"] = request_id
-    logger.info(
-        "request method=%s path=%s status=%s request_id=%s duration_ms=%.1f",
-        request.method,
-        request.url.path,
-        response.status_code,
-        request_id,
-        duration_ms,
-    )
-    return response
+        status_code = response.status_code
+        response.headers["X-Request-Id"] = request_id
+        return response
+    finally:
+        elapsed = time.perf_counter() - started
+        HTTP_INFLIGHT.dec()
+        observe_http(
+            method=request.method,
+            route=route_template(request.scope, request.url.path),
+            status=status_code,
+            seconds=elapsed,
+        )
+        logger.info(
+            "request method=%s path=%s status=%s request_id=%s duration_ms=%.1f",
+            request.method,
+            request.url.path,
+            status_code,
+            request_id,
+            elapsed * 1000,
+        )
 
 
 @app.exception_handler(BusinessError)
@@ -330,6 +364,18 @@ async def db_version() -> dict[str, str]:
             )
         ).scalar_one_or_none()
     return {"postgres": str(version), "pgvector": str(vector)}
+
+
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics() -> Response:
+    """Prometheus 抓取端点（Stage 2）。
+
+    **故意不挂鉴权、也不进 OpenAPI**：它只给 Prometheus 抓，而 nginx 只反代
+    `/api/` 与 `/health/`，所以浏览器和公网拿不到它（见 `frontend/nginx.conf`）。
+    真要对外暴露，应该在反代层加"只允许监控网段"，而不是给它配一个密码 ——
+    Prometheus 抓取端发不了登录态，配了密码只会让人把密码写进抓取配置。
+    """
+    return Response(content=render_metrics(), media_type=metrics_content_type())
 
 
 # ---- 业务路由 ----

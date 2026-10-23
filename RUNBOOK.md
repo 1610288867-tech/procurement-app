@@ -168,6 +168,33 @@ cd backend
 ⚠️ **知识库评测门禁不在 CI 里**：它依赖本机 Ollama 真模型，GitHub runner 上没有。
 假装跑会让"绿色"变成假信号 —— 门禁只在有模型的机器上跑（第 2.1 节的第 13 步）。
 
+### 1.9 可观测：指标与看板（✅ 已执行验证，2026-10-23）
+
+```powershell
+cd D:\procurement-app
+docker compose up -d --build migrate api web          # api 必须重建：新代码才带 /metrics
+docker compose --profile monitoring up -d prometheus grafana
+
+# 看抓取是否通（Targets 页也可以）
+curl.exe -sS http://127.0.0.1:9090/api/v1/targets | Select-String '"health":"[a-z]+"'
+curl.exe -sS http://127.0.0.1:8000/metrics | Select-Object -First 20
+```
+
+- Prometheus `http://127.0.0.1:9090`（`PROMETHEUS_PORT` 可覆盖）；
+  Grafana `http://127.0.0.1:3000`（`GRAFANA_PORT`），本机账号 `admin` / `admin`
+  —— **首次登录会让改密码，可以 Skip；真实环境必须设 `GRAFANA_PASSWORD`**。
+  看板已自动装载在「采购系统」目录：**采购系统 · 运行概览**。
+- 两个容器只在 `--profile monitoring` 下起（默认不占资源）；停掉用
+  `docker compose --profile monitoring stop prometheus grafana`。
+- **`/metrics` 不经 nginx**：它只反代 `/api/` 与 `/health/`，所以从 5173 访问
+  `/metrics` 拿到的是前端首页（实测正文里没有指标）。要抓就直连 api 端口。
+- 指标是**进程内**的：多副本部署时每个副本各有一份数，Prometheus 会按
+  `instance` 分开抓（本机只有一份，暂不涉及 `multiprocess` 模式）。
+- 慢查询阈值写死在 `app/infrastructure/metrics.py` 的 `SLOW_QUERY_SECONDS = 0.5`；
+  改口径就改这一行，别加开关。
+- 看板上的"慢查询"为 0 是常态；要验证整条链路，跑
+  `pytest tests\test_metrics.py -m integration`（它会执行一次 `pg_sleep(0.6)`）。
+
 ## 二、验证（提交前必跑）
 
 ### 2.1 一条命令跑完（✅ 已执行验证，退出码 0）

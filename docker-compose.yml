@@ -98,6 +98,43 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # ---- 可观测（阶段 2）：只有显式加 --profile monitoring 才起 ----
+  # 默认不起：它们会多占 500+ MB 内存与两个端口，而"只是跑个应用"用不到。
+  #   docker compose --profile monitoring up -d prometheus grafana
+  #   http://127.0.0.1:9090  （Prometheus 自身，Targets 页看 api 是否 UP）
+  #   http://127.0.0.1:3000  （Grafana，看板已自动装载：采购系统 / 采购系统 · 运行概览）
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: ["monitoring"]
+    environment:
+      # 本机演示用口令；**真实环境必须换**，且不要把这里的值写进文档
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+
 volumes:
   procurement-uploads:
+  prometheus-data:
+  grafana-data:
 

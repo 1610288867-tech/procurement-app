@@ -1,0 +1,15 @@
+# 把 dashboards/ 目录整体挂成"默认看板库"。
+# allowUiUpdates: false —— 看板以仓库里的 JSON 为准，别在 UI 里改完就丢了。
+apiVersion: 1
+
+providers:
+  - name: procurement
+    orgId: 1
+    folder: "采购系统"
+    type: file
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

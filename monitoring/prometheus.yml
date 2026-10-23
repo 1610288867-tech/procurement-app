@@ -1,0 +1,19 @@
+# Prometheus 抓取配置（阶段 2 可观测）
+#
+# 只抓一个目标：容器里的 api。`/metrics` 走容器网络，不经过 nginx ——
+# 浏览器与公网都访问不到它（nginx 只反代 /api/ 与 /health/）。
+#
+# 抓取间隔 15s：延迟分位用 rate(...[1m]) 就能算，不需要更密；
+# 更密只会让本地磁盘多写一堆样本，对"看趋势"没有帮助。
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: procurement-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]
+        labels:
+          instance: procurement-api

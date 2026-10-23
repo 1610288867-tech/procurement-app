@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import get_settings
+from app.infrastructure.metrics import install_db_metrics
 
 settings = get_settings()
 
@@ -25,6 +26,9 @@ engine = create_async_engine(
     pool_size=settings.db_pool_size,
     max_overflow=settings.db_max_overflow,
 )
+
+# 语句计时挂一次就够：仓库有十几个、引擎只有一个，挂在仓库上必漏。
+install_db_metrics(engine)
 
 SessionFactory = async_sessionmaker(engine, expire_on_commit=False)
 
