@@ -149,6 +149,21 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 **验证**：`pytest tests/test_metrics.py`（8 单测 + 3 集成）全绿；容器镜像重建后 `/metrics` 可用；`docker compose --profile monitoring up -d prometheus grafana` 起得来；`.\scripts\回归验收.ps1` 14 步退出码 0。
 
+### 工程级之后 · 阶段 3 RAG 深度（2026-10-26）
+
+> 起因：回答"我们的 RAG 做了什么改进"时，原来只能说"用了向量检索"。
+> 评测集只有 3 篇文档时 `Recall@5`/`MRR` 全是 1.000 —— **指标到顶，测不出任何改进**。
+> 这一阶段先把评测集做出"可分辨度"，再谈混合检索。
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| S3-1 | 评测集扩到可分辨 | 语料含**同类但阈值不同**的干扰制度；用例扩到 40+；基线 `MRR < 1`（说明排序有可测空间） | ✅ 2026-10-26。新增 5 篇同类制度（工程 50 万 / 服务 30 万 / IT 20 万 / 固定资产 2000 元 / 合同 50 万会签）与 20 条用例 → **8 篇 / 47 条**；新基线 `Recall@5 1.000`、`Precision@5 0.200`、**`MRR 0.943`**、`NDCG@5 0.958`、回答成功率 0.974。Recall 仍饱和，**排序质量成为瓶颈** |
+| S3-2 | 词面通道（pg_trgm） | `pg_trgm` 扩展 + GIN 索引；词面检索按 `similarity()` 排序且**带余弦分**（否则召回的片没有分数、会被阈值全拒） | ✅ 2026-10-26。迁移 `d8a4e71c2f36`（`CREATE EXTENSION IF NOT EXISTS pg_trgm` + `ix_knowledge_chunks_content_trgm`，downgrade 只删索引）；`KnowledgeRepository.search_chunks_lexical` 与 `candidates_hybrid`（两路各取 `top_k × 4`）；`tests/test_knowledge_hybrid.py` 用 `E-2026-0007` 验证"稠密排 A、词面排 B" |
+| S3-3 | 融合：RRF 只排序、分数仍用余弦 | 融合不得改变阈值口径；RRF 与加权和要有**实测对比**，负结果要写下来 | ✅ 2026-10-26。`domain/retrieval_fusion.py` 的 `reciprocal_rank_fusion(rankings, *, k=60, weights=None)`（纯函数 7 条单测）；三种方案实测：加权和当分数 → 误拒答 21 条（成功率 0.447）；加权和只排序 → 与基线完全一致（量纲被淹）；RRF 等权 → MRR 0.787；**采用词面权重 0.2 → MRR 0.943 / NDCG 0.958（与基线持平）**。完整对比与三条负结果的根因见 [docs/AI-评测baseline.md](docs/AI-评测baseline.md) 阶段 3 |
+| S3-4 | 混合检索可关 | 没有词面信号（纯口语问句）时走纯稠密，不白花一次 SQL | ✅ 2026-10-26。`has_lexical_signal()` 判"是否含编号/字母数字片段"；`normalize_query()` 去标点与空白（`similarity()` 把标点算进 trigram 会压低分数） |
+
+**验证**：`pytest tests/test_retrieval_fusion.py tests/test_knowledge_hybrid.py`（7 单测 + 4 集成）全绿；`knowledge_eval.py` 47/47 跑通；`ruff` + `mypy`（111 files）0 问题；`.\scripts\回归验收.ps1` 14 步退出码 0。
+
 ## M0–M9 摘要（明细见归档）
 
 | 阶段 | 验收要点（**当时的实测**） |

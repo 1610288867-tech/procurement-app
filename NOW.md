@@ -12,9 +12,9 @@
 
 | | 内容 |
 | --- | --- |
-| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正，含履约页退款入口） / **M17 容灾加固**（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） / **M18 压测与总验收**（并发压测 + 结项报告） / **P0 兜底补强**（共享熔断状态、结构化 `CIRCUIT_OPEN`、单一总预算） / **阶段 1 交付底座**（镜像 + compose 全栈 + GitHub Actions CI） / **阶段 2 可观测**（`/metrics` + 慢查询日志 + Prometheus/Grafana 看板） |
-| **当前在做** | **主干 M13–M18 + P0 全部 ✅；阶段 1 交付底座 ✅（10-22）；阶段 2 可观测 ✅（10-23）**。阶段 2 补的是"看得到"：`/metrics`（请求数/延迟/在途 + SQL 耗时/慢查询，路由用模板）、慢查询 0.5s 阈值带 `request_id` 的日志、`--profile monitoring` 起的 Prometheus + Grafana（看板「采购系统 · 运行概览」五个面板）。记录在 [PROGRESS.md](PROGRESS.md)「工程级之后 · 阶段 2 可观测」，操作在 [RUNBOOK.md](RUNBOOK.md) 1.9。**下一步由你选**：阶段 3 RAG 深度 / 阶段 4 Agent 可讲性 / 阶段 5 前端工程深度 / 阶段 7 线上实例（需要服务器） |
-| 之后依次 | 无强制顺序（阶段 3/4/5 互不依赖）。可选：P1 兜底（熔断开合事件、断点续跑重入器）、M12、混合检索/rerank（阶段 3 才做） |
+| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正，含履约页退款入口） / **M17 容灾加固**（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） / **M18 压测与总验收**（并发压测 + 结项报告） / **P0 兜底补强**（共享熔断状态、结构化 `CIRCUIT_OPEN`、单一总预算） / **阶段 1 交付底座**（镜像 + compose 全栈 + GitHub Actions CI） / **阶段 2 可观测**（`/metrics` + 慢查询日志 + Prometheus/Grafana 看板） / **阶段 3 RAG 深度**（评测集 8 篇 47 条、`pg_trgm` 词面通道 + RRF 融合） |
+| **当前在做** | **主干 M13–M18 + P0 ✅；阶段 1 交付底座 ✅；阶段 2 可观测 ✅；阶段 3 RAG 深度 ✅（10-26）**。阶段 3 做的是"让检索质量可测、再改它"：评测集扩到 **8 篇 / 47 条**（加 5 篇同类但阈值不同的干扰制度），基线 `MRR 0.943`；`pg_trgm` 词面通道 + RRF 融合（**只改排序、阈值仍吃余弦**），词面权重 0.2 —— 与基线持平但保留了"编号只在词面命中"的兜底。三条负结果（加权和当分数 → 误拒答 21 条；加权和只排序 → 等于没生效；RRF 等权 → MRR 0.787）写在 [docs/AI-评测baseline.md](docs/AI-评测baseline.md) 阶段 3。**下一步由你选**：阶段 4 Agent 可讲性 / 阶段 5 前端工程深度 / 阶段 7 线上实例（需要服务器） |
+| 之后依次 | 无强制顺序（阶段 4/5 互不依赖）。可选：P1 兜底（熔断开合事件、断点续跑重入器）、M12、rerank（要先有"编号类问题占多数"的评测集才测得出来） |
 | 明确不做 | M12 桌面壳与移动端、多 Agent、MCP、部分收货、拆单、PDF 制度、视觉回归（理由见 [DECISIONS.md](DECISIONS.md) 第七节） |
 
 **每个阶段的完成判据只有一条**：`.\scripts\回归验收.ps1` 退出码 0 + 该阶段验收项逐条打勾。
@@ -23,12 +23,12 @@
 
 | 维度 | 数值 | 证据 |
 | --- | --- | --- |
-| 后端源码 | **109** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
+| 后端源码 | **111** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
 | 数据表 | **32** 张（ORM 模型，含 `agent_runs` / `denied_attempts` / `payment_refunds` / `rate_limit_events` / `rate_limit_leases` / `circuit_breaker_state`） | `records/*.py` 里的 `__tablename__` |
-| 迁移 | **26** 个，head = `c9d31e5a8f04` | `python -m alembic heads` |
+| 迁移 | **27** 个，head = `d8a4e71c2f36` | `python -m alembic heads` |
 | HTTP 接口 | **65** 条路径 / **76** 个操作 | `app.openapi()["paths"]` |
 | 前端源码 | **40** 个 `.ts/.tsx` | `Get-ChildItem frontend\src -Recurse` |
-| 测试 | `pytest -m ""` **845 passed** | 实跑 |
+| 测试 | `pytest -m ""` **870 passed** | 实跑 |
 | 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-21） |
 | 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-19 复验） | 见下面第四节「已核实的两件事」 |
 
@@ -37,8 +37,8 @@
 ```
 一键回归 14 步      exit 0（2026-10-21）
 三条分层自查        命中 0 处（自证探针通过）
-pytest -m ""        845 passed
-ruff + mypy         0 问题 / 109 files
+pytest -m ""        870 passed
+ruff + mypy         0 问题 / 111 files
 前端 tsc            0 错误
 前端 vitest         28 passed
 前端 build          built
@@ -48,7 +48,7 @@ regression_probes   22/22
 浏览器自检.mjs      18/18
 m11-知识库实测.mjs   6/6
 窄屏自检.mjs        20/20（375×812）
-知识库评测门禁      通过（27 条 Golden QA，真 embedding）
+知识库评测门禁      通过（47 条 Golden QA，真 embedding）
 testdata_cleanup    ✅ 干净
 ```
 

@@ -215,7 +215,7 @@ ruff + mypy         0 问题 / 109 files
 浏览器自检          18/18（自起无窗口 Edge）
 知识库实测          6/6
 窄屏自检            20/20（375×812）
-知识库评测门禁      通过（27 条 Golden QA，真 embedding）
+知识库评测门禁      通过（47 条 Golden QA，真 embedding）
 测试数据清理        干净（残留 0）
 ```
 

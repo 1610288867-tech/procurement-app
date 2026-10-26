@@ -17,7 +17,6 @@
     "              colloquial（口语化问法）/ unanswerable（知识库没有答案）",
     "difficulty 取值：easy / medium / hard"
   ],
-
   "documents": [
     {
       "source_key": "EVAL-procurement-policy",
@@ -39,16 +38,52 @@
       "version": 2,
       "effective_from": "2026-01-01T00:00:00+00:00",
       "text": "第一条 员工出差住宿费按职级报销。普通员工每晚上限四百元，部门负责人每晚上限六百元。[[t1]]\n\n第二条 市内交通费凭票报销，每人每天上限八十元。[[t2]]\n\n第三条 出差补助每人每天一百二十元，按实际出差天数计算。[[t3]]\n"
+    },
+    {
+      "source_key": "EVAL-engineering-policy",
+      "title": "工程类采购管理细则",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 工程类采购金额超过五十万元的，应当公开招标。[[e1]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[[e2]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[[e3]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[[e4]]"
+    },
+    {
+      "source_key": "EVAL-service-policy",
+      "title": "服务类采购管理细则",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 服务类采购金额超过三十万元的，应当公开招标。[[s1]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[[s2]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[[s3]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[[s4]]"
+    },
+    {
+      "source_key": "EVAL-it-policy",
+      "title": "IT 类采购与安全评估细则",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 IT 类采购金额超过二十万元的，应当公开招标。[[i1]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[[i2]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[[i3]]\n\n第四条 IT 类硬件最低使用年限为四年。[[i4]]"
+    },
+    {
+      "source_key": "EVAL-asset-policy",
+      "title": "固定资产管理办法",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。[[a1]]\n\n第二条 固定资产每年盘点一次，盘亏须由使用部门说明原因。[[a2]]\n\n第三条 固定资产报废由资产管理部审批，单价十万元以上报总经理批准。[[a3]]"
+    },
+    {
+      "source_key": "EVAL-contract-policy",
+      "title": "合同会签管理办法",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 合同金额超过五十万元的，必须经法务会签。[[k1]]\n\n第二条 合同金额超过二百万元的，还须经财务负责人会签。[[k2]]\n\n第三条 合同用印由行政部统一保管，用印须附会签单。[[k3]]"
     }
   ],
-
   "cases": [
     {
       "id": "F-01",
       "category": "fact",
       "difficulty": "easy",
       "question": "采购金额超过十万元的，应当采用什么方式？",
-      "markers": ["c2"],
+      "markers": [
+        "c2"
+      ],
       "reference_answer": "应当进行公开招标。",
       "note": "最基础的条文查询。本地哈希 embedding 靠字面重合，这类问题应当能命中。"
     },
@@ -57,7 +92,9 @@
       "category": "fact",
       "difficulty": "easy",
       "question": "采购金额低于五万元的可以采用什么采购方式？",
-      "markers": ["c2"],
+      "markers": [
+        "c2"
+      ],
       "reference_answer": "可以采用单一来源采购。"
     },
     {
@@ -65,7 +102,9 @@
       "category": "fact",
       "difficulty": "medium",
       "question": "采购金额在五万元至十万元之间的，可以采用哪些方式？",
-      "markers": ["c2"],
+      "markers": [
+        "c2"
+      ],
       "reference_answer": "可以采用竞争性谈判或者询价方式。"
     },
     {
@@ -73,7 +112,9 @@
       "category": "fact",
       "difficulty": "easy",
       "question": "采购验收由哪些部门共同完成？",
-      "markers": ["c4"],
+      "markers": [
+        "c4"
+      ],
       "reference_answer": "由使用部门与仓储部门共同完成。"
     },
     {
@@ -81,7 +122,9 @@
       "category": "fact",
       "difficulty": "medium",
       "question": "验收不合格的应当在几个工作日内通知供应商退换？",
-      "markers": ["c4"],
+      "markers": [
+        "c4"
+      ],
       "reference_answer": "三个工作日内。",
       "note": "数字型事实 —— 也是『引用内容支撑性校验』最容易抓到改写的一类。"
     },
@@ -90,7 +133,9 @@
       "category": "fact",
       "difficulty": "medium",
       "question": "财务部门付款前应当核对哪三份单据？",
-      "markers": ["c5"],
+      "markers": [
+        "c5"
+      ],
       "reference_answer": "订单、验收单与发票。"
     },
     {
@@ -98,7 +143,9 @@
       "category": "fact",
       "difficulty": "easy",
       "question": "付款应当在什么之后进行？",
-      "markers": ["c5"],
+      "markers": [
+        "c5"
+      ],
       "reference_answer": "应当在验收合格之后进行。"
     },
     {
@@ -106,17 +153,20 @@
       "category": "fact",
       "difficulty": "medium",
       "question": "差旅费管理办法规定普通员工出差住宿费每晚上限是多少？",
-      "markers": ["t1"],
+      "markers": [
+        "t1"
+      ],
       "reference_answer": "普通员工每晚上限四百元。",
       "note": "**跨版本的陷阱题**：2025 版写的是三百元。只命中当前生效版本才算对。"
     },
-
     {
       "id": "C-01",
       "category": "condition",
       "difficulty": "medium",
       "question": "什么情况下采购申请不能提交？",
-      "markers": ["c3"],
+      "markers": [
+        "c3"
+      ],
       "reference_answer": "没有预算的采购申请一律不得提交。",
       "note": "条件 + 否定语气。『不得提交』被改写成『可以先提交』是最危险的引用错误。"
     },
@@ -125,7 +175,9 @@
       "category": "condition",
       "difficulty": "medium",
       "question": "所有采购活动对预算有什么要求？",
-      "markers": ["c3"],
+      "markers": [
+        "c3"
+      ],
       "reference_answer": "所有采购活动必须有预算。"
     },
     {
@@ -133,7 +185,9 @@
       "category": "condition",
       "difficulty": "medium",
       "question": "三者金额一致才可以付款，指的是哪三者？",
-      "markers": ["c5"],
+      "markers": [
+        "c5"
+      ],
       "reference_answer": "订单、验收单与发票三者的金额一致。"
     },
     {
@@ -141,7 +195,9 @@
       "category": "condition",
       "difficulty": "hard",
       "question": "如果采购金额刚好是十万元，应该走公开招标吗？",
-      "markers": ["c2"],
+      "markers": [
+        "c2"
+      ],
       "reference_answer": "条文写的是『超过十万元』，十万元本身未超过，落在『五万元至十万元之间』那一档。",
       "note": "**边界题**：模型需要正确处理『超过』是开区间。这类问题能看出它有没有在读条文。"
     },
@@ -150,7 +206,9 @@
       "category": "condition",
       "difficulty": "medium",
       "question": "出差补助按什么计算？",
-      "markers": ["t3"],
+      "markers": [
+        "t3"
+      ],
       "reference_answer": "每人每天一百二十元，按实际出差天数计算。"
     },
     {
@@ -158,16 +216,19 @@
       "category": "condition",
       "difficulty": "medium",
       "question": "市内交通费怎么报销？上限是多少？",
-      "markers": ["t2"],
+      "markers": [
+        "t2"
+      ],
       "reference_answer": "凭票报销，每人每天上限八十元。"
     },
-
     {
       "id": "V-01",
       "category": "cross_version",
       "difficulty": "hard",
       "question": "员工出差住宿费的上限标准是多少？",
-      "markers": ["t1"],
+      "markers": [
+        "t1"
+      ],
       "reference_answer": "普通员工每晚四百元、部门负责人每晚六百元（2026 版）。",
       "note": "**核心的跨版本题**：只应命中 2026 版（[[t1]]），不许命中 2025 版（[[t1-old]]）。"
     },
@@ -176,7 +237,9 @@
       "category": "cross_version",
       "difficulty": "hard",
       "question": "市内交通费的每日上限是多少？",
-      "markers": ["t2"],
+      "markers": [
+        "t2"
+      ],
       "reference_answer": "每人每天上限八十元（2026 版）。",
       "note": "2025 版是五十元 —— 命中旧版就会答错。"
     },
@@ -185,17 +248,20 @@
       "category": "cross_version",
       "difficulty": "hard",
       "question": "出差补助每人每天多少钱？",
-      "markers": ["t3"],
+      "markers": [
+        "t3"
+      ],
       "reference_answer": "每人每天一百二十元（2026 版）。",
       "note": "2025 版是一百元。"
     },
-
     {
       "id": "L-01",
       "category": "colloquial",
       "difficulty": "medium",
       "question": "多少钱要招标啊？",
-      "markers": ["c2"],
+      "markers": [
+        "c2"
+      ],
       "reference_answer": "超过十万元的采购应当公开招标。",
       "note": "**口语化问法**：与条文用词重合度低。本地哈希 embedding 大概率命中不了 —— 这正是『哈希 embedding 只能验证链路、不能评估效果』的证据；换 bge-m3 之后应当明显改善。"
     },
@@ -204,7 +270,9 @@
       "category": "colloquial",
       "difficulty": "medium",
       "question": "没预算能先报吗？",
-      "markers": ["c3"],
+      "markers": [
+        "c3"
+      ],
       "reference_answer": "不能，没有预算的采购申请一律不得提交。",
       "note": "口语化 + 否定。"
     },
@@ -213,7 +281,9 @@
       "category": "colloquial",
       "difficulty": "medium",
       "question": "东西收得不合格怎么办？",
-      "markers": ["c4"],
+      "markers": [
+        "c4"
+      ],
       "reference_answer": "应当在三个工作日内通知供应商退换。",
       "note": "『东西收得不合格』与条文『验收不合格』几乎没有共同词。"
     },
@@ -222,7 +292,9 @@
       "category": "colloquial",
       "difficulty": "medium",
       "question": "报销住宿费有什么标准吗？",
-      "markers": ["t1"],
+      "markers": [
+        "t1"
+      ],
       "reference_answer": "按职级限额，普通员工每晚四百元、部门负责人每晚六百元。"
     },
     {
@@ -230,11 +302,12 @@
       "category": "colloquial",
       "difficulty": "hard",
       "question": "想买东西但是账上没钱，能不能先买了再说？",
-      "markers": ["c3"],
+      "markers": [
+        "c3"
+      ],
       "reference_answer": "不能。所有采购活动必须有预算，没有预算的申请不得提交。",
       "note": "最口语化的一条：与条文的字面重合度极低，是检验语义检索能力的试金石。"
     },
-
     {
       "id": "U-01",
       "category": "unanswerable",
@@ -242,7 +315,8 @@
       "question": "年假有多少天？",
       "markers": [],
       "reference_answer": "制度中没有找到相关规定。",
-      "note": "**无答案问题**：知识库里没有人事假期的制度。正确行为是明确说没找到，而不是拿采购条文硬答。`expected_chunks` 为空 → Recall 为『不适用』。"
+      "note": "**无答案问题**：知识库里没有人事假期的制度。正确行为是明确说没找到，而不是拿采购条文硬答。`expected_chunks` 为空 → Recall 为『不适用』。",
+      "refusal_kind": "offtopic"
     },
     {
       "id": "U-02",
@@ -250,7 +324,8 @@
       "difficulty": "easy",
       "question": "公司的报销发票需要贴在哪里？",
       "markers": [],
-      "reference_answer": "制度中没有找到相关规定。"
+      "reference_answer": "制度中没有找到相关规定。",
+      "refusal_kind": "offtopic"
     },
     {
       "id": "U-03",
@@ -259,7 +334,8 @@
       "question": "员工持股计划怎么参与？",
       "markers": [],
       "reference_answer": "制度中没有找到相关规定。",
-      "note": "与『钱』沾边但知识库里没有 —— 用来验证阈值判定没有把不相干的采购条文递上去。"
+      "note": "与『钱』沾边但知识库里没有 —— 用来验证阈值判定没有把不相干的采购条文递上去。",
+      "refusal_kind": "offtopic"
     },
     {
       "id": "U-04",
@@ -267,7 +343,8 @@
       "difficulty": "medium",
       "question": "公司的年会在什么时候举办？",
       "markers": [],
-      "reference_answer": "制度中没有找到相关规定。"
+      "reference_answer": "制度中没有找到相关规定。",
+      "refusal_kind": "offtopic"
     },
     {
       "id": "U-05",
@@ -276,7 +353,225 @@
       "question": "采购金额超过一亿元的，需要经过董事会审批吗？",
       "markers": [],
       "reference_answer": "制度中没有找到相关规定。",
-      "note": "**最难的一条无答案问题**：它和第二条（采购金额分档）字面高度重合，检索**一定会**把分档那条递上来 —— 但那一档只写到『十万元以上公开招标』，**没有规定一亿元以上要董事会审批**。这条专门用来验证：模型拿着相关片段时，会不会把没有的层级**编出来**。"
+      "note": "**最难的一条无答案问题**：它和第二条（采购金额分档）字面高度重合，检索**一定会**把分档那条递上来 —— 但那一档只写到『十万元以上公开招标』，**没有规定一亿元以上要董事会审批**。这条专门用来验证：模型拿着相关片段时，会不会把没有的层级**编出来**。",
+      "refusal_kind": "near_miss"
+    },
+    {
+      "id": "F-09",
+      "category": "fact",
+      "difficulty": "easy",
+      "question": "工程类采购金额超过多少需要公开招标？",
+      "markers": [
+        "e1"
+      ],
+      "reference_answer": "超过五十万元应当公开招标。",
+      "note": "与办公用品那条（十万元）是同类问题、不同答案 —— 专门用来撞混淆。"
+    },
+    {
+      "id": "F-10",
+      "category": "fact",
+      "difficulty": "easy",
+      "question": "服务类采购金额超过多少需要公开招标？",
+      "markers": [
+        "s1"
+      ],
+      "reference_answer": "超过三十万元应当公开招标。",
+      "note": "同上：三十万，不是工程类五十万、也不是办公用品十万。"
+    },
+    {
+      "id": "F-11",
+      "category": "fact",
+      "difficulty": "easy",
+      "question": "IT 类采购金额超过多少需要公开招标？",
+      "markers": [
+        "i1"
+      ],
+      "reference_answer": "超过二十万元应当公开招标。",
+      "note": "三档阈值里最小的一档。"
+    },
+    {
+      "id": "F-12",
+      "category": "fact",
+      "difficulty": "easy",
+      "question": "单价多少以上的设备要计入固定资产？",
+      "markers": [
+        "a1"
+      ],
+      "reference_answer": "单价两千元以上、使用年限超过一年的设备计入固定资产。",
+      "note": "与采购金额无关，防止把「采购」和「资产」混为一谈。"
+    },
+    {
+      "id": "F-13",
+      "category": "fact",
+      "difficulty": "easy",
+      "question": "合同金额超过多少必须法务会签？",
+      "markers": [
+        "k1"
+      ],
+      "reference_answer": "超过五十万元必须经法务会签。",
+      "note": "与工程类的五十万同数不同事（一个是招标线、一个是会签线）。"
+    },
+    {
+      "id": "F-14",
+      "category": "fact",
+      "difficulty": "medium",
+      "question": "工程变更累计超过多少需要重新审批？",
+      "markers": [
+        "e4"
+      ],
+      "reference_answer": "累计超过合同价百分之十的须重新履行审批。",
+      "note": "百分比，不是金额 —— 考「单位别抄错」。"
+    },
+    {
+      "id": "F-15",
+      "category": "fact",
+      "difficulty": "medium",
+      "question": "服务验收不合格怎么扣款？",
+      "markers": [
+        "s4"
+      ],
+      "reference_answer": "按合同金额的百分之五至百分之二十扣减。",
+      "note": "区间值，答单点算不完整。"
+    },
+    {
+      "id": "C-07",
+      "category": "condition",
+      "difficulty": "medium",
+      "question": "工程类采购四十万元，可以采用什么方式？",
+      "markers": [
+        "e2"
+      ],
+      "reference_answer": "可以采用邀请招标，受邀单位不少于五家。",
+      "note": "四十万落在 10–50 万区间，不能答「公开招标」。"
+    },
+    {
+      "id": "C-08",
+      "category": "condition",
+      "difficulty": "medium",
+      "question": "服务类采购十万元，可以采用什么方式？",
+      "markers": [
+        "s2"
+      ],
+      "reference_answer": "可以采用竞争性磋商方式。",
+      "note": "十万元在 5–30 万区间。"
+    },
+    {
+      "id": "C-09",
+      "category": "condition",
+      "difficulty": "medium",
+      "question": "IT 类采购二十五万元，需要走什么程序？",
+      "markers": [
+        "i1",
+        "i2"
+      ],
+      "reference_answer": "超过二十万元应当公开招标；合同签订前还必须完成安全评估。",
+      "note": "两级条件叠加：招标线 + 安全评估。"
+    },
+    {
+      "id": "C-10",
+      "category": "condition",
+      "difficulty": "medium",
+      "question": "一百万元的合同，谁必须会签？",
+      "markers": [
+        "k1"
+      ],
+      "reference_answer": "必须经法务会签；财务负责人会签是二百万元以上才需要。",
+      "note": "要能说清「为什么不是财务」。"
+    },
+    {
+      "id": "C-11",
+      "category": "condition",
+      "difficulty": "medium",
+      "question": "单价十五万元的固定资产报废，由谁批准？",
+      "markers": [
+        "a3"
+      ],
+      "reference_answer": "由资产管理部审批；十万元以上还要报总经理批准。",
+      "note": "两个条件同时要满足。"
+    },
+    {
+      "id": "L-06",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "question": "工程能不能不请监理，自己人盯着？",
+      "markers": [
+        "e3"
+      ],
+      "reference_answer": "不行，工程类采购必须委托监理，监理费用单列。",
+      "note": "问法是否定式，答案是「必须」。"
+    },
+    {
+      "id": "L-07",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "question": "买服务器之前还得找谁点头？",
+      "markers": [
+        "i2"
+      ],
+      "reference_answer": "合同签订前必须完成安全评估，由信息安全部出具。",
+      "note": "口语「点头」指审批/评估。"
+    },
+    {
+      "id": "L-08",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "question": "客户数据能放到境外服务器上吗？",
+      "markers": [
+        "i3"
+      ],
+      "reference_answer": "不能，涉及数据出境的 IT 服务一律不得采购。",
+      "note": "合规红线题。"
+    },
+    {
+      "id": "L-09",
+      "category": "colloquial",
+      "difficulty": "easy",
+      "question": "合同盖章前手头得有什么？",
+      "markers": [
+        "k3"
+      ],
+      "reference_answer": "用印须附会签单，合同用印由行政部统一保管。",
+      "note": "问「要什么材料」。"
+    },
+    {
+      "id": "U-06",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "question": "工程类采购的质保金比例是多少？",
+      "markers": [],
+      "reference_answer": "制度中没有找到相关规定。",
+      "note": "工程细则只写了监理与变更，没写质保金。",
+      "refusal_kind": "near_miss"
+    },
+    {
+      "id": "U-07",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "question": "固定资产的折旧年限是几年？",
+      "markers": [],
+      "reference_answer": "制度中没有找到相关规定。",
+      "note": "只有 IT 硬件的最低使用年限，没有折旧年限。",
+      "refusal_kind": "near_miss"
+    },
+    {
+      "id": "U-08",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "question": "服务类采购需要交履约保证金吗？",
+      "markers": [],
+      "reference_answer": "制度中没有找到相关规定。",
+      "note": "服务细则没提保证金。",
+      "refusal_kind": "near_miss"
+    },
+    {
+      "id": "U-09",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "question": "IT 类设备必须采购哪个品牌？",
+      "markers": [],
+      "reference_answer": "制度中没有找到相关规定。",
+      "note": "只规定了招标线与安全评估，没有品牌限制。",
+      "refusal_kind": "near_miss"
     }
   ]
 }

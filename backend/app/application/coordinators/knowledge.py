@@ -83,6 +83,12 @@ from app.domain.grounded_answer import (
 )
 from app.domain.model_pricing import parse_model_prices
 from app.domain.model_resilience import CircuitOpenError
+from app.domain.retrieval_fusion import (
+    RRF_WEIGHTS,
+    has_lexical_signal,
+    normalize_query,
+    reciprocal_rank_fusion,
+)
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
@@ -1020,15 +1026,48 @@ class KnowledgeCoordinator:
             # 保留它是因为"哈希 + 离线"仍是支持的配置（见 `LocalHashEmbedding`）。
             sources: list[Source] = []
         else:
-            rows = await self._knowledge.search_chunks(
-                query_embedding=query_embedding,
-                top_k=self._top_k,
-                # 只检索**当前模型**算的向量：混着检索的结果不可比（见仓库说明）
-                embedding_model=self._embedder.name,
-                # 空串 → None（= 不限范围）。**只有评测会把它设成 `EVAL-`**：
-                # 门禁的分母必须固定，否则语料增长会被误读成检索退化。
-                source_key_prefix=self._source_prefix or None,
-            )
+            if has_lexical_signal(question):
+                # **混合检索**：语义通道找"意思像"的，词面通道（pg_trgm）找
+                # "编号/专名/条款号对得上"的；两路名次用 RRF 相加（纯函数在
+                # `domain/retrieval_fusion`）。为什么不是"先稠密再重排"：
+                # 重排只能从已召回的那批里挑，而编号被向量看漏时它压根不在
+                # 召回集里 —— 补不回来。
+                dense_rows, lexical_rows = await self._knowledge.candidates_hybrid(
+                    query_embedding=query_embedding,
+                    query_text=normalize_query(question),
+                    top_k=self._top_k,
+                    embedding_model=self._embedder.name,
+                    source_key_prefix=self._source_prefix or None,
+                )
+                # 融合只改**顺序**，不改分数口径：`min_score` 是在余弦上标定的，
+                # 拿融合分去过阈值会把正常问题成批拒掉（实测：误拒答 21 条）。
+                fused = reciprocal_rank_fusion(
+                    [
+                        [str(chunk.id) for chunk, _doc, _cosine in dense_rows],
+                        [str(chunk.id) for chunk, _doc, _cosine in lexical_rows],
+                    ],
+                    # 词面那一路只给一个小权重：它的名次在中文短问句上接近随机，
+                    # 等权会把稠密正确的第 1 名压下去（实测 MRR 0.943 → 0.787）。
+                    weights=RRF_WEIGHTS,
+                )
+                by_id = {
+                    str(chunk.id): (chunk, doc, cosine)
+                    for chunk, doc, cosine in [*dense_rows, *lexical_rows]
+                }
+                rows = [by_id[chunk_id] for chunk_id, _score in fused[: self._top_k]]
+            else:
+                rows = [
+                    (chunk, doc, 1.0 - distance)
+                    for chunk, doc, distance in await self._knowledge.search_chunks(
+                        query_embedding=query_embedding,
+                        top_k=self._top_k,
+                        # 只检索**当前模型**算的向量：混着检索的结果不可比（见仓库说明）
+                        embedding_model=self._embedder.name,
+                        # 空串 → None（= 不限范围）。**只有评测会把它设成 `EVAL-`**：
+                        # 门禁的分母必须固定，否则语料增长会被误读成检索退化。
+                        source_key_prefix=self._source_prefix or None,
+                    )
+                ]
             sources = [self._to_source(index, row) for index, row in enumerate(rows, start=1)]
         retrieval_ms = int((time.perf_counter() - retrieval_started) * 1000)
 
@@ -1089,7 +1128,7 @@ class KnowledgeCoordinator:
         于是分数变成 `0.9999999999`；反过来也可能出现略大于 1 的值。
         夹到 `[0, 1]` 让"分数"这个数在界面上始终可解释。
         """
-        chunk, doc, distance = row
+        chunk, doc, cosine = row
         return Source(
             number=number,
             doc_id=str(doc.id),
@@ -1097,7 +1136,9 @@ class KnowledgeCoordinator:
             doc_version=doc.version,
             chunk_no=chunk.chunk_no,
             content=chunk.content,
-            score=max(0.0, min(1.0, 1.0 - distance)),
+            # **分数只用余弦**：`min_score` 是在余弦上标定的；混合检索的 RRF 名次
+            # 只参与排序（见检索分支注释）。两条路径在这里汇合，口径只有一处。
+            score=max(0.0, min(1.0, cosine)),
             # 片段主键随来源一起带出去：**评测的锚点**（见 `Source.chunk_id`）。
             # 界面上用不到它，但少带它评测就没法判"期望的那一片有没有被检索到"。
             chunk_id=str(chunk.id),

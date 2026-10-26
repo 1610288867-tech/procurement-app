@@ -39,6 +39,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.embedding import VECTOR_DIM
+from app.domain.retrieval_fusion import CANDIDATE_MULTIPLIER
 from app.infrastructure.records.knowledge import (
     DOC_READY,
     ROLE_ASSISTANT,
@@ -286,6 +287,98 @@ class KnowledgeRepository:
             (chunk, doc, float(distance))
             for chunk, doc, distance in rows
         ]
+
+    async def candidates_hybrid(
+        self,
+        *,
+        query_embedding: list[float],
+        query_text: str,
+        top_k: int,
+        embedding_model: str | None = None,
+        now: datetime | None = None,
+        source_key_prefix: str | None = None,
+        candidate_multiplier: int = CANDIDATE_MULTIPLIER,
+    ) -> tuple[
+        list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]],
+        list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]],
+    ]:
+        """两路各取一批候选，返回 `(稠密名次表, 词面名次表)`，各自 `(片段, 文档, 余弦)`。
+
+        **这里不融合、不排序融合分** —— RRF 在
+        `domain/retrieval_fusion.reciprocal_rank_fusion`（纯函数、有单测），
+        由用例层按名次相加后取 `top_k`。这样"权重/常数写错"能在单测里被抓住，
+        而不是变成一句 SQL 里的魔法算术。
+
+        为什么是"两路各取一批"而不是"先稠密再重排"：重排只能从已召回的
+        那批里挑，**编号被向量看漏时它压根不在召回集里**，补不回来。
+
+        两路都返回余弦，是为了让对外分数只有一个口径：
+        排序用名次（RRF），阈值仍用余弦（`min_score` 是在余弦上标定的）。
+        否则词面召回的片会没有分数，只能给 0 —— 然后被阈值全拒掉。
+        """
+        if len(query_embedding) != VECTOR_DIM:
+            raise ValueError(f"查询向量维度 {len(query_embedding)} 应为 {VECTOR_DIM}")
+
+        pool = max(1, top_k) * max(1, candidate_multiplier)
+        dense = [
+            (chunk, doc, 1.0 - distance)
+            for chunk, doc, distance in await self.search_chunks(
+                query_embedding=query_embedding,
+                top_k=pool,
+                embedding_model=embedding_model,
+                now=now,
+                source_key_prefix=source_key_prefix,
+            )
+        ]
+        lexical = await self.search_chunks_lexical(
+            query_embedding=query_embedding,
+            query_text=query_text,
+            top_k=pool,
+            embedding_model=embedding_model,
+            now=now,
+            source_key_prefix=source_key_prefix,
+        )
+        return dense, lexical
+
+    async def search_chunks_lexical(
+        self,
+        *,
+        query_embedding: list[float],
+        query_text: str,
+        top_k: int,
+        embedding_model: str | None = None,
+        now: datetime | None = None,
+        source_key_prefix: str | None = None,
+    ) -> list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]]:
+        """词面通道：按 `pg_trgm` 的 `similarity()` 排序，返回 `(片段, 文档, 余弦)`。
+
+        只用来**补候选**（编号、专名、条款号），不单独作为"相关"的判据：
+        短中文问句的 trigram 相似度普遍很低（0.05–0.3），
+        拿它当阈值会把正常问题全拒掉 —— 所以分数仍给余弦。
+        """
+        if len(query_embedding) != VECTOR_DIM:
+            raise ValueError(f"查询向量维度 {len(query_embedding)} 应为 {VECTOR_DIM}")
+        doc_ids = await self.current_doc_ids(now=now, source_key_prefix=source_key_prefix)
+        if not doc_ids:
+            return []
+        distance = KnowledgeChunkRecord.embedding.cosine_distance(query_embedding)
+        similarity = func.similarity(KnowledgeChunkRecord.content, query_text)
+        statement = (
+            select(
+                KnowledgeChunkRecord,
+                KnowledgeDocRecord,
+                1.0 - distance,
+            )
+            .join(KnowledgeDocRecord, KnowledgeChunkRecord.doc_id == KnowledgeDocRecord.id)
+            .where(KnowledgeChunkRecord.doc_id.in_(doc_ids))
+            .order_by(similarity.desc())
+            .limit(max(1, top_k))
+        )
+        if embedding_model is not None:
+            statement = statement.where(KnowledgeDocRecord.embedding_model == embedding_model)
+
+        rows = (await self.session.execute(statement)).all()
+        return [(chunk, doc, float(cosine)) for chunk, doc, cosine in rows]
 
     async def delete_docs_of_source(self, source_key: str) -> int:
         """删掉这份制度的**全部版本**（片段随之 CASCADE）。
