@@ -63,6 +63,7 @@ testdata_cleanup    ✅ 干净
 | 前提 | 影响 | 怎么处理 |
 | --- | --- | --- |
 | 本机 Ollama 没起 | 评测门禁**明确报错**（不会静默退回哈希） | `.\scripts\ollama.ps1 -Serve` |
+| **8000 上是容器（`procurement-api-1`），而 Ollama 只听 `127.0.0.1`** | Agent 路径连不上模型 → 接缝⑧（"回答里要带单号"）拿到**空回答**变红，其它步骤全绿，很像代码回归（2026-10-26 实测踩到） | `.\scripts\ollama.ps1 -Serve -Container`（监听 `0.0.0.0:11434`）；验证：`docker compose exec api python -c "import urllib.request;print(urllib.request.urlopen('http://host.docker.internal:11434/api/tags').status)"` 要出 `200` |
 | **`backend/.env` 是本机文件、不进仓库**（`.gitignore` 挡着） | 新克隆或换机器时它**不存在** → 对话模型没配 → Agent 路径关闭，问业务数据问题只回"制度中没有找到相关规定"（**不报配置错误**，看起来像功能没做） | 按 [RUNBOOK.md](RUNBOOK.md) 第 1.5 节建 `backend/.env`（三项 `KNOWLEDGE_LLM_*` 齐了才开 Agent）；模板见仓库根 [.env.example](.env.example)，它 **14 个键与 `config.py` 逐项对齐** |
 | 数据库容器没起 | `pytest -m integration` 与冒烟全红（`ConnectionRefusedError`） | `.\scripts\dev-up.ps1` |
 

@@ -229,6 +229,7 @@ cd D:\procurement-app
 | --- | --- | --- |
 | 1 | `backend\scripts\testdata_cleanup.py --scope all`（且**不要与测试并发跑**） | 并发跑会造成**假失败**（实测：清理把集成测试正在用的制度文档删了） |
 | 2 | 起 Ollama：`.\scripts\ollama.ps1 -Serve` | 第 13 步依赖它；没起会**明确报 embedding 调用失败**，不会悄悄退回哈希 |
+| 3 | 若 **8000 上是容器**（`docker ps` 里看得到 `procurement-api-1`），Ollama 要用 `-Serve -Container` | 容器默认连 `host.docker.internal:11434`，只听 `127.0.0.1` 时连不上 → 第 9 步**接缝⑧**拿到空回答变红（看起来像代码回归，其实只是监听地址） |
 
 **不要同时跑两个用浏览器的脚本**：`浏览器自检` / `知识库实测` / `窄屏自检` 各占一个固定调试端口
 （9332/9333/9334）。手动同时跑两个，后启动的会去驱动**前一个的浏览器**，

@@ -200,12 +200,40 @@ const loginExpr = (u, p) =>
     + "document.querySelector('form').requestSubmit();return true;",
   );
 
-/** 点侧边栏底部的「退出」。换账号跑权限断言时用（同一次会话不能直接登另一个账号）。 */
+/** 点侧边栏底部的「退出」。换账号跑权限断言时用（同一次会话不能直接登另一个账号）。
+ *
+ * 返回 `false` 表示**眼下没有这个按钮**（还没登录 / 账号区还没渲染出来）——
+ * 调用方必须把它当失败，而不是当"点过了"。
+ */
 const logoutIfLoggedIn = expr(
   "var b=[].slice.call(document.querySelectorAll('button'))"
   + ".filter(function(x){return x.textContent.trim()==='退出'})[0];"
-  + "if(b){b.click();}return true;",
+  + "if(!b){return false;}b.click();return true;",
 );
+
+/** 账号区里的「退出」按钮是不是已经渲染出来了。
+ *
+ * 它**依赖 `/me` 回来**（`Sidebar` 里 `me.data ? 账号区 : 登录链接`），
+ * 而 `aside` 本身更早就有了 —— 所以"等 aside"不等于"能点退出"。 */
+const logoutButtonExpr =
+  "Array.prototype.some.call(document.querySelectorAll('button'),"
+  + "function(b){return b.textContent.trim()==='退出'})";
+
+/** 等按钮出现 → 点 → 确认**真的点到了**。三处换账号都走这里。
+ *
+ * 为什么不能"直接点"：`Page.navigate` 之后旧文档还在，`aside` 在每一页都有，
+ * 所以"等 aside"会立刻通过 —— 那时点下去，logout 的 fetch 可能被紧接着的
+ * 导航**掐断**（文档被换掉），请求没发完、Cookie 还在，页面看起来还是登录态。
+ * 2026-10-23 全量回归第 10 步就是这样红的：A6 等了 12 秒 pathname 仍是
+ * `/admin/suppliers`（logout 根本没落地）。所以调用方必须先把"导航完成 +
+ * 按钮在"等出来，再点。 */
+async function clickLogout(page) {
+  await waitFor(page, logoutButtonExpr, "账号区出现「退出」");
+  const clicked = await page.evaluate(logoutIfLoggedIn);
+  if (clicked !== true) {
+    throw new Error("「退出」按钮在了，但这一下没点到（命中的元素可能不是按钮）");
+  }
+}
 
 // M4 起外壳是「左侧边栏 + 右侧内容区」：账号与退出在侧边栏底部，
 // 而菜单在同一侧的 <nav data-testid="app-nav"> 里 —— 所以分开取，别混成一个字符串。
@@ -394,9 +422,17 @@ async function main() {
       "含 C3 刚建的预算 ¥1,000.00");
 
     // ---------- B. 换账号看权限 ----------
+    // ⚠️ 等的是"**新页面**的地址栏 + 侧边栏"，不是"有没有 aside"：
+    // `Page.navigate` 是异步的，上一页（A7 的 /budgets）也有 aside，
+    // 只等 aside 会立刻通过，随后那一下点击落在**正在被替换的旧文档**上
+    // （2026-10-23 全量回归就是这么红的，见 `clickLogout` 的注释）。
     await page.send("Page.navigate", { url: APP + "/admin/suppliers" });
-    await waitFor(page, "!!document.querySelector('aside')", "回到管理页（侧边栏已渲染）");
-    await page.evaluate(logoutIfLoggedIn);
+    await waitFor(
+      page,
+      "location.pathname === '/admin/suppliers' && !!document.querySelector('aside')",
+      "回到管理页（地址栏与侧边栏都已是新页面）",
+    );
+    await clickLogout(page);
     await waitFor(page, "location.pathname === '/login'", "退出后回登录页");
     check("A6 点「退出」→ 回到 /login", true, await page.evaluate("location.pathname"));
 
@@ -428,7 +464,7 @@ async function main() {
     // 各写了一遍（菜单、路由守卫、首页快捷入口）——
     // 三处不一致的表现是"菜单上有、点进去说无权限"（或反过来），
     // 光看代码很难发现。所以这里用**采购账号**实际走一遍。
-    await page.evaluate(logoutIfLoggedIn);
+    await clickLogout(page);
     await page.send("Page.navigate", { url: APP + "/login" });
     await waitFor(page, "!!document.querySelector('input[type=password]')", "回登录页");
     await page.evaluate(loginExpr("procurement", "Dev-Passw0rd!"));
@@ -465,7 +501,7 @@ async function main() {
 
     // 反证：申请人**不该**看得到这个工作台（后端每个接口都会独立校验，
     // 这里验的是前端守卫也拦住了，别让人进去看一堆空卡片）
-    await page.evaluate(logoutIfLoggedIn);
+    await clickLogout(page);
     await page.send("Page.navigate", { url: APP + "/login" });
     await waitFor(page, "!!document.querySelector('input[type=password]')", "再回登录页");
     await page.evaluate(loginExpr("requester", "Dev-Passw0rd!"));
