@@ -147,6 +147,16 @@ docker compose down                   # 停全部（**不要加 -v**：会删数
   ⚠️ 别在 compose 里加 `extra_hosts: host-gateway` —— Docker Desktop 上反而 `Network is unreachable`（实测）。
 - 迁移在**一次性容器**里跑（`migrate`），不是 api 启动时顺手跑：多副本不会并发迁移，
   迁移失败时 api 干脆不启动。
+- ⚠️ **改过迁移之后，`api` 和 `migrate` 都要重建**：两者是**两个镜像**
+  （`procurement-api` / `procurement-migrate`）。只 `build api` 再 `up -d api` 时，
+  `migrate` 仍用旧镜像 —— 症状是 `FAILED: Can't locate revision identified by '<新 head>'`
+  （2026-10-26 实测踩到，api 还因此被停掉）。正确做法：
+
+  ```powershell
+  docker compose build api migrate
+  docker compose up -d migrate api
+  ```
+
 - 镜像按 `requirements.lock.txt` 装（47 个包，可复现）。构建时 pip 走清华镜像
   （`ARG PIP_INDEX_URL`），海外/CI 可以 `--build-arg PIP_INDEX_URL=https://pypi.org/simple` 覆盖。
 
