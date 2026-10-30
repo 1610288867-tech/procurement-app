@@ -27,6 +27,7 @@ import AdminBudgets from "./pages/admin/Budgets";
 import AdminCategories from "./pages/admin/Categories";
 import AdminKnowledge from "./pages/admin/Knowledge";
 import AdminPolicyCoverage from "./pages/admin/PolicyCoverage";
+import AdminAgentRuns from "./pages/admin/AgentRuns";
 import AdminSuppliers from "./pages/admin/Suppliers";
 import BudgetBoard from "./pages/finance/BudgetBoard";
 
@@ -174,6 +175,16 @@ export default function AppRoutes() {
         element={
           <RequireAuth roles={["ADMIN"]}>
             <AdminPolicyCoverage />
+          </RequireAuth>
+        }
+      />
+      {/* Agent 轨迹（阶段 4.2）：仅管理员。轨迹里有**别人的提问原文**，
+          普通用户不该看到同部门的同事问了什么 —— 这是内控视角，不是"自己的记录"。 */}
+      <Route
+        path="/admin/agent-runs"
+        element={
+          <RequireAuth roles={["ADMIN"]}>
+            <AdminAgentRuns />
           </RequireAuth>
         }
       />

@@ -225,8 +225,8 @@ cd D:\procurement-app
 [6]  前端 npm run build（生产构建）
 [7]  确保前后端在跑（不在就起，最多等 90 秒）
 [8]  真实服务冒烟 m6_smoke.py（19 项，跑完自清理）
-[9]  静默失败与接缝探针 regression_probes.py（21 项，跑完自清理）
-[10] 浏览器自检 浏览器自检.mjs（17 项，无窗口 Edge）
+[9]  静默失败与接缝探针 regression_probes.py（22 项，跑完自清理）
+[10] 浏览器自检 浏览器自检.mjs（19 项，无窗口 Edge）
 [11] 知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）
 [12] 窄屏自检 窄屏自检.mjs（20 项，375×812）
 [13] 知识库评测质量门禁（47 条 Golden QA，embedding 走 Ollama）
@@ -300,7 +300,7 @@ Get-ChildItem "$appDir\infrastructure\repositories" -Recurse -Filter *.py |
 
 ```powershell
 cd D:\procurement-app
-node scripts\浏览器自检.mjs          # 18 项；自起无窗口 Edge（9332），不碰你自己的 Edge
+node scripts\浏览器自检.mjs          # 19 项；自起无窗口 Edge（9332），不碰你自己的 Edge
 node scripts\m11-知识库实测.mjs      # 6 项；自起 Edge（9333）
 node scripts\窄屏自检.mjs            # 20 项；自设视口 375×812（9334）
 node scripts\m6-页面实测.mjs         # 51 项 + 截图；⚠️ 需外部已开好 9222 端口的 Edge
@@ -311,6 +311,7 @@ cd backend
 .\.venv\Scripts\python.exe scripts\concurrent_stress.py   # 8 项并发断言 + QPS/P50/P95/P99/错误率（约 30 秒，跑完自清理）
 .\.venv\Scripts\python.exe scripts\knowledge_eval.py --gate  # 只看 AI 质量门禁
 .\.venv\Scripts\python.exe scripts\shutdown_probe.py      # 优雅停机：独立起 8021，发 CTRL_BREAK 后回查半截事务
+.\.venv\Scripts\python.exe scripts\mcp_probe.py           # MCP 只读工具：initialize / tools/list / tools/call（5 项）
 ```
 
 > `shutdown_probe.py` 会**自己起一个 8021 端口的服务**（不碰 8000），跑完自清理；
@@ -338,7 +339,7 @@ cd backend
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：b7f19c3d5e21
+.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：c9d31e5a8f04
 .\.venv\Scripts\python.exe -m alembic heads            # 应只有一个 head
 ```
 
@@ -469,7 +470,7 @@ docker compose stop        # 停库但保留数据
 | `scripts\回归验收.ps1` | **★ 一条命令 14 步回归，无开关，退出码 0 = 全过** |
 | `scripts\备份数据库.ps1` | `pg_dump` 全量 + gzip + 三重校验（落仓库外，默认留 14 份） |
 | `scripts\恢复演练.ps1` | 真恢复进临时库 + 逐表核对行数 + 自动 DROP（**备份没恢复过等于没有备份**）；`-Pitr` = 按时间点恢复演练（见 2.8） |
-| `scripts\浏览器自检.mjs` | 18 项浏览器验收（自起 Edge） |
+| `scripts\浏览器自检.mjs` | 19 项浏览器验收（自起 Edge） |
 | `scripts\m6-页面实测.mjs` | 51 项 + 截图（需外部 9222 Edge） |
 | `scripts\m11-知识库实测.mjs` | 6 项知识库全链路 |
 | `scripts\窄屏自检.mjs` | 20 项，375×812 |
@@ -478,6 +479,7 @@ docker compose stop        # 停库但保留数据
 | `backend\scripts\shutdown_probe.py` | 优雅停机验证：独立 8021 起服务，`CTRL_BREAK` 后回查"非 DRAFT 必有审批链、有链必有任务" |
 | `backend\scripts\concurrent_stress.py` | 并发压测：抢预算 / 同键重放 / 并发撤回 / 读风暴 + QPS·P50·P95·P99·错误率（8 项断言，自清理） |
 | `backend\scripts\knowledge_eval.py` | 47 条 Golden QA 评测（`--gate` = 只跑门禁） |
+| `backend\scripts\mcp_probe.py` | MCP 只读工具探针：`initialize` / `tools/list` / `tools/call`；断言写工具不在列表里、未登记工具被拒 |
 | `backend\scripts\testdata_cleanup.py` | 清测试前缀数据（`--dry-run` 可选） |
 
 ## 六、这份手册的维护规则

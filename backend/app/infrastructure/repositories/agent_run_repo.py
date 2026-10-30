@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.agent_run import (
@@ -65,6 +65,44 @@ class AgentRunRepository:
 
     async def get(self, run_id: uuid.UUID) -> AgentRunRecord | None:
         return await self.session.get(AgentRunRecord, run_id)
+
+    async def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+        actor_id: uuid.UUID | None = None,
+    ) -> list[AgentRunRecord]:
+        """按时间倒序列出运行（管理端回放用）。
+
+        `id` 也进排序键：同一毫秒内发起两次运行时，只按 `created_at` 排会让
+        分页出现"第 2 页重复第 1 页最后一行"这种取不到也删不掉的抖动。
+
+        `actor_id` 是**可见范围**（None = 不过滤）：非管理员只看自己的，
+        这个过滤必须进 `WHERE`，不能只在返回前筛（分页会因此对不上总数）。
+        """
+        statement = (
+            select(AgentRunRecord)
+            .order_by(AgentRunRecord.created_at.desc(), AgentRunRecord.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        if status is not None:
+            statement = statement.where(AgentRunRecord.status == status)
+        if actor_id is not None:
+            statement = statement.where(AgentRunRecord.actor_id == actor_id)
+        return list((await self.session.scalars(statement)).all())
+
+    async def count_runs(
+        self, *, status: str | None = None, actor_id: uuid.UUID | None = None
+    ) -> int:
+        statement = select(func.count()).select_from(AgentRunRecord)
+        if status is not None:
+            statement = statement.where(AgentRunRecord.status == status)
+        if actor_id is not None:
+            statement = statement.where(AgentRunRecord.actor_id == actor_id)
+        return int((await self.session.scalar(statement)) or 0)
 
     async def save_trace(
         self,

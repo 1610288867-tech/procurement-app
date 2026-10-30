@@ -818,3 +818,48 @@ class ClauseRepositoryPort(Protocol):
     ) -> ClauseView: ...
 
     def to_spec(self, record: Any) -> ClauseSpec: ...
+
+
+# ---------------------------------------------------------------- Agent 运行（阶段 4）
+
+
+class AgentRunView(Protocol):
+    """一次 Agent 运行的持久化状态（`agent_runs` 一行）。
+
+    `trace` 是**可续跑的完整形状**（`round / kind / detail / call_id / tool /
+    arguments`，阶段 4 起每步还带 `duration_ms` 与模型步的 `total_tokens`）——
+    回放页要的就是它，别再另存一份"给界面看的精简轨迹"。
+    """
+
+    id: Any
+    session_id: Any
+    actor_id: Any
+    question: str
+    status: str
+    trace: list[dict[str, Any]]
+    stop_reason: str | None
+    answer: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentRunRepositoryPort(Protocol):
+    """运行轨迹的**只读**入口。
+
+    写入口（`start` / `save_trace` / `finish` / `mark_*`）不在这个端口里：
+    轨迹的唯一写入者是 Agent 循环本身，管理端只允许看 —— 把写入口也暴露出去，
+    等于给"事后改轨迹"开了一扇门，而这份轨迹正是"当时发生了什么"的证据。
+    """
+
+    async def get(self, run_id: Any) -> AgentRunView | None: ...
+
+    async def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+        actor_id: Any | None = None,
+    ) -> Sequence[AgentRunView]: ...
+
+    async def count_runs(self, *, status: str | None = None, actor_id: Any | None = None) -> int: ...

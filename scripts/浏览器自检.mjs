@@ -407,6 +407,26 @@ async function main() {
       adminMenuWithCoverage.indexOf("制度落地") >= 0 && coverageCounts.length === 3,
       coverageCounts.join(" ") + " 菜单=" + adminMenuWithCoverage.join("/"));
 
+    // ---------- C5/阶段 4.2：Agent 轨迹回放页 ----------
+    // 这一页的价值在"看得见每一步"：tsc 只能证明字段对上了。
+    // 空列表也是正常状态（开发库可能没跑过带工具的提问），两种都算就绪 ——
+    // 但**必须**确认菜单入口在，否则点不到这一页就等于没做。
+    await page.send("Page.navigate", { url: APP + "/admin/agent-runs" });
+    await waitFor(page, "!!document.querySelector('[data-testid=agent-runs]')",
+      "Agent 轨迹页渲染");
+    await waitFor(
+      page,
+      "document.body.innerText.indexOf('最近运行')>=0"
+      + " && (!!document.querySelector('[data-testid=agent-runs] table')"
+      + " || document.body.innerText.indexOf('还没有 Agent 运行记录')>=0)",
+      "运行列表或空状态就绪",
+      15000,
+    );
+    const adminMenuWithRuns = await page.evaluate(menuItemsExpr);
+    check("C5 Agent 轨迹页可打开（列表或空状态），且管理员菜单里有入口",
+      adminMenuWithRuns.indexOf("Agent 轨迹") >= 0,
+      "菜单=" + adminMenuWithRuns.join("/"));
+
     // ---------- A7. 预算看板（M7）：只读页面，财务与管理员可见 ----------
     // 这里用刚在 C3 建的那条预算做锚点：它由界面创建 → 看板由另一个接口读回来，
     // 两个接口对不上时这一条就会红。

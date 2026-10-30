@@ -74,7 +74,9 @@ from app.domain.embedding import VECTOR_DIM
 from app.domain.grounded_answer import (
     AGENT_IRRELEVANT_PROBLEMS,
     CITATION_WARNING,
+    NO_GROUNDING_ANSWER,
     SYSTEM_PROMPT,
+    GroundingDecision,
     Source,
     build_user_prompt,
     check_citation_integrity,
@@ -83,6 +85,7 @@ from app.domain.grounded_answer import (
 )
 from app.domain.model_pricing import parse_model_prices
 from app.domain.model_resilience import CircuitOpenError
+from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
 from app.domain.retrieval_fusion import (
     RRF_WEIGHTS,
     has_lexical_signal,
@@ -1072,6 +1075,19 @@ class KnowledgeCoordinator:
         retrieval_ms = int((time.perf_counter() - retrieval_started) * 1000)
 
         decision = decide_grounding(sources, min_score=self._min_score)
+        if decision.use_model:
+            # **答前核对条文**（阶段 4.4）：问的是"比例/年限/品牌"这类量化属性，
+            # 而检索到的片段里没有它 —— 说明命中的是"同一个话题"，不是"这一条"。
+            # 此时调模型只会得到一段编得像真的数字（实测 near_miss 0/5）。
+            missing = missing_attributes(question, [source.content for source in sources])
+            if missing:
+                decision = GroundingDecision(
+                    use_model=False,
+                    fallback_answer=NO_GROUNDING_ANSWER,
+                    reason=(
+                        f"{NO_ATTRIBUTE_REASON}（缺：{'、'.join(missing)}），未调用模型"
+                    ),
+                )
         return {
             "session": session,
             "retrieval_ms": retrieval_ms,
@@ -1158,6 +1174,15 @@ class KnowledgeCoordinator:
         }
 
     # ---------------------------------------------------------- 查制度工具（search_policy）
+
+    def policy_tool(self) -> Any:
+        """给 MCP server / 脚本用的只读检索器（阶段 4.5）。
+
+        与 Agent 里那个 `search_policy` **是同一个实现**：只是没有"正文里已经检索到的
+        片段"可接，所以编号从 1 开始。`prepared` 传空字典而不是 `None`，
+        是为了让 `_policy_searcher` 的 `known` 与 `base` 逻辑原样成立。
+        """
+        return self._policy_searcher({"sources": []}, extra=[])
 
     def _policy_searcher(
         self, prepared: dict[str, Any], *, extra: list[dict[str, Any]]

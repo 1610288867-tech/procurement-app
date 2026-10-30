@@ -211,6 +211,11 @@ function Sidebar() {
             <NavItem to="/admin/policy-coverage" icon="doc">
               制度落地
             </NavItem>
+            {/* 阶段 4.2：Agent 轨迹 = 每次提问的完整回放。
+                同样只给管理员：轨迹里有**别人的提问原文**，不是"自己的记录"。 */}
+            <NavItem to="/admin/agent-runs" icon="pulse">
+              Agent 轨迹
+            </NavItem>
           </>
         )}
       </nav>
@@ -275,6 +280,11 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   {
     match: /^\/admin\/policy-coverage$/,
     label: "制度落地",
+    parent: { label: "管理员", to: "/" },
+  },
+  {
+    match: /^\/admin\/agent-runs$/,
+    label: "Agent 轨迹",
     parent: { label: "管理员", to: "/" },
   },
 ];

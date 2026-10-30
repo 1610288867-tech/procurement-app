@@ -30,7 +30,7 @@ from app.application.agent import (
     run_agent,
 )
 from app.application.coordinators.auth import Principal
-from app.application.ports import ChatMessage, ToolCall, TurnResult
+from app.application.ports import ChatMessage, ModelUsage, ToolCall, TurnResult
 from app.domain.tooling import ToolSpec, check_arguments
 
 pytestmark = pytest.mark.unit
@@ -73,6 +73,46 @@ class ScriptedChat:
 
     async def stream(self, **_: Any) -> AsyncIterator[str]:  # pragma: no cover
         yield ""
+
+
+class UsageChat(ScriptedChat):
+    """按剧本回答，并且**每轮上报一次累计用量**（模拟真实网关的分轮上报）。
+
+    为什么用累计值而不是"每轮多少"：真实实现（OpenAI/Ollama 的流式 usage）
+    给的都是**本次请求**的用量，而 Agent 一轮一次请求 —— 累计模型只是把
+    "同一件事的另一种记法"造出来，正好用来验 `_delta_tokens` 算的是增量。
+    """
+
+    def __init__(
+        self,
+        script: list[tuple[str, list[tuple[str, dict[str, Any]]]]],
+        *,
+        per_round: tuple[int, int] = (10, 5),
+    ) -> None:
+        super().__init__(script)
+        self._per_round = per_round
+        self._rounds_reported = 0
+
+    async def stream_turn(
+        self,
+        *,
+        messages: list[ChatMessage],
+        tools: list[dict[str, Any]],
+        on_usage: Any = None,
+    ) -> AsyncIterator[TurnResult]:
+        async for turn in super().stream_turn(
+            messages=messages, tools=tools, on_usage=on_usage
+        ):
+            self._rounds_reported += 1
+            if on_usage is not None:
+                prompt, completion = self._per_round
+                on_usage(
+                    ModelUsage(
+                        prompt_tokens=prompt * self._rounds_reported,
+                        completion_tokens=completion * self._rounds_reported,
+                    )
+                )
+            yield turn
 
 
 class FakePurchase:
@@ -169,6 +209,32 @@ async def test_one_tool_call_then_answer() -> None:
     assert "REQ-2026-0009" in result.answer
     assert result.rounds == 2
     assert result.stop_reason == "answered"
+
+
+async def test_steps_carry_their_own_duration_and_tokens() -> None:
+    """阶段 4.3：每一步都要能回答"这次花了多久、多少 token"。
+
+    口径（写在这里，免得以后被"顺手改成 0"）：
+      · `tool_call` 上的耗时是**模型这一轮**的耗时，token 是**这一轮的增量**；
+        一轮多次调用只记在第一个上 —— 否则同一轮会被算 N 遍。
+      · `tool_result` 上的耗时是**工具执行**的耗时。
+      · 拿不到就是 None，**不估算**（与 `ModelUsage` 同一条纪律）。
+    """
+    chat = UsageChat(
+        [
+            ("", [("list_my_purchase_requests", {"limit": 2})]),
+            ("你提过 1 张单。", []),
+        ],
+        per_round=(40, 15),
+    )
+    steps, _ = await collect([], chat_model=chat)
+
+    call_step = next(s for s in steps if s.kind == "tool_call")
+    result_step = next(s for s in steps if s.kind == "tool_result")
+    assert call_step.duration_ms is not None and call_step.duration_ms >= 0
+    assert call_step.total_tokens == 55, "prompt 40 + completion 15"
+    assert result_step.duration_ms is not None and result_step.duration_ms >= 0
+    assert result_step.total_tokens is None, "工具步不产生 token"
 
 
 async def test_tool_identity_comes_from_the_caller_not_from_arguments() -> None:

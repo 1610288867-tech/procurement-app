@@ -29,6 +29,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.boundaries.http import (
     admin,
+    agent_runs,
     approvals,
     attachments,
     auth,
@@ -391,3 +392,4 @@ app.include_router(settlement.router)
 app.include_router(knowledge.router)
 app.include_router(admin.router)
 app.include_router(policy.router)
+app.include_router(agent_runs.router)

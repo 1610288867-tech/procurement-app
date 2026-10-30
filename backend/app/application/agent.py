@@ -110,10 +110,22 @@ class AgentStep:
     #: 只给一句摘要文本（"待确认：建草稿「X」"）的话，用户**找不到确认的地方**，
     #: Agent 就会说"请去确认"而系统里没有任何可确认的入口（实测就是这个表现）。
     confirmation: dict[str, Any] | None = None
-    #: **这一步产出的制度来源**（只有 `search_policy` 会填）。
+    #: 这一步产出的制度来源**（只有 `search_policy` 会填）。
     #: 要一路带到 `AgentResult.sources` → 协调者的 `prepared["sources"]`，
     #: 否则模型引用的 `[6]` 在对账时找不到对应的原文（见 `tools.py` 的说明）。
     sources: list[dict[str, Any]] = field(default_factory=list)
+    #: **这一步花了多久 / 多少 token**（阶段 4.3）。
+    #:
+    #: 口径要写清楚，否则看板上"耗时"和"token"会各算各的：
+    #:   · `tool_call` 步的 `duration_ms` 是**模型这一轮**的耗时（从发请求到收齐
+    #:     tool_calls），`total_tokens` 是这一轮的 token 增量 —— 都只记在**该轮
+    #:     第一个** `tool_call` 上，一轮多调用不重复计。
+    #:   · `tool_result` 步的 `duration_ms` 是**工具执行**的耗时（续跑复用记 `None`：
+    #:     没有执行，就没有耗时，记 0 会让人以为"这个工具很快"）。
+    #:   · `answer` 步记"最后一次模型调用"的耗时与 token。
+    #: 拿不到就是 `None`，**不估算**（与 `ModelUsage` 同一条纪律）。
+    duration_ms: float | None = None
+    total_tokens: int | None = None
 
 
 @dataclass
@@ -205,6 +217,27 @@ def rebuild_messages(
     return messages
 
 
+def _tokens_of(usage: ModelUsage | None) -> int | None:
+    """把一次用量折成 token 总数；**任何一个分量都拿不到就返回 None**。
+
+    只知其一（例如本地 Ollama 只报 `prompt_tokens`）时按已知的那部分算 ——
+    但仍然不是估算，而是"它确实报了这么多"。
+    """
+    if usage is None:
+        return None
+    if usage.prompt_tokens is None and usage.completion_tokens is None:
+        return None
+    return (usage.prompt_tokens or 0) + (usage.completion_tokens or 0)
+
+
+def _delta_tokens(usage: ModelUsage | None, before: int | None) -> int | None:
+    """本轮用掉的 token = 累计值之差。拿不到（任一端为 None）就返回 None。"""
+    now = _tokens_of(usage)
+    if now is None or before is None:
+        return None
+    return max(0, now - before)
+
+
 async def run_agent(
     *,
     question: str,
@@ -292,6 +325,9 @@ async def run_agent(
             "tool": step.call.name if step.call else None,
             "arguments": step.call.arguments if step.call else None,
             "sources": step.sources or None,
+            # 旧轨迹没有这两个键；读的时候用 `.get()` → None，别当成 0
+            "duration_ms": step.duration_ms,
+            "total_tokens": step.total_tokens,
         }
 
     async def persist() -> None:
@@ -320,6 +356,13 @@ async def run_agent(
 
         turn_text = ""
         calls: tuple[ToolCall, ...] = ()
+        #: 本轮的模型耗时 / token 增量（4.3）：记在这一轮产出的第一个 `tool_call` 上。
+        #: 一轮多调用只记一次；直接回答的轮次没有工具步，因此不记
+        #: （不为它新增 step kind —— 那会改轨迹形状，续跑与界面都要跟着动）。
+        round_started = time.perf_counter()
+        # `or 0`：还没上报过用量时，基数是 0（第一轮的全额就是它的增量）；
+        # 若整轮都没报，`_delta_tokens` 仍会返回 None —— 不把"没报"变成 0。
+        tokens_before = _tokens_of(usage) or 0
         try:
             # **用剩余预算卡这一轮**：模型自己会重试、工具自己有超时，
             # 再叠上多轮 —— 不在这里截断，`MAX_TOTAL_SECONDS` 就只是个装饰。
@@ -352,18 +395,34 @@ async def run_agent(
             answer = turn_text.strip()
             break
 
+        # 这一轮要调工具：把本轮的模型耗时 / token 记在第一个 `tool_call` 上。
+        # （直接回答的轮次没有工具步 —— 不为此新增一种 step kind，
+        #   那会改变轨迹形状，续跑与既有界面都要跟着动。）
+        round_ms = (time.perf_counter() - round_started) * 1000.0
+        round_tokens = _delta_tokens(usage, tokens_before)
+
         if turn_text.strip():
             # 模型既说了话又要调工具：把那句话留着，最后回答时一起给用户
             collected.append(turn_text.strip())
 
         timed_out = False
-        for call in calls:
-            step = AgentStep(round_no, "tool_call", f"调用 {call.name}", call=call)
+        for call_index, call in enumerate(calls):
+            step = AgentStep(
+                round_no,
+                "tool_call",
+                f"调用 {call.name}",
+                call=call,
+                # 一轮多调用时只记在第一个上，避免把同一轮的成本算 N 遍
+                duration_ms=round_ms if call_index == 0 else None,
+                total_tokens=round_tokens if call_index == 0 else None,
+            )
             trace.append(record(step))
             yield step
 
             # ---- 断点续跑：这一步跑过了就不再执行 ----
             outcome: ToolOutcome | None
+            #: 工具执行耗时；复用记录时为 None（没执行就没有耗时）
+            tool_ms: float | None = None
             decision = should_reuse(trace[: -1], step_index=calls_seen, tool=call.name)
             if decision.reuse:
                 reused_steps += 1
@@ -381,6 +440,7 @@ async def run_agent(
                 if left <= 0:
                     outcome = None
                 else:
+                    tool_started = time.perf_counter()
                     try:
                         async with asyncio.timeout(left):
                             outcome = await _execute(
@@ -393,6 +453,7 @@ async def run_agent(
                             )
                     except TimeoutError:
                         outcome = None
+                    tool_ms = (time.perf_counter() - tool_started) * 1000.0
 
             if outcome is None:
                 stop_reason = "timeout"
@@ -428,6 +489,7 @@ async def run_agent(
                 ),
                 # `search_policy` 产出的制度片段（其他工具为空）
                 sources=list(outcome.sources),
+                duration_ms=tool_ms,
             )
             trace.append(record(result_step))
             # **落盘必须在下一步之前** —— 这里就是"断点"本身。

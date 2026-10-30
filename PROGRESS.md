@@ -164,6 +164,23 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 **验证**：`pytest tests/test_retrieval_fusion.py tests/test_knowledge_hybrid.py`（7 单测 + 4 集成）全绿；`knowledge_eval.py` 47/47 跑通；`ruff` + `mypy`（111 files）0 问题；`.\scripts\回归验收.ps1` 14 步退出码 0。
 
+### 工程级之后 · 阶段 4 Agent 可讲性（2026-10-30 定 · 2026-10-30 完成）
+
+> 起因：Agent 已经能"查数据 + 调工具 + 中断续跑"，但这些**只能靠读代码知道** ——
+> 出问题要翻库、给不出"这次为什么这么答"的界面；同时阶段 3 留了个真缺陷
+> （`near_miss` 0/5：近义但无档的问题会被答出去），要在这层修。
+> **`agent_runs` 与断点续跑已经存在，本阶段不重做，只补"看得见"和"答得准"。**
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| 4.1 | 运行轨迹查询接口 | `GET /api/v1/admin/agent-runs`（可按 `status` / `actor` / 时间筛，分页）与 `GET /api/v1/admin/agent-runs/{id}`：返回 `status` / `stop_reason` / `answer` / 有序 `trace` 步骤；**权限范围写进 `WHERE`**（ADMIN 看全部，其他角色只看自己的）；有集成测试（含"别人的运行 → 404"） | ✅ 2026-10-30。`boundaries/http/agent_runs.py`（**只读**：轨迹的唯一写入者是 Agent 循环，这里没有改/删入口）+ `application/coordinators/agent_runs.py`：可见范围由 **调用者身份**推出（ADMIN → None，其他 → 自己 id），`actor` 查询参数只是筛选、对非管理员被强制忽略；范围进 `WHERE`，`total` 与列表同口径；别人的详情给 **404**。`tests/test_api_agent_runs.py` 6 passed（列表+详情轨迹顺序 `[1,1,2]`、未知 id 404、`status` 过滤与非法 422、非管理员只见自己的、管理员按 `actor` 筛、非管理员传别人 `actor` 也提不了权） |
+| 4.2 | 回放页面 | 管理员页面列出运行（时间 / 提问 / 状态 / 停止原因 / 步数），点开看步骤时间线（轮次、工具名、参数摘要、结果摘要）；浏览器自检 +1 条断言 | ✅ 2026-10-30。`frontend/src/pages/admin/AgentRuns.tsx`：列表（时间/提问/状态/停止原因/步数）+「回放」展开步骤时间线（轮次、工具、参数、结果摘要、耗时、token），`null` 显示"未上报"而不是 0；路由 `/admin/agent-runs`，菜单「Agent 轨迹」。浏览器自检新增 **C5**（等 `[data-testid=agent-runs]` + 菜单项），`node scripts\浏览器自检.mjs` → **19/19** |
+| 4.3 | 步骤级耗时与用量 | `trace` 的每步补 `duration_ms` 与 `total_tokens`（模型步）/ `duration_ms`（工具步）；回放页显示；集成测试断言一次真实问答的 `tool_result` 步有 `duration_ms > 0` | ✅ 2026-10-30。`AgentStep` 加 `duration_ms` / `total_tokens`：`tool_call` 记**模型这一轮**的耗时与**增量 token**，`tool_result` 记**工具执行**耗时（续跑复用记 `None`）；拿不到就是 `None`，不估算。单测 `tests/test_agent.py::test_steps_carry_their_own_duration_and_tokens`（替身每轮上报累计用量，断言 `tool_call.total_tokens == 55`、`tool_result` 无 token）；`test_agent.py` **19 passed**；回放页与 4.1 的接口都透出这两个字段 |
+| 4.4 | 答前核对条文（治 `near_miss`） | 命中片段里**问句的关键数字/比例**一个都没出现时，不得给出"有档回答"，降级为"制度中未找到明确规定"；纯函数 + 单测；评测 `near_miss` 从 **0/5 提到 ≥3/5**，`offtopic` 不退化（3/4），`F/C/L` 回答成功率不下降 | ✅ 2026-10-30。`domain/policy_support.py`（`ATTRIBUTE_TERMS` 量化属性清单 + `missing_attributes`）：判据是"**被问到的那个属性，条文里有没有**"，因为整体覆盖率分不开两类（可答的口语化问题 0.00–0.33，near_miss 0.30–0.36，区间重叠）；接线在 `_prepare` 的 `decide_grounding` 之后，缺属性 → 降级为无依据回答并写明缺哪一项。`tests/test_policy_support.py` 12 passed；评测门禁：**near_miss 0/5 → 5/5**、`offtopic` 3/4 未退化、回答成功率 **0.974**（改前 0.974）、Recall/MRR/NDCG/支撑率不变 |
+| 4.5 | MCP 只读工具 | 用官方 `mcp` SDK 起 stdio server（`python -m app.mcp_server`），暴露现有只读工具；`backend/scripts/mcp_probe.py` 验证 `initialize` / `tools/list` / `tools/call` 三步；**权限与审计走同一套**（复用 `application/tools.py` 的执行分支，不另开旁路） | ✅ 2026-10-30。`app/mcp_server.py`（官方 SDK `mcp==1.30.0`）：暴露 `list_my_purchase_requests` / `get_purchase_request` / `list_my_approval_todos` / `search_policy`，**不暴露写工具**（写操作要"模型提议 → 人确认 → 令牌执行"，MCP 客户端没有那个确认界面）；身份来自启动前的 `MCP_ACTOR_USERNAME`（参数里没有任何身份字段），执行直接调 `run_tool()` → 采购/审批用例层（同一套可见范围）；日志只往 stderr 写（stdout 是协议通道）。`scripts/mcp_probe.py` **5/5**：握手 `serverInfo=procurement-app`、工具清单四项且无写工具、`list_my_purchase_requests` 返回 JSON、`create_purchase_draft` 被拒 |
+
+**完成判据**：上面五行全 ✅ + `.\scripts\回归验收.ps1` 退出码 0 + 文档（本节打勾、`NOW.md`、本阶段四问）同步。
+
 ## M0–M9 摘要（明细见归档）
 
 | 阶段 | 验收要点（**当时的实测**） |
