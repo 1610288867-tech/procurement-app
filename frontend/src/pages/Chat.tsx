@@ -48,9 +48,9 @@ import {
   ErrorNote,
   Field,
   HintNote,
-  Input,
   Loading,
   PageHeader,
+  inputClass,
 } from "../components/ui";
 // SSE 切帧与安全 JSON 解析抽到 `lib/sse.ts`：它们是**纯逻辑**，
 // 放在页面文件里既没法单测、又让这个文件长到近千行。
@@ -62,6 +62,7 @@ import {
   takeFrames,
   type SseFrame,
 } from "../lib/sse";
+import { formatDateTime } from "../lib/datetime";
 
 // ================================================================ 类型（与后端形状一一对应）
 
@@ -142,8 +143,8 @@ type Turn = {
   question: string;
   answer: string;
   meta: ChatMeta | null;
-  /** 只有 `done` 才算 `done`；流断了是 `error`（见文件头第 1 条） */
-  status: "streaming" | "done" | "error";
+  /** 只有 `done` 才算 `done`；流断了是 `error`；用户主动停的是 `stopped`（回答不完整，但没出错） */
+  status: "streaming" | "done" | "error" | "stopped";
   error: Error | null;
   /** Agent 执行步骤（走 Agent 时才有）。**保留**而不是只显示最后一条：
    *  用户会想知道"它到底查了哪些东西"，而那只在完整列表里看得出来。 */
@@ -164,10 +165,24 @@ export default function Chat() {
 
   const nextSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  // 只有用户本来就在底部时才跟着滚。往上翻着看旧回答时被拽回来是最烦的。
+  const atBottomRef = useRef(true);
+  const endRef = useRef<HTMLDivElement | null>(null);
 
   // 离开页面就断开这条流。不 abort 的话请求会一直挂到服务端写完：
   // 既白烧一次模型调用，回来时还会看到一条"自己长出来"的回答。
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // 新的一段文字进来时，如果用户没往上翻，就跟着滚到最新位置。
+  useEffect(() => {
+    if (atBottomRef.current) endRef.current?.scrollIntoView({ block: "end" });
+  }, [turns]);
+
+  /** 停掉当前这条流。已经收到的字节留在页面上，并标成「已停止」——
+   *  既不假装答完了（那会让人拿半句话去用），也不说成出错（用户自己停的）。 */
+  function stop() {
+    abortRef.current?.abort();
+  }
 
   /** 只改这一轮 —— 用序号定位，避免把上一轮的 delta 追加到这一轮上。 */
   function patchTurn(seq: number, change: (turn: Turn) => Turn) {
@@ -240,6 +255,11 @@ export default function Chat() {
       });
     } catch (error) {
       const normalized = toError(error);
+      // 用户按了「停止」：这不是失败，别把 red 的「未完成」扣在系统头上。
+      if ((error as Error | undefined)?.name === "AbortError") {
+        patchTurn(seq, (turn) => ({ ...turn, status: "stopped" }));
+        return;
+      }
       // ============================ 限流（429）要特殊对待 ============================
       // 为什么不能只靠下面那行通用的 `ErrorNote`：
       //   ① **用户输入会被吃掉**。`setDraft("")` 在发请求**之前**执行（见上面），
@@ -282,7 +302,12 @@ export default function Chat() {
       <SessionCard
         query={sessions}
         sessionId={sessionId}
-        onPick={setSessionId}
+        onPick={(id) => {
+          // 换会话时把上一段问答清掉：否则新会话上方挂着旧问答，
+          // 看起来像"这些也是这个会话里问的"。
+          setSessionId(id);
+          setTurns([]);
+        }}
         // 流式回答中途换会话，回答就落在一个"已经不是当前会话"的地方了 —— 先等它答完
         disabled={streaming}
       />
@@ -301,20 +326,37 @@ export default function Chat() {
             还没有问过 —— 在下面的输入框里问一句制度上的事，例如「多少钱的项目必须公开招标？」。
           </EmptyState>
         ) : (
-          <ol className="space-y-5" data-testid="chat-messages">
-            {turns.map((turn, index) => (
-              <TurnView
-                key={turn.seq}
-                turn={turn}
-                /* 只有**最后一轮**挂 `chat-answer` / `chat-sources`：
-                   验收要看的是"最新的那条正在逐字长出来"，而多轮之后
-                   "取第一个匹配"会拿到一条早写完了的旧回答，看起来就像流式没生效。 */
-                isLatest={index === turns.length - 1}
-                /* 限流后「重问这一句」——只在没在流式回答时可用 */
-                onRetry={streaming ? undefined : () => void ask(turn.question)}
-              />
-            ))}
-          </ol>
+          <>
+            {/* 读屏用户看不到光标在动，需要一句话告诉他"还在答/答完了" */}
+            <p className="sr-only" aria-live="polite">
+              {streaming ? "助手正在回答" : "回答已结束"}
+            </p>
+            <div
+              className="max-h-[60vh] overflow-y-auto pr-1"
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                // 距离底部 80px 内算"在底部"；再往上就是用户主动翻历史，别抢滚动条
+                atBottomRef.current =
+                  el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              }}
+            >
+              <ol className="space-y-5" data-testid="chat-messages">
+                {turns.map((turn, index) => (
+                  <TurnView
+                    key={turn.seq}
+                    turn={turn}
+                    /* 只有**最后一轮**挂 `chat-answer` / `chat-sources`：
+                       验收要看的是"最新的那条正在逐字长出来"，而多轮之后
+                       "取第一个匹配"会拿到一条早写完了的旧回答，看起来就像流式没生效。 */
+                    isLatest={index === turns.length - 1}
+                    /* 限流后「重问这一句」——只在没在流式回答时可用 */
+                    onRetry={streaming ? undefined : () => void ask(turn.question)}
+                  />
+                ))}
+              </ol>
+              <div ref={endRef} />
+            </div>
+          </>
         )}
 
         <form className="mt-5 border-t border-line pt-4" onSubmit={submit}>
@@ -322,25 +364,45 @@ export default function Chat() {
             <Field
               label="问题"
               className="min-w-0 flex-1"
-              hint="用制度里的原词更容易检索到（例如「公开招标」而不是「招标」）"
+              hint="Enter 发送，Shift + Enter 换行；用制度里的原词更容易检索到（例如「公开招标」而不是「招标」）"
             >
-              <Input
+              <textarea
                 data-testid="chat-input"
+                rows={1}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter 发送、Shift+Enter 换行：聊天框的通行约定。
+                  // 组字中的 Enter（中文输入法选词）不能当发送。
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    void ask();
+                  }
+                }}
                 placeholder="例如：多少钱的项目必须公开招标？"
-                disabled={streaming}
                 maxLength={500}
+                className={inputClass + " min-h-[2.5rem] resize-y"}
               />
             </Field>
-            <Button
-              type="submit"
-              data-testid="chat-send"
-              disabled={streaming || draft.trim() === ""}
-            >
-              {streaming ? "回答中…" : "提问"}
-            </Button>
+            {streaming ? (
+              <Button type="button" variant="ghost" data-testid="chat-stop" onClick={stop}>
+                停止
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                data-testid="chat-send"
+                disabled={draft.trim() === ""}
+              >
+                提问
+              </Button>
+            )}
           </div>
+          <p className="mt-1 text-right text-xs text-faint">{draft.length} / 500</p>
         </form>
       </Card>
     </>
@@ -392,7 +454,7 @@ function SessionCard({
               >
                 <span className="block truncate">{session.title}</span>
                 <span className="mt-0.5 block font-mono text-faint">
-                  {new Date(session.created_at).toLocaleString()}
+                  {formatDateTime(session.created_at)}
                 </span>
               </button>
             </li>
@@ -596,8 +658,15 @@ function TurnView({
           <p className="text-xs text-muted">助手</p>
           {refused && <Badge tone="warning">未调用模型</Badge>}
           {turn.status === "error" && <Badge tone="danger">未完成</Badge>}
+          {turn.status === "stopped" && <Badge tone="neutral">已停止</Badge>}
           {turn.status === "streaming" && <span className="text-xs text-faint">正在回答…</span>}
         </div>
+
+        {turn.status === "stopped" && (
+          <p className="mt-2 text-xs text-muted">
+            回答没写完 —— 已经生成的部分留在上面。需要完整答案可以重问一次。
+          </p>
+        )}
 
         {/* Agent 执行步骤。放在正文**之前**：它就是"回答出来之前发生了什么"，
             顺序上先看到它才符合真实过程。

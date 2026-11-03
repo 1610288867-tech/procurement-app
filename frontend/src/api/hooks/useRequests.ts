@@ -6,7 +6,7 @@
  * 幂等键由 `lib/idempotency.ts` 生成（同一把 key 复用，重试不会被当成新请求）。
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
@@ -19,10 +19,20 @@ const REQUESTS = ["requests"] as const;
 
 const requestKey = (id: string) => ["requests", id] as const;
 
-export function useRequests(status?: RequestStatus) {
+/** 列表查询。分页参数**必须**一起进 queryKey —— 否则翻页后拿到的还是上一页的缓存。
+ *
+ * `placeholderData: keepPreviousData`：翻页时保留旧的一屏，只把数字换成"加载中"。
+ * 直接清空会让表格高度塌一下再撑回来，翻页体验很差（主流后台都这么做）。
+ */
+export function useRequests({
+  status,
+  limit = 20,
+  offset = 0,
+}: { status?: RequestStatus; limit?: number; offset?: number } = {}) {
   return useQuery({
-    queryKey: [...REQUESTS, { status: status ?? null }],
-    queryFn: () => api.listRequests({ status }),
+    queryKey: [...REQUESTS, { status: status ?? null, limit, offset }],
+    queryFn: () => api.listRequests({ status, limit, offset }),
+    placeholderData: keepPreviousData,
   });
 }
 

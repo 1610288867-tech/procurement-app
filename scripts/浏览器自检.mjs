@@ -287,6 +287,28 @@ async function main() {
 
     const page = await openPage(APP + "/");
     await page.send("Network.clearBrowserCookies");
+    // 性能基线要在**第一次导航之前**装观察器：LCP / CLS 的 buffered 条目只在
+    // 观察器存在时才留存。装晚了会得到"没有数据"，而不是"页面很慢"。
+    await page.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: [
+        "window.__lcp = 0;",
+        "window.__cls = 0;",
+        "try {",
+        "  new PerformanceObserver(function (list) {",
+        "    var es = list.getEntries();",
+        "    for (var i = 0; i < es.length; i++) window.__lcp = es[i].startTime;",
+        "  }).observe({ type: 'largest-contentful-paint', buffered: true });",
+        "  new PerformanceObserver(function (list) {",
+        "    var es = list.getEntries();",
+        "    for (var i = 0; i < es.length; i++) {",
+        "      if (!es[i].hadRecentInput) window.__cls += es[i].value;",
+        "    }",
+        "  }).observe({ type: 'layout-shift', buffered: true });",
+        "} catch (e) { window.__perfError = String(e); }",
+        // 用 fromCharCode 拼换行：源串里出现 `\n` 字面量时，注入到页面会变成
+        // 语法错误（`;` 后面跟一个反斜杠），而**脚本不会报错**，只会静默拿不到数据。
+      ].join(String.fromCharCode(10)),
+    });
 
     // ---------- A. 未登录与登录 ----------
     await page.send("Page.navigate", { url: APP + "/admin/suppliers" });
@@ -426,6 +448,86 @@ async function main() {
     check("C5 Agent 轨迹页可打开（列表或空状态），且管理员菜单里有入口",
       adminMenuWithRuns.indexOf("Agent 轨迹") >= 0,
       "菜单=" + adminMenuWithRuns.join("/"));
+
+    // ---------- C8/阶段 6.2：供应商绩效页 ----------
+    // 这张页面的数来自三张表（订单/收货/报价）的聚合，接口有集成测试兜着；
+    // 浏览器这一层只确认"点得到、渲染出来了、口径文案没丢" —— 交付天数是
+    // 拿 ordered_at 到 received_at 算的，页面上必须写明没有"准时率"。
+    await page.send("Page.navigate", { url: APP + "/admin/supplier-performance" });
+    await waitFor(page, "!!document.querySelector('[data-testid=supplier-performance]')",
+      "供应商绩效页渲染");
+    await waitFor(
+      page,
+      "document.body.innerText.indexOf('平均交付')>=0"
+      + " && (!!document.querySelector('[data-testid=supplier-performance] table')"
+      + " || document.body.innerText.indexOf('还没有订单')>=0)",
+      "绩效数字或空状态就绪",
+      15000,
+    );
+    const perfPage = await page.evaluate(expr(
+      "return {menu: (function(){var nodes=document.querySelectorAll('[data-testid=app-nav] a');"
+      + "var out=[];for(var i=0;i<nodes.length;i++){out.push(nodes[i].textContent.trim());}return out;})()"
+      + ", hasSelect: !!document.querySelector('[data-testid=supplier-performance-select]')"
+      + ", hasNoPunctuality: document.body.innerText.indexOf('准时率')<0"
+      + " || document.body.innerText.indexOf('没有约定交期')>=0};",
+    ));
+    check("C8 供应商绩效页可打开（有选择器与绩效数字），管理员菜单里有入口",
+      perfPage.menu.indexOf("供应商绩效") >= 0
+      && perfPage.hasSelect === true
+      && perfPage.hasNoPunctuality === true,
+      "菜单含入口=" + (perfPage.menu.indexOf("供应商绩效") >= 0)
+      + " 选择器=" + perfPage.hasSelect
+      + " 未误称准时率=" + perfPage.hasNoPunctuality);
+
+    // ---------- C6/阶段 5：可访问性与密集表格的**静态**约定 ----------
+    // 这些约定 tsc 一条都查不出来：表头缺 caption 仍然能渲染、按钮不写 type
+    // 仍然能点。所以用真浏览器数一遍，而不是靠人记。
+    // 选供应商管理页：它**一定有表格**（空库也有表头），适合数 caption/scope。
+    await page.send("Page.navigate", { url: APP + "/admin/suppliers" });
+    await waitFor(page, "!!document.querySelector('table')", "供应商页表格渲染");
+    const a11y = await page.evaluate(expr(
+      "var tables=Array.prototype.slice.call(document.querySelectorAll('table'));"
+      + "var ths=Array.prototype.slice.call(document.querySelectorAll('table th'));"
+      + "var skip=document.querySelector('a.skip-link');"
+      + "var focused=false;"
+      + "if(skip){skip.focus();focused=document.activeElement===skip;}"
+      + "return {tables:tables.length,"
+      + "  withoutCaption:tables.filter(function(t){return !t.querySelector('caption');}).length,"
+      + "  ths:ths.length,"
+      + "  thWithoutScope:ths.filter(function(t){return t.getAttribute('scope')!=='col';}).length,"
+      + "  skipText:skip?skip.textContent.trim():'',"
+      + "  skipFocused:focused};",
+    ));
+    check("C6 表格都带 caption/scope、页面有可聚焦的「跳到主要内容」",
+      a11y.tables > 0
+      && a11y.withoutCaption === 0
+      && a11y.thWithoutScope === 0
+      && a11y.skipText === "跳到主要内容"
+      && a11y.skipFocused === true,
+      "表=" + a11y.tables
+      + " 缺caption=" + a11y.withoutCaption
+      + " 表头=" + a11y.ths
+      + " 缺scope=" + a11y.thWithoutScope
+      + " 跳转=" + a11y.skipText
+      + " 可聚焦=" + a11y.skipFocused);
+
+    // ---------- C7/阶段 5：性能基线（LCP / CLS / 首屏可交互） ----------
+    // 这里量的是**本机 dev 容器**的数，不是线上 SLA —— 目的是有一条可对比的基线，
+    // 以后改前端能看出"这一版比上一版慢了多少"。所以门槛定得宽，只拦明显退化。
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const perf = await page.evaluate(expr(
+      "var nav = performance.getEntriesByType('navigation')[0] || {};"
+      + "return {lcp: Math.round(window.__lcp || 0),"
+      + "  cls: Math.round((window.__cls || 0) * 1000) / 1000,"
+      + "  dcl: Math.round(nav.domContentLoadedEventEnd || 0),"
+      + "  load: Math.round(nav.loadEventEnd || 0),"
+      + "  err: window.__perfError || ''};",
+    ));
+    check("C7 首屏性能基线（LCP < 2500ms、CLS < 0.25、有导航计时）",
+      perf.lcp > 0 && perf.lcp < 2500 && perf.cls < 0.25 && perf.dcl > 0,
+      "LCP=" + perf.lcp + "ms CLS=" + perf.cls
+      + " DCL=" + perf.dcl + "ms load=" + perf.load + "ms"
+      + (perf.err ? " 采集错误=" + perf.err : ""));
 
     // ---------- A7. 预算看板（M7）：只读页面，财务与管理员可见 ----------
     // 这里用刚在 C3 建的那条预算做锚点：它由界面创建 → 看板由另一个接口读回来，

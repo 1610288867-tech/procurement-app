@@ -7,13 +7,20 @@
  * 「审批进度」读 `approval_tasks`（卡片 + `ApprovalTimeline`，回答"卡在谁那里"）；
  * 「时间线」读 `request_events`（`RequestTimeline`，回答"经历过什么"）。
  * 数据来源不同、语义不同，所以是两个组件、两个分区 —— 详见 `RequestTimeline` 的文件头。
+ *
+ * ============================ 版式：主栏 + 右栏 ============================
+ * 改之前是「正文 + 180px 只有目录」。问题是**用户来这一页最想看的四件事**
+ * （多少钱、到哪一步了、我该做什么、什么时候提交的）散在正文各处，
+ * 要滚到中间才凑齐。现在右栏给一张固定的「概要 + 操作」卡：
+ * 金额与状态在第一屏就完整，提交/撤回就在旁边 —— 这是主流详情页的常见结构。
  */
 
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
-import type { ItemInput } from "../../api/client";
+import type { Category, ItemInput } from "../../api/client";
 import { useRequestFlow } from "../../api/hooks/useApprovals";
+import { useCategories } from "../../api/hooks/useCatalog";
 import { useRequestDetail } from "../../api/hooks/useRequests";
 import {
   useDiscardRequest,
@@ -22,24 +29,13 @@ import {
   useSubmitRequest,
   useWithdrawRequest,
 } from "../../api/hooks/useRequests";
+import { formatDate, formatDateTime } from "../../lib/datetime";
 import { formatFen, yuanToFen } from "../../lib/money";
 import { newIdempotencyKey } from "../../lib/idempotency";
+import { useConfirm, useToast } from "../../components/Feedback";
 import { ApprovalTimeline } from "../../components/ApprovalTimeline";
 import { AttachmentSection } from "../../components/AttachmentSection";
 import { RequestTimeline } from "../../components/RequestTimeline";
-
-/** 履约链上的状态（M10）：这些情况下这张单子已经进了"审批通过之后"的流程，
- *  详情页要给一个跳去履约工作台的入口。**与后端状态机同源** ——
- *  `SOURCING` 之前的单子没有履约可做，给入口只会让人点进去看到空工作台。 */
-const FULFILLMENT_STATUSES = [
-  "SOURCING",
-  "AWARDED",
-  "ORDERED",
-  "RECEIVED",
-  "INVOICED",
-  "PAID",
-  "CLOSED",
-];
 import {
   Button,
   Card,
@@ -56,7 +52,42 @@ import {
   Table,
 } from "../../components/ui";
 
+/** 履约链上的状态（M10）：这些情况下这张单子已经进了"审批通过之后"的流程，
+ *  详情页要给一个跳去履约工作台的入口。**与后端状态机同源** ——
+ *  `SOURCING` 之前的单子没有履约可做，给入口只会让人点进去看到空工作台。 */
+const FULFILLMENT_STATUSES = [
+  "SOURCING",
+  "AWARDED",
+  "ORDERED",
+  "RECEIVED",
+  "INVOICED",
+  "PAID",
+  "CLOSED",
+];
+
 type LineRow = { name: string; spec: string; quantity: string; unitPriceYuan: string };
+
+type FormSchema = {
+  properties?: Record<string, { type?: string; title?: string; format?: string }>;
+};
+
+/** 动态表单值 → 人能扫的一行字。
+ *
+ * 改之前这里直接 `<pre>{JSON.stringify(form_data, null, 2)}</pre>`：
+ * 审批人看到的是 `{"delivery_weeks": 4, "site": "总部"}`。
+ * 值本身没错，但"要不要批"这件事不该靠读 JSON 来判断。
+ */
+function formatFormValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "boolean") return value ? "是" : "否";
+  if (typeof value === "number") return String(value);
+  if (typeof value === "string") {
+    // 日期字段（`type: "date"`）后端存的是 ISO 字符串
+    if (/^\d{4}-\d{2}-\d{2}/.test(value)) return formatDate(value);
+    return value;
+  }
+  return JSON.stringify(value);
+}
 
 export default function RequestDetail() {
   const { id = "" } = useParams();
@@ -64,6 +95,10 @@ export default function RequestDetail() {
   const detail = useRequestDetail(id || null);
   // 审批进度（M6）：草稿没有审批流，所以这个查询会 404 —— 由 useRequestFlow 关掉重试
   const flow = useRequestFlow(id || null);
+  // 品类只用来把 `form_data` 的 key 翻成人话（字段标题在 `form_schema` 里）
+  const categoriesQuery = useCategories();
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const patch = usePatchRequest();
   const replaceItems = useReplaceItems();
@@ -75,10 +110,16 @@ export default function RequestDetail() {
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
   const [lines, setLines] = useState<LineRow[]>([]);
-  const [submitKey] = useState(() => newIdempotencyKey());
+  // 幂等键**不能整页复用**：保存修改会把 version +1，同一个键再提交就是
+  // "同键不同载荷"（409），这张单子从此提交不了。保存成功与提交成功之后都换一把新的。
+  const [submitKey, setSubmitKey] = useState(() => newIdempotencyKey());
   const [localError, setLocalError] = useState<string | null>(null);
 
   const request = detail.data?.request;
+  const categories: Category[] = categoriesQuery.data ?? [];
+  const category = request
+    ? categories.find((item) => item.id === request.category_id)
+    : undefined;
 
   function startEditing() {
     if (!detail.data) return;
@@ -102,12 +143,18 @@ export default function RequestDetail() {
 
     let items: ItemInput[];
     try {
-      items = lines.map((line) => ({
-        name: line.name.trim(),
-        spec: line.spec.trim() || null,
-        quantity: Number(line.quantity),
-        unit_price_fen: yuanToFen(line.unitPriceYuan),
-      }));
+      items = lines.map((line, index) => {
+        const quantity = Number(line.quantity);
+        if (!Number.isInteger(quantity) || quantity < 1) {
+          throw new Error(`第 ${index + 1} 行：数量必须是 ≥ 1 的整数`);
+        }
+        return {
+          name: line.name.trim(),
+          spec: line.spec.trim() || null,
+          quantity,
+          unit_price_fen: yuanToFen(line.unitPriceYuan),
+        };
+      });
     } catch (error) {
       setLocalError((error as Error).message);
       return;
@@ -127,9 +174,75 @@ export default function RequestDetail() {
         items,
       });
       setEditing(false);
+      setSubmitKey(newIdempotencyKey());
+      toast.success("修改已保存");
     } catch {
       // 错误已经落在 mutation.error 里，由 ErrorNote 原样展示（含后端 409/422 原文）
     }
+  }
+
+  function onSubmit() {
+    if (!request) return;
+    submit.mutate(
+      { id: request.id, version: request.version, idempotencyKey: submitKey },
+      {
+        onSuccess: () => {
+          setSubmitKey(newIdempotencyKey());
+          toast.success("已提交，接下来由审批人处理");
+        },
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
+  }
+
+  async function onWithdraw() {
+    if (!request) return;
+    const ok = await confirm({
+      title: "撤回这张申请？",
+      description: (
+        <>
+          <p>{request.code} 会退出审批，已经审过的记录仍留在时间线里。</p>
+          <p className="text-muted">撤回后可以修改，再重新提交。</p>
+        </>
+      ),
+      confirmLabel: "撤回申请",
+    });
+    if (!ok) return;
+
+    withdraw.mutate(
+      { id: request.id, version: request.version, idempotencyKey: newIdempotencyKey() },
+      {
+        onSuccess: () => toast.success("已撤回，可以修改后再提交"),
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
+  }
+
+  async function onDiscard() {
+    if (!request) return;
+    const ok = await confirm({
+      title: "丢弃这张申请？",
+      description: (
+        <>
+          <p>{request.code} 会被移入「已丢弃」，不再出现在审批里。</p>
+          <p className="text-muted">它不是物理删除 —— 之后在筛选里选「已丢弃」还能找回。</p>
+        </>
+      ),
+      confirmLabel: "丢弃这张申请",
+      danger: true,
+    });
+    if (!ok) return;
+
+    discard.mutate(
+      { id: request.id, version: request.version },
+      {
+        onSuccess: () => {
+          toast.success("已移入「已丢弃」");
+          navigate("/requests");
+        },
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
   }
 
   if (detail.isPending) {
@@ -154,6 +267,9 @@ export default function RequestDetail() {
     );
   }
 
+  const formEntries = Object.entries(request.form_data ?? {});
+  const properties = (category?.form_schema as FormSchema | undefined)?.properties ?? {};
+
   return (
     <>
       <PageHeader
@@ -167,13 +283,7 @@ export default function RequestDetail() {
         ]}
       />
 
-      {/* 两栏：正文 + 右侧「本页导航」。
-          这一页有四段（内容 / 明细 / 审批进度 / 时间线），滚到中段很容易忘记下面还有什么。
-          窄屏没有右侧栏，TOC 直接不渲染 —— 它只是导航辅助，不该在手机上占一整屏。
-
-          ⚠️ 目录条目按**实际渲染出来的分区**生成：草稿没有审批流，就不该有「审批进度」
-          这一条 —— 点过去什么都不动的目录比没有目录更糟。 */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_180px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
         <div className="min-w-0 space-y-6">
           <Card title="申请内容" id="section-content">
             {!editing ? (
@@ -181,25 +291,29 @@ export default function RequestDetail() {
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
                   <Detail label="紧急程度" value={request.urgency === "URGENT" ? "加急" : "普通"} />
                   <Detail label="金额" value={formatFen(request.amount_total_fen)} mono />
-                  <Detail label="创建时间" value={request.created_at.slice(0, 19).replace("T", " ")} />
+                  <Detail label="创建时间" value={formatDateTime(request.created_at)} />
                   <Detail
                     label="提交时间"
-                    value={
-                      request.submitted_at
-                        ? request.submitted_at.slice(0, 19).replace("T", " ")
-                        : "—"
-                    }
+                    value={request.submitted_at ? formatDateTime(request.submitted_at) : "—"}
                   />
                 </dl>
                 {request.reason && (
-                  <p className="text-sm text-body">说明：{request.reason}</p>
+                  <div className="text-sm">
+                    <p className="text-muted">说明</p>
+                    <p className="mt-0.5 whitespace-pre-wrap text-body">{request.reason}</p>
+                  </div>
                 )}
-                {Object.keys(request.form_data ?? {}).length > 0 && (
+                {formEntries.length > 0 && (
                   <div className="text-sm">
                     <p className="text-muted">品类表单</p>
-                    <pre className="mt-1 overflow-x-auto rounded-md bg-section p-3 text-xs text-body">
-                      {JSON.stringify(request.form_data, null, 2)}
-                    </pre>
+                    <dl className="mt-1 grid gap-x-6 gap-y-2 rounded-md bg-section p-3 sm:grid-cols-2">
+                      {formEntries.map(([key, value]) => (
+                        <div key={key}>
+                          <dt className="text-xs text-muted">{properties[key]?.title ?? key}</dt>
+                          <dd className="text-body">{formatFormValue(value)}</dd>
+                        </div>
+                      ))}
+                    </dl>
                   </div>
                 )}
               </div>
@@ -214,7 +328,9 @@ export default function RequestDetail() {
                   />
                 </Field>
                 <Field label="说明">
-                  <Input
+                  <textarea
+                    className="rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-ink transition-colors placeholder:text-faint hover:border-faint focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    rows={2}
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                     maxLength={2000}
@@ -256,6 +372,7 @@ export default function RequestDetail() {
                             className="text-right"
                             type="number"
                             min={1}
+                            step={1}
                             value={line.quantity}
                             onChange={(event) =>
                               setLines((current) =>
@@ -272,6 +389,7 @@ export default function RequestDetail() {
                         <Field label="单价（元）" className="w-32">
                           <Input
                             className="text-right"
+                            inputMode="decimal"
                             value={line.unitPriceYuan}
                             onChange={(event) =>
                               setLines((current) =>
@@ -330,62 +448,11 @@ export default function RequestDetail() {
               </div>
             )}
 
-            {!editing && (
-              <div className="mt-5 flex items-center gap-3 border-t border-line pt-4">
-                {request.status === "DRAFT" && (
-                  <>
-                    <Button variant="ghost" onClick={startEditing}>
-                      编辑草稿
-                    </Button>
-                    <Button
-                      disabled={submit.isPending}
-                      onClick={() =>
-                        submit.mutate({
-                          id: request.id,
-                          version: request.version,
-                          idempotencyKey: submitKey,
-                        })
-                      }
-                    >
-                      提交审批
-                    </Button>
-                    <button
-                      className="text-sm text-muted hover:text-danger"
-                      disabled={discard.isPending}
-                      onClick={() =>
-                        discard.mutate(
-                          { id: request.id, version: request.version },
-                          { onSuccess: () => navigate("/requests") },
-                        )
-                      }
-                    >
-                      丢弃
-                    </button>
-                  </>
-                )}
-                {request.status === "IN_APPROVAL" && (
-                  <Button
-                    variant="ghost"
-                    disabled={withdraw.isPending}
-                    onClick={() =>
-                      withdraw.mutate({
-                        id: request.id,
-                        version: request.version,
-                        idempotencyKey: newIdempotencyKey(),
-                      })
-                    }
-                  >
-                    撤回
-                  </Button>
-                )}
-                {(request.status === "WITHDRAWN" || request.status === "DISCARDED") && (
-                  <p className="text-sm text-muted">这张申请已经结束，不能再改动。</p>
-                )}
-              </div>
-            )}
-
             {localError && (
-              <p className="mt-3 whitespace-pre-wrap rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">
+              <p
+                role="alert"
+                className="mt-3 whitespace-pre-wrap rounded-md border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
+              >
                 {localError}
               </p>
             )}
@@ -399,9 +466,9 @@ export default function RequestDetail() {
           <Card
             title="明细"
             id="section-items"
-            description={`${detail.data.items.length} 行 · 金额由后端按明细重算，客户端传的总额不作数`}
+            description={`共 ${detail.data.items.length} 行；合计金额由系统按明细计算。`}
           >
-            <Table head={["#", "名称", "规格", "数量", "单价", "金额"]}>
+            <Table caption="申请明细" dense head={["#", "名称", "规格", "数量", "单价", "金额"]}>
               {detail.data.items.map((item) => (
                 <Row key={item.id}>
                   <Cell className="text-muted">{item.line_no}</Cell>
@@ -420,11 +487,11 @@ export default function RequestDetail() {
 
           {/* 审批链进度（M6）：申请人也看得到 —— "卡在谁那里"是申请人最想知道的一件事。
               草稿还没有审批流，后端会 404，所以只在提交过之后才查（见 useRequestFlow 的 retry:false）。 */}
-          {request && request.status !== "DRAFT" && (
+          {request.status !== "DRAFT" && (
             <Card
               title="审批进度"
               id="section-approval"
-              description="依据的是提交那一刻的策略快照 —— 管理员后来改过阈值，也不会改变已经提交的单子。"
+              description="按提交时的审批策略执行；之后改策略不会影响这张单。"
             >
               {flow.data ? (
                 <ApprovalTimeline
@@ -493,22 +560,97 @@ export default function RequestDetail() {
           </Card>
         </div>
 
-        <PageToc
-          items={[
-            { id: "section-content", label: "申请内容" },
-            { id: "section-items", label: `明细（${detail.data.items.length}）` },
-            ...(request.status === "DRAFT"
-              ? []
-              : [{ id: "section-approval", label: "审批进度" }]),
-            // 履约进度只在已经进链的单子上出现 —— 目录里挂一个点了没反应的条目
-            // 比不给更糟（用户会以为页面坏了）
-            ...(FULFILLMENT_STATUSES.includes(request.status)
-              ? [{ id: "section-fulfillment", label: "履约进度" }]
-              : []),
-            { id: "section-attachments", label: "附件" },
-            { id: "section-timeline", label: `时间线（${detail.data.timeline.length}）` },
-          ]}
-        />
+        {/* 右栏：概要 + 操作（第一屏给全"多少钱 / 到哪一步 / 我该做什么"），
+            下面是本页导航。窄屏时右栏落到正文之后，导航不占首屏。 */}
+        <div className="space-y-4">
+          <Card title="概要">
+            <dl className="space-y-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted">状态</dt>
+                <dd>
+                  <RequestStatusBadge status={request.status} />
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted">金额</dt>
+                <dd className="font-mono text-ink">{formatFen(request.amount_total_fen)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted">紧急程度</dt>
+                <dd className="text-body">
+                  {request.urgency === "URGENT" ? "加急" : "普通"}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted">创建</dt>
+                <dd className="text-body">{formatDate(request.created_at)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-muted">提交</dt>
+                <dd className="text-body">
+                  {request.submitted_at ? formatDate(request.submitted_at) : "—"}
+                </dd>
+              </div>
+            </dl>
+
+            {!editing && (
+              <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
+                {request.status === "DRAFT" && (
+                  <>
+                    <Button
+                      block
+                      disabled={submit.isPending}
+                      onClick={onSubmit}
+                    >
+                      {submit.isPending ? "提交中…" : "提交审批"}
+                    </Button>
+                    <Button variant="ghost" block onClick={startEditing}>
+                      编辑草稿
+                    </Button>
+                    <button
+                      type="button"
+                      className="mt-1 self-center text-xs text-muted hover:text-danger"
+                      disabled={discard.isPending}
+                      onClick={() => void onDiscard()}
+                    >
+                      丢弃这张申请
+                    </button>
+                  </>
+                )}
+                {request.status === "IN_APPROVAL" && (
+                  <Button
+                    variant="ghost"
+                    block
+                    disabled={withdraw.isPending}
+                    onClick={() => void onWithdraw()}
+                  >
+                    {withdraw.isPending ? "撤回中…" : "撤回"}
+                  </Button>
+                )}
+                {(request.status === "WITHDRAWN" || request.status === "DISCARDED") && (
+                  <p className="text-xs text-muted">这张申请已经结束，不能再改动。</p>
+                )}
+              </div>
+            )}
+          </Card>
+
+          <PageToc
+            items={[
+              { id: "section-content", label: "申请内容" },
+              { id: "section-items", label: `明细（${detail.data.items.length}）` },
+              ...(request.status === "DRAFT"
+                ? []
+                : [{ id: "section-approval", label: "审批进度" }]),
+              // 履约进度只在已经进链的单子上出现 —— 目录里挂一个点了没反应的条目
+              // 比不给更糟（用户会以为页面坏了）
+              ...(FULFILLMENT_STATUSES.includes(request.status)
+                ? [{ id: "section-fulfillment", label: "履约进度" }]
+                : []),
+              { id: "section-attachments", label: "附件" },
+              { id: "section-timeline", label: `时间线（${detail.data.timeline.length}）` },
+            ]}
+          />
+        </div>
       </div>
     </>
   );

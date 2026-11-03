@@ -31,6 +31,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState, type FormEvent } from "react";
 
 import { request } from "../../api/client";
+import { formatDateTime } from "../../lib/datetime";
 import {
   Badge,
   Button,
@@ -355,7 +356,7 @@ export default function AdminKnowledge() {
 
         {docs.data && docs.data.length > 0 && (
           <div data-testid="knowledge-list">
-            <Table head={DOC_COLUMNS}>
+            <Table caption="知识库文档" sticky dense head={DOC_COLUMNS}>
               {docs.data.map((doc) => (
                 <Fragment key={doc.id}>
                   <Row className={expanded === doc.id ? "bg-section/60 align-top" : "align-top"}>
@@ -372,7 +373,7 @@ export default function AdminKnowledge() {
                     </Cell>
                     <Cell>第 {doc.version} 版</Cell>
                     <Cell className="text-muted">
-                      {new Date(doc.effective_from).toLocaleString()}
+                      {formatDateTime(doc.effective_from)}
                     </Cell>
                     <Cell>
                       <StatusCell doc={doc} />

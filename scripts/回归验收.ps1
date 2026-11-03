@@ -10,9 +10,9 @@
       6) 真实服务冒烟          —— backend\scripts\m6_smoke.py（对着 8000 打 HTTP，跑完自清理）
       7) 静默失败与接缝探针     —— backend\scripts\regression_probes.py（三条"不会报错只会算错"
                                   的约束 + 四条跨阶段接缝，跑完自清理）
-      8) 浏览器自检            —— scripts\浏览器自检.mjs（无窗口 Edge + CDP，18 项）
+      8) 浏览器自检            —— scripts\浏览器自检.mjs（无窗口 Edge + CDP，22 项）
       9) 知识库实测（M11）      —— scripts\m11-知识库实测.mjs（自起 Edge:9333，6 项）
-     10) 窄屏自检（375×812）    —— scripts\窄屏自检.mjs（自起 Edge:9334，20 项）
+     10) 窄屏自检（375×812）    —— scripts\窄屏自检.mjs（自起 Edge:9222，与浏览器自检同口，20 项）
      11) 知识库评测质量门禁     —— backend\scripts\knowledge_eval.py --gate
                                    （47 条 Golden QA，比 Recall/MRR/回答率/拒答率硬门槛；
                                      embedding 走本机 Ollama，见下方说明）
@@ -254,7 +254,7 @@ Invoke-Step "静默失败与接缝探针 regression_probes.py（22 项，跑完�
   if ($LASTEXITCODE -ne 0) { throw "探针有未通过项" }
 } $backendDir
 
-Invoke-Step "浏览器自检 浏览器自检.mjs（18 项，无窗口 Edge）" {
+Invoke-Step "浏览器自检 浏览器自检.mjs（22 项，无窗口 Edge）" {
   node "scripts\浏览器自检.mjs"
   if ($LASTEXITCODE -ne 0) { throw "浏览器自检有未通过项" }
 }
@@ -268,7 +268,8 @@ Invoke-Step "知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）
 }
 
 # 窄屏（375×812）：验的是"窄屏不塌"——横向不溢出、侧边栏折叠成横条、
-# 面包屑/本页导航按断点隐藏。它自起一个 Edge（端口 9334）并设视口，所以能连着跑。
+# 面包屑/本页导航按断点隐藏。它自起一个 Edge（端口 9222，与浏览器自检同一个口，
+# 所以两步在入口里是串行的、不会互相抢浏览器）并设视口，所以能连着跑。
 Invoke-Step "窄屏自检 窄屏自检.mjs（20 项，375×812）" {
   node "scripts\窄屏自检.mjs"
   if ($LASTEXITCODE -ne 0) { throw "窄屏自检有未通过项" }

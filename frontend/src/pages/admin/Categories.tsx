@@ -19,6 +19,7 @@ import {
   useUpdateApprovalPolicy,
 } from "../../api/hooks/useCatalog";
 import { fenToYuan, yuanToFen } from "../../lib/money";
+import { useToast } from "../../components/Feedback";
 import {
   Button,
   Card,
@@ -81,7 +82,9 @@ function rowsFromPolicy(policy: ApprovalPolicy | null | undefined): Row[] | null
     }
     rows.push({ role: step.role, thresholdYuan: fenToYuan(gte[1]) });
   }
-  return rows.length > 0 ? rows : null;
+  // 空 steps 是合法状态（刚建的品类还没有策略）—— 返回 [] 让表单能进去补第一级；
+  // 只有"形状看不懂"才返回 null，避免把别人的规则覆盖掉。
+  return Array.isArray(steps) ? rows : null;
 }
 
 function buildPolicy(rows: Row[]): ApprovalPolicy {
@@ -107,6 +110,7 @@ export default function AdminCategories() {
   const [rows, setRows] = useState<Row[]>(DEFAULT_ROWS);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const toast = useToast();
 
   const mutation = editingId ? updatePolicy : createCategory;
 
@@ -124,6 +128,11 @@ export default function AdminCategories() {
     event.preventDefault();
     setLocalError(null);
 
+    if (rows.length === 0) {
+      setLocalError("至少要有一级审批：金额 ≥ 0 元，任何请求都命中。");
+      return;
+    }
+
     let policy: ApprovalPolicy;
     try {
       policy = buildPolicy(rows);
@@ -134,11 +143,14 @@ export default function AdminCategories() {
     }
 
     if (editingId) {
-      updatePolicy.mutate({ id: editingId, policy }, { onSuccess: resetForm });
+      updatePolicy.mutate(
+        { id: editingId, policy },
+        { onSuccess: () => { resetForm(); toast.success("审批策略已保存"); } },
+      );
     } else {
       createCategory.mutate(
         { name: name.trim(), code: code.trim(), approval_policy: policy },
-        { onSuccess: resetForm },
+        { onSuccess: () => { resetForm(); toast.success("品类已创建"); } },
       );
     }
   }

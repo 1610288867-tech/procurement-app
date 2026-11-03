@@ -35,7 +35,8 @@ export function useLogout() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: api.logout,
-    // 删掉缓存后守卫会重新问一次 /me，拿到 401 就跳登录页
-    onSuccess: () => client.removeQueries({ queryKey: ME }),
+    // 不能只删 /me：业务列表的缓存 key 里不含用户（["requests", ...] 之类），
+    // 换账号登录会先闪一眼上一个人的待办与申请。整库清空最省事也最安全。
+    onSuccess: () => client.clear(),
   });
 }

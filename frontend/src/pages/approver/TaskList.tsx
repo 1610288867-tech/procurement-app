@@ -10,9 +10,10 @@
  * 前端这里不做任何过滤，也不做乐观更新：审批是"别人也可能同时在处理"的场景。
  */
 
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { roleLabel } from "../../components/ApprovalTimeline";
+import { Pagination } from "../../components/Pagination";
 import {
   Card,
   Cell,
@@ -24,17 +25,24 @@ import {
   Table,
 } from "../../components/ui";
 import { useTodoList } from "../../api/hooks/useApprovals";
+import { formatDateTime } from "../../lib/datetime";
 import { formatFen } from "../../lib/money";
 
-function when(value: string | null): string {
-  if (!value) return "—";
-  return value.slice(0, 16).replace("T", " ");
-}
+const PAGE_SIZE = 20;
 
 export default function TaskList() {
-  const navigate = useNavigate();
-  const todo = useTodoList();
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(1, Number(params.get("page") ?? "1") || 1);
+  const todo = useTodoList(PAGE_SIZE, (page - 1) * PAGE_SIZE);
   const items = todo.data?.items ?? [];
+  const total = todo.data?.total ?? 0;
+
+  function setPage(next: number) {
+    const nextParams = new URLSearchParams(params);
+    if (next <= 1) nextParams.delete("page");
+    else nextParams.set("page", String(next));
+    setParams(nextParams, { replace: true });
+  }
 
   return (
     <>
@@ -44,7 +52,10 @@ export default function TaskList() {
         breadcrumb={[{ label: "首页", to: "/" }, { label: "我的待办" }]}
       />
 
-      <Card title={`待处理（${todo.data?.total ?? 0}）`}>
+      <Card
+        title="待处理"
+        description="只显示现在轮到您的审批。前面几级批完，后面几级才会出现在对应审批人的待办里。"
+      >
         <ErrorNote error={todo.error} />
         {todo.isPending && <Loading label="加载待办…" />}
 
@@ -53,7 +64,12 @@ export default function TaskList() {
         )}
 
         {items.length > 0 && (
-          <Table head={["单号", "申请", "品类", "金额", "我的环节", "提交时间", ""]}>
+          <Table
+            caption="我的审批待办"
+            sticky
+            dense
+            head={["单号", "申请", "品类", "金额", "我的环节", "提交时间", ""]}
+          >
             {items.map(({ task, request }) => (
               <Row key={task.id}>
                 <Cell className="font-mono text-xs text-muted">{request.code}</Cell>
@@ -71,7 +87,7 @@ export default function TaskList() {
                   )}
                 </Cell>
                 <Cell>{request.category_name}</Cell>
-                <Cell className="whitespace-nowrap text-right font-mono">
+                <Cell align="right" className="whitespace-nowrap font-mono">
                   {formatFen(request.amount_total_fen)}
                 </Cell>
                 {/* "我的环节"分两行：主信息一行，附注一行 ——
@@ -88,25 +104,27 @@ export default function TaskList() {
                   )}
                 </Cell>
                 <Cell className="whitespace-nowrap text-xs text-muted">
-                  {when(request.submitted_at)}
+                  {formatDateTime(request.submitted_at)}
                 </Cell>
                 <Cell className="w-px whitespace-nowrap text-right">
-                  <button
-                    type="button"
-                    className="rounded-sm border border-line-strong px-2 py-1 text-xs text-body hover:border-primary hover:text-ink"
-                    onClick={() => navigate(`/approvals/tasks/${task.id}`)}
+                  <Link
+                    to={`/approvals/tasks/${task.id}`}
+                    className="rounded-sm border border-line-strong px-2 py-1 text-xs text-body transition-colors hover:border-primary hover:text-ink"
                   >
                     处理
-                  </button>
+                  </Link>
                 </Cell>
               </Row>
             ))}
           </Table>
         )}
 
-        <p className="mt-4 text-xs text-faint">
-          列表由后端一次 JOIN 查出金额、申请人与品类，不是"查出任务再逐条查申请"。
-        </p>
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          onChange={setPage}
+        />
       </Card>
     </>
   );

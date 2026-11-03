@@ -20,6 +20,7 @@
  */
 
 import type { RequestEvent } from "../api/client";
+import { formatDateTime } from "../lib/datetime";
 
 /** 事件类型 → 中文（词表在 `backend/app/domain/events.py`）。
  *
@@ -64,10 +65,9 @@ function statusLabel(status: string): string {
   return STATUS_LABEL[status] ?? status;
 }
 
-function formatTime(raw: string): string {
-  // 后端给的是 UTC ISO 串；这里只做"看得懂"的处理，不引日期库
-  return raw.slice(0, 19).replace("T", " ");
-}
+/** 时间统一由 `lib/datetime` 处理：后端给的是 UTC（带 Z），
+ *  直接截字符串会显示成早 8 小时。 */
+const formatTime = formatDateTime;
 
 function formatSize(bytes: unknown): string | null {
   if (typeof bytes !== "number" || bytes <= 0) return null;

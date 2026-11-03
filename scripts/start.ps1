@@ -226,4 +226,4 @@ if ($startWeb) {
 } else {
     Write-Host "接口文档：http://127.0.0.1:$apiPort/docs"
 }
-Write-Host "（详细步骤见仓库根目录的「浏览器测试-启动说明.txt」）"
+Write-Host "（详细步骤见仓库根的「RUNBOOK.md」）"

@@ -16,10 +16,18 @@
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
+  ReactElement,
   ReactNode,
   SelectHTMLAttributes,
 } from "react";
-import { useEffect, useState } from "react";
+import {
+  cloneElement,
+  forwardRef,
+  isValidElement,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { Link } from "react-router-dom";
 
 import { ApiError } from "../api/client";
@@ -261,31 +269,93 @@ export function Badge({
 
 // ------------------------------------------------------------------ 表单
 
-/** 字段容器：标签在上，控件在下，宽度可调。 */
+/** 字段容器：标签在上，控件在下，宽度可调。
+ *
+ * 无障碍上的两个细节（改之前是缺的）：
+ * 1. 单个原生控件走**显式** `label htmlFor`。之前是"label 包住一切"，
+ *    连提示文字也在 label 里 —— 读屏器把可访问名读成「标题 必填，最多 200 字」，
+ *    标签和帮助文本糊成一句。
+ * 2. `error` 通过 `aria-describedby` 挂到控件上，并带 `role="alert"`。
+ *    之前表单错误只出现在卡片底部一条，屏幕上的红字和具体那个输入框没有关联，
+ *    读屏用户（以及视线在别处的用户）无法知道是哪一栏错了。
+ */
 export function Field({
   label,
   hint,
+  error,
   children,
   className = "",
 }: {
   label: string;
   hint?: string;
+  error?: string;
   children: ReactNode;
   className?: string;
 }) {
+  const autoId = useId();
+  const hintId = hint ? `${autoId}-hint` : undefined;
+  const errorId = error ? `${autoId}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+
+  const control =
+    isValidElement(children) &&
+    typeof children.type === "string" &&
+    ["input", "select", "textarea"].includes(children.type)
+      ? (children as ReactElement<Record<string, unknown>>)
+      : null;
+
+  // 不是单个原生控件时（外面包了一层 div、或者一组单选），退回隐式包裹：
+  // 至少"点标签聚焦控件"还能用，而显式 htmlFor 指到 div 上会让它失效。
+  if (!control) {
+    return (
+      <div className={`flex flex-col gap-1 text-sm ${className}`}>
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">{label}</span>
+          {children}
+        </label>
+        {hint && <span className="text-xs text-faint">{hint}</span>}
+        {error && (
+          <span role="alert" className="text-xs text-danger">
+            {error}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const controlId =
+    (control.props.id as string | undefined) ?? `${autoId}-control`;
+  const cloned = cloneElement(control, {
+    id: controlId,
+    "aria-describedby":
+      (control.props["aria-describedby"] as string | undefined) ?? describedBy,
+    "aria-invalid": error ? true : control.props["aria-invalid"],
+  } as Record<string, unknown>);
+
   return (
-    <label className={`flex flex-col gap-1 text-sm ${className}`}>
-      <span className="text-muted">{label}</span>
-      {children}
-      {hint && <span className="text-xs text-faint">{hint}</span>}
-    </label>
+    <div className={`flex flex-col gap-1 text-sm ${className}`}>
+      <label htmlFor={controlId} className="text-muted">
+        {label}
+      </label>
+      {cloned}
+      {hint && (
+        <span id={hintId} className="text-xs text-faint">
+          {hint}
+        </span>
+      )}
+      {error && (
+        <span id={errorId} role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 
 export const inputClass =
   "rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-ink " +
   "transition-colors placeholder:text-faint hover:border-faint " +
-  "focus:border-primary focus:outline-none " +
+  "focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " +
   "disabled:bg-section disabled:text-faint";
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -305,13 +375,19 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   block?: boolean;
 };
 
-export function Button({
-  variant = "primary",
-  size = "md",
-  block = false,
-  className = "",
-  ...rest
-}: ButtonProps) {
+/** `forwardRef`：确认对话框要把焦点放到「取消」上，侧边栏之类也可能需要引用按钮。
+ *  组件本身仍是普通函数，只是把 ref 透传给原生 `<button>`。 */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    variant = "primary",
+    size = "md",
+    block = false,
+    className = "",
+    type = "button",
+    ...rest
+  },
+  ref,
+) {
   const styles = {
     primary: "bg-primary text-primary-fg hover:bg-primary-hover",
     danger: "bg-danger text-white hover:opacity-90",
@@ -323,6 +399,8 @@ export function Button({
   }[size];
   return (
     <button
+      ref={ref}
+      type={type}
       {...rest}
       className={
         "rounded-md font-medium transition-colors disabled:opacity-50 " +
@@ -330,17 +408,24 @@ export function Button({
       }
     />
   );
-}
+});
 
 // ------------------------------------------------------------------ 反馈
 
-/** 把后端错误原样展示；带 request_id 时一并给出，方便对日志。 */
+/** 把后端错误原样展示；带 request_id 时一并给出，方便对日志。
+ *
+ * `role="alert"`：异步请求失败时，读屏器要主动播报 —— 否则错误只"画在屏幕上"，
+ * 键盘/读屏用户完全不知道刚才那一下没成功。
+ */
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
   const message = (error as Error).message;
   const requestId = error instanceof ApiError ? error.requestId : undefined;
   return (
-    <p className="mt-3 whitespace-pre-wrap rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">
+    <p
+      role="alert"
+      className="mt-3 whitespace-pre-wrap rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
+    >
       {message}
       {requestId && (
         <span className="ml-1 text-faint">（request_id: {requestId}）</span>
@@ -359,7 +444,11 @@ export function HintNote({ children }: { children: ReactNode }) {
 }
 
 export function Loading({ label = "加载中…" }: { label?: string }) {
-  return <p className="text-sm text-muted">{label}</p>;
+  return (
+    <p role="status" aria-live="polite" className="text-sm text-muted">
+      {label}
+    </p>
+  );
 }
 
 /** 空状态：居中的一句话，可选一个"接下来该做什么"的入口。
@@ -440,20 +529,47 @@ export function RequestStatusBadge({ status }: { status: string }) {
 
 // ------------------------------------------------------------------ 表格
 
+/** 表格：默认给"能横向扫、能贴顶"的密度设置。
+ *
+ * 三个可选参数都是为**密集数据**服务的（B2B 工具与消费级产品最大的区别就在这里）：
+ * `caption` 给读屏器一句"这张表是什么"（视觉上隐藏），`sticky` 让表头在滚动时贴顶，
+ * `dense` 把行高压到 8px —— 一屏能多看三到四行。
+ */
 export function Table({
   head,
   children,
+  caption,
+  sticky = false,
+  dense = false,
 }: {
   head: ReactNode[];
   children: ReactNode;
+  caption?: string;
+  sticky?: boolean;
+  dense?: boolean;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead className="border-b border-line text-xs text-muted">
+    // ⚠️ 横向滚动容器会让 `position: sticky` 失效（overflow-x: auto 会把它变成
+    // 滚动祖先，表头于是"贴"在这个 div 上而不是视口上）。所以只在窄屏开滚动，
+    // 宽屏让表头真的贴顶 —— 两者要的是不同东西，不能都讨好。
+    <div className={sticky ? "max-lg:overflow-x-auto" : "overflow-x-auto"}>
+      <table className="w-full border-collapse text-left text-sm">
+        {caption && <caption className="sr-only">{caption}</caption>}
+        <thead
+          className={
+            "border-b border-line text-xs text-muted " +
+            (sticky ? "sticky top-0 z-10 bg-section/95 backdrop-blur-sm" : "")
+          }
+        >
           <tr>
             {head.map((cell, index) => (
-              <th key={index} className="whitespace-nowrap py-2 pr-4 font-medium">
+              <th
+                key={index}
+                scope="col"
+                className={
+                  "whitespace-nowrap pr-4 font-medium " + (dense ? "py-1.5" : "py-2")
+                }
+              >
                 {cell}
               </th>
             ))}
@@ -489,14 +605,21 @@ export function Row({
   );
 }
 
+/** 单元格：`align="right"` 用于金额/计数 —— 右对齐 + `tabular-nums` 才能一眼扫出量级差异。 */
 export function Cell({
   children,
   className = "",
+  align = "left",
 }: {
   children: ReactNode;
   className?: string;
+  align?: "left" | "right";
 }) {
-  return <td className={`py-2.5 pr-4 text-body ${className}`}>{children}</td>;
+  const alignment =
+    align === "right" ? "text-right tabular-nums" : "text-left";
+  return (
+    <td className={`py-2.5 pr-4 ${alignment} text-body ${className}`}>{children}</td>
+  );
 }
 
 // ------------------------------------------------------------------ 审批（M6）

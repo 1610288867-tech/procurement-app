@@ -32,8 +32,15 @@
   /* ---- 前景（三级文字）---- */
   --color-ink: #1a1a1a; /* 标题 */
   --color-body: #1f2329; /* 正文 */
-  --color-muted: rgba(0, 0, 0, 0.55); /* 次要说明 */
-  --color-faint: rgba(0, 0, 0, 0.38); /* 占位、禁用 */
+  /* ⚠️ 这两级的取值是按 **WCAG AA（正文 4.5:1）** 实算出来的，不要随手调淡：
+     之前 faint = rgba(0,0,0,.38) 在 #fcfaf8 上只有 **2.66:1**，而它被用在
+     提示、时间戳、表格说明这些 13px 的正文上 —— 看起来"轻"，实际是看不清。
+     现在：
+       muted  .62 → 约 6.2:1（次要说明，仍明显弱于正文）
+       faint  .55 → 约 4.8:1（提示 / 占位；刚好过 AA 的线）
+     两级都过线，层级靠**深浅**区分，不再靠"淡到看不见"。 */
+  --color-muted: rgba(0, 0, 0, 0.62); /* 次要说明 */
+  --color-faint: rgba(0, 0, 0, 0.55); /* 提示、占位、禁用 */
 
   /* ---- 线 ---- */
   --color-line: #e8e2da; /* 常规边框 */
@@ -58,6 +65,14 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
+
+  /* ---- 字号：只调 text-xs 这一档 ----
+     默认 text-xs = 12px，而它承担的恰恰是**要读的**内容（表头、时间戳、
+     金额单位、表单提示）；在 1080p 的 Windows 上偏小。
+     提到 13px、行高 1.25rem：密集表格的行高几乎不变，但一句话能读清了。
+     只调这一档 —— text-sm（14px）是正文、text-lg/xl 是标题，不要动。 */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
 
   /* ---- 阴影：两级 ----
      card = 卡片静置（几乎看不见，只是把卡片从暖白底上"托"起来一点）；
@@ -114,5 +129,38 @@
   ::selection {
     background-color: var(--color-hover);
     color: var(--color-ink);
+  }
+
+  /* 只给读屏器的文字（表头 caption、跳转链接的说明）。
+     用 clip 而不是 display:none —— 后者会把元素从无障碍树里也删掉。 */
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* 跳到主内容：只在键盘 Tab 到它时出现。
+     登录后侧边栏有十几项菜单，不给跳转就得按十几次才能到正文。 */
+  .skip-link {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 50;
+    transform: translateY(-200%);
+    border-radius: 6px;
+    background-color: var(--color-primary);
+    color: var(--color-primary-fg);
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+
+  .skip-link:focus {
+    transform: translateY(0);
   }
 }

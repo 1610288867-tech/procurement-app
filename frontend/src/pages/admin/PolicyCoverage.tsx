@@ -22,6 +22,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { request } from "../../api/client";
+import { formatFen } from "../../lib/money";
 import {
   Badge,
   Card,
@@ -75,9 +76,11 @@ const STATUS_STYLE: Record<
   IMPLEMENTED: { label: "已实现", tone: "success" },
 };
 
-/** 分 → 元；`probed_fen` 是给人看的证据，不该逼他自己除以 100。 */
+/** 分 → 元；`probed_fen` 是给人看的证据，不该逼他自己除以 100。
+ *  换算只走 `lib/money.ts`（项目里唯一允许做单位换算的地方）。 */
 function yuan(fen: number): string {
-  return (fen / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  // formatFen 会带「¥」和千分位；这里只要数字部分，去掉符号即可
+  return formatFen(fen).replace("¥", "");
 }
 
 // ================================================================ 数据
@@ -159,7 +162,7 @@ export default function AdminPolicyCoverage() {
                   人工确认后才会进入这张表。
                 </EmptyState>
               ) : (
-                <Table head={["条款", "状态", "制度要求", "结论依据"]}>
+                <Table caption="制度落地覆盖矩阵" sticky dense head={["条款", "状态", "制度要求", "结论依据"]}>
                   {coverage.data.rows.map((row) => {
                     const style =
                       STATUS_STYLE[row.status] ?? {

@@ -21,6 +21,7 @@ import { useMemo } from "react";
 import { useBoardBudgets, useBudgetTransactions } from "../../api/hooks/useCatalog";
 import type { BudgetTransactionKind } from "../../api/client";
 import { fenToYuan, formatFen } from "../../lib/money";
+import { formatDateTime } from "../../lib/datetime";
 import {
   Card,
   Cell,
@@ -45,17 +46,17 @@ const KIND_CLASS: Record<BudgetTransactionKind, string> = {
   SPEND: "bg-danger-bg text-danger",
 };
 
-/** 低于这个比例就标黄：留给财务的反应时间，不是业务规则。 */
-const LOW_RATIO = 0.2;
-
-function when(value: string): string {
-  return value.slice(0, 16).replace("T", " ");
-}
+/** 使用率的两个阈值：70% 提醒、90% 告警。它们是**界面提醒**，不是业务规则 ——
+ *  真正的拦截在后端（可用为 0 时新申请 422）。 */
+const WARN_RATIO = 0.7;
+const DANGER_RATIO = 0.9;
 
 function UsageBar({ ratio }: { ratio: number }) {
   const percent = Math.min(100, Math.max(0, ratio * 100));
+  // 用掉得越多越紧张：>=90% 红、>=70% 黄、其余绿。
+  // （早先写成"越低越红"，与「可用」列的红字自相矛盾。）
   const tone =
-    ratio <= 0 ? "bg-danger" : ratio < LOW_RATIO ? "bg-warning" : "bg-success";
+    ratio >= DANGER_RATIO ? "bg-danger" : ratio >= WARN_RATIO ? "bg-warning" : "bg-success";
   return (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-24 overflow-hidden rounded-full bg-hover">
@@ -139,12 +140,17 @@ export default function BudgetBoard() {
       </Card>
 
       <Card title={`预算（${rows.length}）`}>
+        <ErrorNote error={budgets.error} />
+        {budgets.isPending && <Loading label="加载预算…" />}
         {budgets.data && rows.length === 0 && (
           <EmptyState>还没有预算。请先在「预算」管理页配置部门 × 品类的额度。</EmptyState>
         )}
 
         {rows.length > 0 && (
           <Table
+            caption="部门 × 品类预算占用"
+            sticky
+            dense
             head={[
               "部门",
               "品类",
@@ -200,6 +206,8 @@ export default function BudgetBoard() {
 
         {transactions.data && transactions.data.length > 0 && (
           <Table
+            caption="预算流水"
+            dense
             head={[
               "时间",
               "单号",
@@ -209,7 +217,9 @@ export default function BudgetBoard() {
           >
             {transactions.data.map((item) => (
               <Row key={item.id}>
-                <Cell className="whitespace-nowrap text-muted">{when(item.created_at)}</Cell>
+                <Cell className="whitespace-nowrap text-muted">
+                  {formatDateTime(item.created_at)}
+                </Cell>
                 <Cell className="font-mono text-xs">{item.request_code}</Cell>
                 <Cell>
                   <span
@@ -217,7 +227,7 @@ export default function BudgetBoard() {
                       "rounded-sm px-1.5 py-0.5 text-xs " + KIND_CLASS[item.kind]
                     }
                   >
-                    {KIND_LABEL[item.kind]} {item.kind}
+                    {KIND_LABEL[item.kind]}
                   </span>
                 </Cell>
                 <Cell className="text-right font-mono">{formatFen(item.amount_fen)}</Cell>

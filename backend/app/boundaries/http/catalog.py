@@ -23,9 +23,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.coordinators.catalog import CatalogCoordinator
+from app.application.coordinators.supplier_performance import (
+    supplier_performance_coordinator,
+)
 from app.boundaries.deps import CurrentUser, require_roles
 from app.database import get_session
-from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE
+from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE, ROLE_PROCUREMENT
 from app.infrastructure.repositories.budget_repo import BudgetRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 
@@ -54,6 +57,42 @@ class SupplierOut(BaseModel):
     code: str
     active: bool
     qualification_expires_at: datetime | None = None
+
+
+class PerformanceOrderOut(BaseModel):
+    order_no: str
+    request_id: uuid.UUID
+    amount_fen: int
+    ordered_at: datetime
+    received_at: datetime | None
+    delivery_days: float | None
+
+
+class DeliveryOut(BaseModel):
+    """交付一组数。`avg_days` / `p90_days` 为 `None` 表示"还没有已收货的订单"。"""
+
+    order_count: int
+    delivered_count: int
+    avg_days: float | None
+    p90_days: float | None
+    undelivered_alert_count: int
+
+
+class SupplierPerformanceOut(BaseModel):
+    supplier_id: uuid.UUID
+    supplier_name: str
+    supplier_code: str
+    active: bool
+    delivery: DeliveryOut
+    acceptance_rate: float | None
+    accepted_quantity: int
+    ordered_quantity: int
+    price_deviation: float | None
+    peer_quote_count: int
+    qualification_expires_at: datetime | None
+    qualification_state: str
+    days_until_expiry: int | None
+    orders: list[PerformanceOrderOut]
 
 
 class DepartmentOut(BaseModel):
@@ -110,6 +149,58 @@ async def list_suppliers(
     """
     records = await catalog_coordinator(session).list_suppliers(only_active=True)
     return [SupplierOut.model_validate(record) for record in records]
+
+
+@router.get(
+    "/api/v1/suppliers/{supplier_id}/performance",
+    response_model=SupplierPerformanceOut,
+    summary="供应商绩效（交付 / 验收 / 价格）",
+    dependencies=[
+        Depends(require_roles(ROLE_PROCUREMENT, ROLE_FINANCE, ROLE_ADMIN))
+    ],
+)
+async def supplier_performance(
+    supplier_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> SupplierPerformanceOut:
+    """一家的绩效：交付天数、验收合格率、报价偏离度，附全部订单供下钻。
+
+    为什么只给采购/财务/管理员：里面直接暴露**同行报价与中标价的差额** ——
+    申请人看到它，下次询价就会先打听别人报多少，比价的意义就没了。
+    申请人要看自己的单，走 `/api/v1/requests/{id}`，那里有他自己的成交价。
+    """
+    view = await supplier_performance_coordinator(session).get(supplier_id)
+    return SupplierPerformanceOut(
+        supplier_id=view.supplier_id,
+        supplier_name=view.supplier_name,
+        supplier_code=view.supplier_code,
+        active=view.active,
+        delivery=DeliveryOut(
+            order_count=view.delivery.order_count,
+            delivered_count=view.delivery.delivered_count,
+            avg_days=view.delivery.avg_days,
+            p90_days=view.delivery.p90_days,
+            undelivered_alert_count=view.delivery.undelivered_alert_count,
+        ),
+        acceptance_rate=view.acceptance_rate,
+        accepted_quantity=view.accepted_quantity,
+        ordered_quantity=view.ordered_quantity,
+        price_deviation=view.price_deviation,
+        peer_quote_count=view.peer_quote_count,
+        qualification_expires_at=view.qualification_expires_at,
+        qualification_state=view.qualification_state,
+        days_until_expiry=view.days_until_expiry,
+        orders=[
+            PerformanceOrderOut(
+                order_no=order.order_no,
+                request_id=order.request_id,
+                amount_fen=order.amount_fen,
+                ordered_at=order.ordered_at,
+                received_at=order.received_at,
+                delivery_days=order.delivery_days,
+            )
+            for order in view.orders
+        ],
+    )
 
 
 # -------------------------------------------------------------------- 部门

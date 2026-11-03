@@ -28,6 +28,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useLogout, useMe } from "./api/hooks/useAuth";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FeedbackProvider } from "./components/Feedback";
 import { canFulfill as canFulfillByRole, canSeeBudgets as canSeeBudgetsByRole } from "./lib/roles";
 import AppRoutes from "./router";
 
@@ -131,6 +133,13 @@ function Sidebar() {
   // ⚠️ 这条判断与 `router.tsx` 里那条路由守卫的**角色列表必须同源** ——
   // 以前两边各写一份字面量、靠注释提醒"一起改"，现在都引 `lib/roles.ts`。
   const canFulfill = me.isSuccess && canFulfillByRole(me.data?.roles);
+  // 阶段 6.2：绩效页里有同行报价与中标价的差额，只给采购/财务/管理员。
+  // 与接口的角色门槛保持一致：界面隐藏只是体验，后端 `require_roles` 才是边界。
+  const canSeeSupplierPerformance = Boolean(
+    me.data?.roles.some(
+      (role) => role === "ADMIN" || role === "PROCUREMENT" || role === "FINANCE",
+    ),
+  );
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-5 border-line bg-section p-4 md:sticky md:top-0 md:h-screen md:w-64 md:border-r md:p-5">
@@ -187,6 +196,11 @@ function Sidebar() {
               </NavItem>
             )}
           </>
+        )}
+        {canSeeSupplierPerformance && (
+          <NavItem to="/admin/supplier-performance" icon="truck">
+            供应商绩效
+          </NavItem>
         )}
         {isAdmin && (
           <>
@@ -287,6 +301,11 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
     label: "Agent 轨迹",
     parent: { label: "管理员", to: "/" },
   },
+  {
+    match: /^\/admin\/supplier-performance$/,
+    label: "供应商绩效",
+    parent: { label: "管理员", to: "/" },
+  },
 ];
 
 function TopBar() {
@@ -340,19 +359,31 @@ function Shell() {
   if (location.pathname === "/login") {
     return (
       <div className="min-h-screen bg-page">
-        <AppRoutes />
+        <ErrorBoundary>
+          <AppRoutes />
+        </ErrorBoundary>
       </div>
     );
   }
 
   return (
     <div className="flex min-h-screen flex-col bg-page md:flex-row">
+      {/* 键盘用户先 Tab 到这里，回车直接跳到正文（跳过侧边栏十几项菜单） */}
+      <a href="#main" className="skip-link">
+        跳到主要内容
+      </a>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
-        <main className="min-w-0 flex-1 px-6 py-6 md:px-10 md:py-8">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-6 py-6 md:px-10 md:py-8"
+        >
           <div className="mx-auto max-w-5xl space-y-6">
-            <AppRoutes />
+            <ErrorBoundary>
+              <AppRoutes />
+            </ErrorBoundary>
           </div>
         </main>
       </div>
@@ -363,9 +394,11 @@ function Shell() {
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Shell />
-      </BrowserRouter>
+      <FeedbackProvider>
+        <BrowserRouter>
+          <Shell />
+        </BrowserRouter>
+      </FeedbackProvider>
     </QueryClientProvider>
   );
 }

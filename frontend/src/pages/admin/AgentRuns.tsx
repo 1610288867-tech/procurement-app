@@ -18,11 +18,13 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { request } from "../../api/client";
+import { formatDateTime } from "../../lib/datetime";
 import {
   Badge,
+  Button,
   Card,
   Cell,
   EmptyState,
@@ -92,8 +94,8 @@ const STOP_LABEL: Record<string, string> = {
 };
 
 function when(iso: string): string {
-  // 后端给的是带时区的 ISO；浏览器按本地时区显示 —— 不要手写 +8
-  return new Date(iso).toLocaleString("zh-CN", { hour12: false });
+  // 后端给的是带时区的 ISO；统一走 lib/datetime（与其它页同一套显示口径）
+  return formatDateTime(iso);
 }
 
 function ms(value: number | null): string {
@@ -113,6 +115,12 @@ function useRuns() {
   return useQuery({
     queryKey: ["admin", "agent-runs"],
     queryFn: () => request<RunList>("/api/v1/admin/agent-runs?limit=50"),
+    // 有跑着的就每 5 秒刷一次：否则用户盯着一条"运行中"的记录，
+    // 不知道它是还在跑还是已经卡死了。
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      return data?.rows.some((row) => row.status === "RUNNING") ? 5_000 : false;
+    },
   });
 }
 
@@ -130,6 +138,11 @@ export default function AdminAgentRuns() {
   const runs = useRuns();
   const [selected, setSelected] = useState<string | null>(null);
   const detail = useRunDetail(selected);
+  // 轨迹卡在列表下方：点「回放」后不滚过去，用户会以为没点上。
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (selected !== null) detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [selected]);
 
   return (
     <div data-testid="agent-runs">
@@ -155,14 +168,24 @@ export default function AdminAgentRuns() {
 
           <Card
             title="最近运行"
-            description={`共 ${runs.data.total} 次；点一行看它的完整轨迹。`}
+            description={`共 ${runs.data.total} 次；点「回放」看完整轨迹（只列最近 50 次）。`}
+            action={
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={runs.isFetching}
+                onClick={() => void runs.refetch()}
+              >
+                {runs.isFetching ? "刷新中…" : "刷新"}
+              </Button>
+            }
           >
             {runs.data.rows.length === 0 ? (
               <EmptyState>
                 还没有 Agent 运行记录。到「制度助手」问一个需要调工具的问题就会出现。
               </EmptyState>
             ) : (
-              <Table head={["时间", "提问", "状态", "停止原因", "步数", ""]}>
+              <Table caption="Agent 运行列表" sticky dense head={["时间", "提问", "状态", "停止原因", "步数", ""]}>
                 {runs.data.rows.map((run) => {
                   const style =
                     STATUS_STYLE[run.status] ?? {
@@ -199,10 +222,11 @@ export default function AdminAgentRuns() {
           </Card>
 
           {selected ? (
-            <Card
-              title="这次运行"
-              description="按发生顺序列出每一步。栏位为空表示这次运行没有那项数据。"
-            >
+            <div ref={detailRef} className="scroll-mt-24">
+              <Card
+                title="这次运行"
+                description="按发生顺序列出每一步。栏位为空表示这次运行没有那项数据。"
+              >
               <div data-testid="run-detail">
                 {detail.isPending ? <Loading label="正在读取轨迹…" /> : null}
                 {detail.error ? <ErrorNote error={detail.error} /> : null}
@@ -232,7 +256,7 @@ export default function AdminAgentRuns() {
                     </dl>
 
                     <div data-testid="run-steps">
-                      <Table head={["轮", "步骤", "内容", "工具", "耗时", "token"]}>
+                      <Table caption="单次运行的步骤" dense head={["轮", "步骤", "内容", "工具", "耗时", "token"]}>
                         {detail.data.steps_detail.map((step, index) => (
                           <Row key={`${step.round}-${index}`}>
                             <Cell className="tabular-nums">{step.round}</Cell>
@@ -242,7 +266,10 @@ export default function AdminAgentRuns() {
                             <Cell className="max-w-md">
                               <span className="block">{step.detail}</span>
                               {step.arguments ? (
-                                <span className="mt-1 block truncate font-mono text-xs text-faint">
+                                <span
+                                  className="mt-1 block break-all font-mono text-xs text-faint"
+                                  title={step.arguments}
+                                >
                                   {step.arguments}
                                 </span>
                               ) : null}
@@ -268,7 +295,8 @@ export default function AdminAgentRuns() {
                   </>
                 ) : null}
               </div>
-            </Card>
+              </Card>
+            </div>
           ) : null}
         </div>
       ) : null}

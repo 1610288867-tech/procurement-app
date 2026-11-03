@@ -21,7 +21,7 @@
  * 3. **幂等键在发起动作前生成一把，重试复用**（`lib/idempotency.ts`）。
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
@@ -49,6 +49,7 @@ import {
 } from "../api/hooks/useFulfillment";
 import { useMe } from "../api/hooks/useAuth";
 import { useSuppliers } from "../api/hooks/useCatalog";
+import { useConfirm, useToast } from "../components/Feedback";
 import {
   Badge,
   Button,
@@ -67,6 +68,7 @@ import {
   Table,
 } from "../components/ui";
 import { newIdempotencyKey } from "../lib/idempotency";
+import { formatDateTime } from "../lib/datetime";
 import { formatFen, fenToYuan, yuanToFen } from "../lib/money";
 import { PAYMENT_STATUS_LABEL, QUOTATION_STATUS_LABEL } from "../api/fulfillment";
 
@@ -117,6 +119,12 @@ export default function Fulfillment() {
   const receipt = useReceiptQueue(canReceipt);
   const payment = usePaymentQueue(canPayment);
 
+  // 点「打开」后面板在三张队列下面 —— 不滚过去，用户会以为没点上。
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (pickedId) panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [pickedId]);
+
   return (
     <>
       <PageHeader
@@ -132,7 +140,7 @@ export default function Fulfillment() {
             履约链按角色分工：<span className="font-mono">PROCUREMENT</span> 负责询价与下单、
             <span className="font-mono"> RECEIVER</span> 负责收货、
             <span className="font-mono"> FINANCE</span> 负责收票与付款。
-            没有这些角色时这里没有可做的事 —— **审批与查看申请不受影响**。
+            没有这些角色时这里没有可做的事 —— 审批与查看申请不受影响。
           </p>
           <div className="mt-3">
             <HintNote>
@@ -146,7 +154,7 @@ export default function Fulfillment() {
       {canSourcing && (
         <QueueCard
           title="待询价"
-          description="状态 = SOURCING：审批已通过，等着比价定标。"
+          description="已通过审批，等着比价定标。"
           query={sourcing}
           pickedId={pickedId}
           onPick={(item) => setPicked(item)}
@@ -156,7 +164,7 @@ export default function Fulfillment() {
       {canReceipt && (
         <QueueCard
           title="待收货"
-          description="状态 = ORDERED：已下单，等着验收。"
+          description="已下单，等着验收收货。"
           query={receipt}
           pickedId={pickedId}
           onPick={(item) => setPicked(item)}
@@ -166,7 +174,7 @@ export default function Fulfillment() {
       {canPayment && (
         <QueueCard
           title="待付款"
-          description="状态 = INVOICED：已收票，等着付款。⚠️ 能不能付由三单匹配决定。"
+          description="已收票，等着付款。能不能付由三单匹配决定。"
           query={payment}
           pickedId={pickedId}
           onPick={(item) => setPicked(item)}
@@ -175,12 +183,14 @@ export default function Fulfillment() {
       )}
 
       {pickedId && (
-        <RequestFulfillment
-          key={pickedId}
-          requestId={pickedId}
-          roles={roles}
-          onClose={() => setPicked(null)}
-        />
+        <div ref={panelRef} className="scroll-mt-24">
+          <RequestFulfillment
+            key={pickedId}
+            requestId={pickedId}
+            roles={roles}
+            onClose={() => setPicked(null)}
+          />
+        </div>
       )}
     </>
   );
@@ -211,7 +221,7 @@ function QueueCard({
         <EmptyState>队列是空的 —— {emptyText}</EmptyState>
       )}
       {query.data && query.data.items.length > 0 && (
-        <Table head={["单号", "事由", "金额", "状态", ""]}>
+        <Table caption="我的履约任务" sticky dense head={["单号", "事由", "金额", "状态", ""]}>
           {query.data.items.map((item) => (
             <Row key={item.id} className={item.id === pickedId ? "bg-section/70" : ""}>
               <Cell>
@@ -233,7 +243,10 @@ function QueueCard({
       )}
       {query.data && (
         <p className="mt-2 text-xs text-faint">
-          共 {query.data.total} 条，按你的可见范围过滤。
+          共 {query.data.total} 条，按你的可见范围过滤
+          {query.data.total > query.data.items.length
+            ? `；这里先显示前 ${query.data.items.length} 条，处理完会从队列里消失。`
+            : "。"}
         </p>
       )}
     </Card>
@@ -451,7 +464,7 @@ function ComparePanel({
           {compare.data.quotations.length === 0 ? (
             <EmptyState>还没有报价 —— 登记至少一家供应商的报价，然后才能定标。</EmptyState>
           ) : (
-            <Table head={["供应商", "报价", "状态", "有效期", "操作"]}>
+            <Table caption="供应商报价对比" dense head={["供应商", "报价", "状态", "有效期", "操作"]}>
               {compare.data.quotations.map((quotation) => (
                 <Row key={quotation.id}>
                   <Cell>{quotation.supplier_name}</Cell>
@@ -635,7 +648,7 @@ function OrderPanel({
             </span>
           </div>
 
-          <Table head={["#", "名称", "数量", "单价", "金额"]}>
+          <Table caption="订单明细" dense head={["#", "名称", "数量", "单价", "金额"]}>
             {lines.map((line) => (
               <Row key={line.id}>
                 <Cell>{line.line_no}</Cell>
@@ -653,7 +666,7 @@ function OrderPanel({
           {receipt ? (
             <div className="mt-3">
               <HintNote>
-                已收货（{new Date(receipt.received_at).toLocaleString()}）
+                已收货（{formatDateTime(receipt.received_at)}）
                 {receipt.note ? ` · 备注：${receipt.note}` : ""}
                 {" · "}
                 {receipt.fully_received ? "整单收齐" : "未收齐"}
@@ -667,7 +680,7 @@ function OrderPanel({
                   <strong>每一行都要收齐</strong>才能登记（第一版不支持部分收货 ——
                   收一半会被拒绝并列出差哪几行）。
                 </p>
-                <Table head={["名称", "订单数量", "实收数量"]}>
+                <Table caption="收货明细" dense head={["名称", "订单数量", "实收数量"]}>
                   {lines.map((line) => (
                     <Row key={line.id}>
                       <Cell>{line.name}</Cell>
@@ -768,6 +781,11 @@ function InvoicePanel({
   const [taxYuan, setTaxYuan] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [addKey, rotateAddKey] = useIdempotencyKey();
+  const toast = useToast();
+  // 作废是"要做一次解释"的动作：原因写在页面里，比塞进 prompt 更好回看
+  const [voidTarget, setVoidTarget] = useState<{ id: string; invoice_no: string } | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [voidError, setVoidError] = useState<string | null>(null);
 
   function submit() {
     setLocalError(null);
@@ -811,7 +829,7 @@ function InvoicePanel({
   return (
     <Card
       title="发票"
-      description="可以登记多张（分批开票），三单匹配用的是**有效发票之和**；作废的票不参与求和。"
+      description="可以登记多张（分批开票），三单匹配用的是「有效发票之和」；作废的票不参与求和。"
     >
       {invoices.isPending && <Loading label="读取发票…" />}
       {invoices.isError && <ErrorNote error={invoices.error} />}
@@ -821,7 +839,7 @@ function InvoicePanel({
       )}
 
       {invoices.data && invoices.data.length > 0 && (
-        <Table head={["发票号", "金额", "税额", "开票日期", "状态", "操作"]}>
+        <Table caption="发票列表" sticky dense head={["发票号", "金额", "税额", "开票日期", "状态", "操作"]}>
           {invoices.data.map((invoice) => (
             <Row key={invoice.id}>
               <Cell>
@@ -844,9 +862,9 @@ function InvoicePanel({
                     variant="ghost"
                     disabled={voidInvoice.isPending}
                     onClick={() => {
-                      const reason = window.prompt("作废原因（会写进时间线）：", "重复开票");
-                      if (reason === null) return;
-                      voidInvoice.mutate({ invoiceId: invoice.id, reason });
+                      setVoidError(null);
+                      setVoidReason("重复开票");
+                      setVoidTarget({ id: invoice.id, invoice_no: invoice.invoice_no });
                     }}
                   >
                     作废
@@ -856,6 +874,62 @@ function InvoicePanel({
             </Row>
           ))}
         </Table>
+      )}
+
+      {voidTarget && (
+        <div className="mt-3 rounded-md border border-line bg-section/60 p-3">
+          <p className="text-sm">
+            作废发票 <span className="font-mono text-xs">{voidTarget.invoice_no}</span>
+          </p>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            <Field label="作废原因" className="min-w-56 flex-1" hint="会写进时间线，之后谁看都能对上。">
+              <Input
+                value={voidReason}
+                onChange={(event) => setVoidReason(event.target.value)}
+                maxLength={500}
+                placeholder="例如：重复开票"
+              />
+            </Field>
+          </div>
+          {voidError && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {voidError}
+            </p>
+          )}
+          <div className="mt-3 flex items-center gap-3">
+            <Button
+              disabled={voidInvoice.isPending}
+              onClick={() => {
+                if (!voidReason.trim()) {
+                  setVoidError("作废原因不能为空");
+                  return;
+                }
+                voidInvoice.mutate(
+                  { invoiceId: voidTarget.id, reason: voidReason.trim() },
+                  {
+                    onSuccess: () => {
+                      setVoidTarget(null);
+                      toast.success("发票已作废，不再参与匹配");
+                    },
+                    onError: (error) => {
+                      setVoidError((error as Error).message);
+                      toast.error((error as Error).message);
+                    },
+                  },
+                );
+              }}
+            >
+              {voidInvoice.isPending ? "作废中…" : "确认作废"}
+            </Button>
+            <button
+              type="button"
+              className="text-sm text-muted hover:underline"
+              onClick={() => setVoidTarget(null)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
       )}
 
       {voidInvoice.isError && (
@@ -938,7 +1012,7 @@ function MatchPanel({
 
       {match.data && (
         <>
-          <Table head={["匹配项", "采购订单", "收货单", "发票", "结论"]}>
+          <Table caption="三单匹配结果" dense head={["匹配项", "采购订单", "收货单", "发票", "结论"]}>
             <Row>
               <Cell>数量</Cell>
               <Cell>{match.data.order ? match.data.order.ordered_qty : "—"}</Cell>
@@ -1084,6 +1158,16 @@ function PaymentPanel({
   const close = useCloseRequest(requestId);
   const [createKey, rotateCreateKey] = useIdempotencyKey();
   const [payKey, rotatePayKey] = useIdempotencyKey();
+  const toast = useToast();
+  const confirm = useConfirm();
+
+  /** 退款 / 标记失败这两个低频但"说错一句话就出事"的动作改用内联表单：
+   *  `window.prompt` 看不到可退上限、没法校验、也没法回看自己填了什么。 */
+  const [mode, setMode] = useState<null | "refund" | "fail">(null);
+  const [refundYuan, setRefundYuan] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [failReason, setFailReason] = useState("银行退回");
+  const [formError, setFormError] = useState<string | null>(null);
 
   const active = payments.data?.find((payment) => payment.status !== "FAILED") ?? null;
   const lastPaid = payments.data?.find((payment) => payment.status === "PAID") ?? null;
@@ -1097,7 +1181,7 @@ function PaymentPanel({
   return (
     <Card
       title="付款与归档"
-      description="付款与退款是真正动钱的两个操作：先抢权（条件更新），再动预算（付款 SPEND+释放差额 / 退款冲正 amount_spent）。"
+      description="付款与退款会真正动钱：金额、发票与预算都在服务端复核，界面只是发起动作。"
     >
       {payments.isPending && <Loading label="读取付款单…" />}
       {payments.isError && <ErrorNote error={payments.error} />}
@@ -1107,7 +1191,7 @@ function PaymentPanel({
           {payments.data.length === 0 ? (
             <EmptyState>还没创建付款单 —— 创建付款单只校验「已收票 + 有有效发票」；三单匹配在付款那一刻才跑。</EmptyState>
           ) : (
-            <Table head={["第几次", "金额", "已退", "状态", "创建时间", "付款时间", "失败原因"]}>
+            <Table caption="付款与退款记录" dense head={["第几次", "金额", "已退", "状态", "创建时间", "付款时间", "失败原因"]}>
               {payments.data.map((payment) => (
                 <Row key={payment.id}>
                   <Cell>第 {payment.attempt_no} 次</Cell>
@@ -1134,9 +1218,9 @@ function PaymentPanel({
                       {PAYMENT_STATUS_LABEL[payment.status]}
                     </Badge>
                   </Cell>
-                  <Cell>{new Date(payment.created_at).toLocaleString()}</Cell>
+                  <Cell>{formatDateTime(payment.created_at)}</Cell>
                   <Cell>
-                    {payment.paid_at ? new Date(payment.paid_at).toLocaleString() : "—"}
+                    {payment.paid_at ? formatDateTime(payment.paid_at) : "—"}
                   </Cell>
                   <Cell>{payment.failure_reason ?? "—"}</Cell>
                 </Row>
@@ -1148,7 +1232,16 @@ function PaymentPanel({
             {canWrite && status === "INVOICED" && !active && (
               <Button
                 disabled={create.isPending}
-                onClick={() => create.mutate(createKey, { onError: rotateCreateKey })}
+                onClick={() =>
+                  create.mutate(createKey, {
+                    // 成功后换一把新键：下一张付款单是新动作。
+                    // 失败时**不换** —— 超时后的重试必须复用同一把，才叫幂等。
+                    onSuccess: () => {
+                      rotateCreateKey();
+                      toast.success("付款单已创建，可以执行付款");
+                    },
+                  })
+                }
               >
                 {create.isPending ? "创建中…" : "创建付款单"}
               </Button>
@@ -1158,17 +1251,33 @@ function PaymentPanel({
               <>
                 <Button
                   disabled={pay.isPending}
-                  onClick={() =>
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `执行付款 ${formatFen(active.amount_fen)}？`,
+                      description: (
+                        <>
+                          <p>付款会占用预算：先确认三单匹配通过，再点这里。</p>
+                          <p className="text-muted">
+                            金额与收款方以发票为准；服务端付款那一刻还会再复核一次。
+                          </p>
+                        </>
+                      ),
+                      confirmLabel: "确认付款",
+                    });
+                    if (!ok) return;
                     pay.mutate(
+                      { paymentId: active.id, version, idempotencyKey: payKey },
                       {
-                        paymentId: active.id,
-                        version,
-                        idempotencyKey: payKey,
+                        // 成功后换一把：下一笔付款是新动作。失败时保持同一把，
+                        // 超时重试才会被服务端认成"同一件事"。
+                        onSuccess: () => {
+                          rotatePayKey();
+                          toast.success("付款完成，预留差额已释放");
+                        },
+                        onError: (error) => toast.error((error as Error).message),
                       },
-                      // 付款失败（例如匹配没过）之后换键：用户改完发票再付是新的一次动作
-                      { onError: rotatePayKey },
-                    )
-                  }
+                    );
+                  }}
                 >
                   {pay.isPending ? "付款中…" : `执行付款（${formatFen(active.amount_fen)}）`}
                 </Button>
@@ -1176,12 +1285,9 @@ function PaymentPanel({
                   variant="ghost"
                   disabled={fail.isPending}
                   onClick={() => {
-                    const reason = window.prompt(
-                      "标记失败的原因（例如「银行退回：账号不符」）：",
-                      "银行退回",
-                    );
-                    if (!reason) return;
-                    fail.mutate({ paymentId: active.id, reason });
+                    setFormError(null);
+                    setFailReason("银行退回");
+                    setMode("fail");
                   }}
                 >
                   标记付款失败
@@ -1194,38 +1300,13 @@ function PaymentPanel({
                 variant="ghost"
                 disabled={refund.isPending}
                 onClick={() => {
-                  // 金额与原因都走 prompt：退款是低频动作，为一个表单单开一页不划算，
-                  // 但**两个数都由后端复核**（超退 422、并发 409），界面只是输入口。
-                  const raw = window.prompt(
-                    `本次退多少（元）？可退 ${fenToYuan(refundable)} 元`,
-                    fenToYuan(refundable),
-                  );
-                  if (raw === null) return;
-                  let amount: number;
-                  try {
-                    amount = yuanToFen(raw);
-                  } catch {
-                    window.alert("金额格式不对：最多两位小数");
-                    return;
-                  }
-                  if (amount <= 0) {
-                    window.alert("退款金额必须大于 0");
-                    return;
-                  }
-                  if (amount > refundable) {
-                    window.alert(`最多可退 ${fenToYuan(refundable)} 元`);
-                    return;
-                  }
-                  const reason = window.prompt("退款原因（可留空）：", "");
-                  if (reason === null) return;
-                  refund.mutate({
-                    paymentId: paidOne.id,
-                    amount_fen: amount,
-                    reason: reason.trim() || null,
-                  });
+                  setFormError(null);
+                  setRefundYuan(fenToYuan(refundable));
+                  setRefundReason("");
+                  setMode("refund");
                 }}
               >
-                {refund.isPending ? "退款中…" : `退款（可退 ${formatFen(refundable)}）`}
+                退款（可退 {formatFen(refundable)}）
               </Button>
             )}
 
@@ -1233,18 +1314,178 @@ function PaymentPanel({
               <Button
                 variant="ghost"
                 disabled={close.isPending}
-                onClick={() => close.mutate({ version })}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "归档这笔申请？",
+                    description: (
+                      <>
+                        <p>归档后这笔单子进入终态，不能再付款、退款或改动。</p>
+                        <p className="text-muted">预算与流水都已经落账，归档只是收尾。</p>
+                      </>
+                    ),
+                    confirmLabel: "归档",
+                  });
+                  if (!ok) return;
+                  close.mutate(
+                    { version },
+                    {
+                      onSuccess: () => toast.success("已归档"),
+                      onError: (error) => toast.error((error as Error).message),
+                    },
+                  );
+                }}
               >
                 {close.isPending ? "归档中…" : "归档（终态）"}
               </Button>
             )}
 
             {!canWrite && (
-              <span className="text-xs text-muted">
-                付款与归档需要 <span className="font-mono">FINANCE</span> 角色。
-              </span>
+              <span className="text-xs text-muted">付款与归档由财务角色操作。</span>
             )}
           </div>
+
+          {/* 退款：金额与原因写在页面里，可退上限就在旁边；确认对话框再复述一遍数字 */}
+          {mode === "refund" && paidOne && (
+            <div className="mt-3 rounded-md border border-line bg-section/60 p-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <Field label="退款金额（元）" className="w-40">
+                  <Input
+                    className="text-right"
+                    inputMode="decimal"
+                    value={refundYuan}
+                    onChange={(event) => setRefundYuan(event.target.value)}
+                  />
+                </Field>
+                <Field label="退款原因" className="min-w-56 flex-1" hint="可留空；会写进流水。">
+                  <Input
+                    value={refundReason}
+                    onChange={(event) => setRefundReason(event.target.value)}
+                    maxLength={500}
+                    placeholder="例如：数量少发 2 件"
+                  />
+                </Field>
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                可退上限 {formatFen(refundable)}；退款会冲正已花预算，不能撤销。
+              </p>
+              {formError && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  {formError}
+                </p>
+              )}
+              <div className="mt-3 flex items-center gap-3">
+                <Button
+                  disabled={refund.isPending}
+                  onClick={async () => {
+                    setFormError(null);
+                    let amount: number;
+                    try {
+                      amount = yuanToFen(refundYuan);
+                    } catch {
+                      setFormError("金额格式不对：最多两位小数");
+                      return;
+                    }
+                    if (amount <= 0) {
+                      setFormError("退款金额必须大于 0");
+                      return;
+                    }
+                    if (amount > refundable) {
+                      setFormError(`最多可退 ${fenToYuan(refundable)} 元`);
+                      return;
+                    }
+                    const ok = await confirm({
+                      title: `确认退款 ${formatFen(amount)}？`,
+                      description: (
+                        <>
+                          <p>这笔钱会从已花预算里冲正，流水会记一条退款。</p>
+                          <p className="text-muted">
+                            退回之后还可退 {formatFen(refundable - amount)}。
+                          </p>
+                        </>
+                      ),
+                      confirmLabel: "确认退款",
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    refund.mutate(
+                      {
+                        paymentId: paidOne.id,
+                        amount_fen: amount,
+                        reason: refundReason.trim() || null,
+                      },
+                      {
+                        onSuccess: (result) => {
+                          setMode(null);
+                          toast.success(`已退款 ${formatFen(result.amount_fen)}`);
+                        },
+                        onError: (error) => {
+                          setFormError((error as Error).message);
+                          toast.error((error as Error).message);
+                        },
+                      },
+                    );
+                  }}
+                >
+                  {refund.isPending ? "退款中…" : "确认退款"}
+                </Button>
+                <button
+                  type="button"
+                  className="text-sm text-muted hover:underline"
+                  onClick={() => setMode(null)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 标记失败：原因要能写清楚，不能塞进一个 prompt 里 */}
+          {mode === "fail" && active && (
+            <div className="mt-3 rounded-md border border-line bg-section/60 p-3">
+              <Field label="失败原因" hint="会显示在付款记录里，也会写进审计。">
+                <Input
+                  value={failReason}
+                  onChange={(event) => setFailReason(event.target.value)}
+                  maxLength={500}
+                />
+              </Field>
+              {formError && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  {formError}
+                </p>
+              )}
+              <div className="mt-3 flex items-center gap-3">
+                <Button
+                  disabled={fail.isPending}
+                  onClick={() => {
+                    if (!failReason.trim()) {
+                      setFormError("失败原因不能为空");
+                      return;
+                    }
+                    fail.mutate(
+                      { paymentId: active.id, reason: failReason.trim() },
+                      {
+                        onSuccess: () => {
+                          setMode(null);
+                          toast.success("已标记为付款失败，可以重新发起");
+                        },
+                        onError: (error) => toast.error((error as Error).message),
+                      },
+                    );
+                  }}
+                >
+                  {fail.isPending ? "提交中…" : "确认失败"}
+                </Button>
+                <button
+                  type="button"
+                  className="text-sm text-muted hover:underline"
+                  onClick={() => setMode(null)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
 
           {pay.isSuccess && (
             <div className="mt-3">
@@ -1275,7 +1516,7 @@ function PaymentPanel({
           {lastPaid && !pay.isSuccess && (
             <div className="mt-3">
               <HintNote>
-                已于 {new Date(lastPaid.paid_at ?? lastPaid.created_at).toLocaleString()} 付款
+                已于 {formatDateTime(lastPaid.paid_at ?? lastPaid.created_at)} 付款
                 {formatFen(lastPaid.amount_fen)}。
               </HintNote>
             </div>

@@ -14,7 +14,9 @@ import { Link } from "react-router-dom";
 
 import { useMe } from "../api/hooks/useAuth";
 import { useSuppliers } from "../api/hooks/useCatalog";
+import { formatDate } from "../lib/datetime";
 import {
+  Badge,
   Card,
   Cell,
   EmptyState,
@@ -24,6 +26,16 @@ import {
   Row,
   Table,
 } from "../components/ui";
+
+/** 30 天内到期要让人看见 —— 这条控制靠"查询时过滤"，拦得住过期，
+ * 但拦不住"下周就过期"。放在列表上，采购在选供应商时就能看到。 */
+function expiryBadge(value: string | null | undefined) {
+  if (!value) return null;
+  const days = Math.floor((new Date(value).getTime() - Date.now()) / 86_400_000);
+  if (days < 0) return <Badge tone="danger">已过期</Badge>;
+  if (days <= 30) return <Badge tone="warning">{days} 天后到期</Badge>;
+  return null;
+}
 
 export default function SupplierList() {
   const suppliers = useSuppliers();
@@ -68,13 +80,14 @@ export default function SupplierList() {
         )}
 
         {suppliers.data && suppliers.data.length > 0 && (
-          <Table head={["编码", "名称", "资质到期"]}>
+          <Table caption="合格供应商" sticky dense head={["编码", "名称", "资质到期"]}>
             {suppliers.data.map((supplier) => (
               <Row key={supplier.id}>
                 <Cell className="font-mono text-muted">{supplier.code}</Cell>
                 <Cell>{supplier.name}</Cell>
                 <Cell className="text-muted">
-                  {supplier.qualification_expires_at?.slice(0, 10) ?? "—"}
+                  {formatDate(supplier.qualification_expires_at) ?? "—"}
+                  {expiryBadge(supplier.qualification_expires_at)}
                 </Cell>
               </Row>
             ))}

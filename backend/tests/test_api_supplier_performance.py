@@ -1,0 +1,268 @@
+"""供应商绩效接口（M19 / 阶段 6.1）。
+
+只测"接线对不对"：口径本身在 `tests/test_supplier_performance.py` 里用纯函数测，
+这里造一组真实的行（订单 5 天前下、3 天前收、验收 9/10、同行报价 12 万 vs 中标 10 万），
+确认接口把它们拼成看板要的那几个数。
+
+为什么直接写库而不是走全流程：走到"已收货"要先审批 + 定标 + 下单 + 收货四步，
+那四步的回归在 `test_api_fulfillment.py` 里已经有了；这里再造一遍只会让本用例
+慢 3 倍，却在别人改审批链时替别人红。
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import delete, select
+
+from app.database import SessionFactory
+from app.infrastructure.records.catalog import (
+    DepartmentRecord,
+    PurchaseCategoryRecord,
+    SupplierRecord,
+)
+from app.infrastructure.records.fulfillment import (
+    GoodsReceiptLineRecord,
+    GoodsReceiptRecord,
+    PurchaseOrderLineRecord,
+    PurchaseOrderRecord,
+)
+from app.infrastructure.records.purchase import PurchaseRequestRecord
+from app.infrastructure.records.sourcing import QuotationRecord
+from tests.conftest import login_as
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+async def performance_world(
+    admin_client: AsyncClient, user_factory
+) -> AsyncIterator[dict[str, object]]:
+    """建一家供应商 + 一个部门/品类 + 一张申请/订单/收货单/两条报价。"""
+    stamp = uuid.uuid4().hex[:8].upper()
+
+    department = await admin_client.post(
+        "/api/v1/admin/departments",
+        json={"code": f"PERF-{stamp}", "name": f"绩效部 {stamp}"},
+    )
+    assert department.status_code == 201, department.text
+    category = await admin_client.post(
+        "/api/v1/admin/categories",
+        json={
+            "name": f"绩效品类 {stamp}",
+            "code": f"PERFCAT-{stamp}",
+            "form_schema": {},
+            "approval_policy": {
+                "steps": [
+                    {
+                        "order": 1,
+                        "role": "DEPT_MANAGER",
+                        "mode": "SINGLE",
+                        "when": {"gte": ["amount_fen", 0]},
+                    }
+                ]
+            },
+        },
+    )
+    assert category.status_code == 201, category.text
+
+    supplier = await admin_client.post(
+        "/api/v1/admin/suppliers",
+        json={
+            "name": f"绩效供应商 {stamp}",
+            "code": f"SP-{stamp}",
+            # 10 天后到期 → EXPIRING（提醒窗口是 30 天）
+            "qualification_expires_at": (
+                datetime.now(UTC) + timedelta(days=10)
+            ).isoformat(),
+        },
+    )
+    assert supplier.status_code == 201, supplier.text
+    supplier_row = supplier.json()
+
+    peer = await admin_client.post(
+        "/api/v1/admin/suppliers",
+        json={"name": f"同行 {stamp}", "code": f"PEER-{stamp}"},
+    )
+    assert peer.status_code == 201, peer.text
+    peer_row = peer.json()
+
+    requester = await user_factory(roles=["REQUESTER"])
+    me = await admin_client.get("/api/v1/auth/me")
+    assert me.status_code == 200, me.text
+    admin_id = uuid.UUID(me.json()["id"])
+
+    async with SessionFactory() as session:
+        department_row = (
+            await session.execute(
+                select(DepartmentRecord).where(DepartmentRecord.code == f"PERF-{stamp}")
+            )
+        ).scalar_one()
+        category_row = (
+            await session.execute(
+                select(PurchaseCategoryRecord).where(
+                    PurchaseCategoryRecord.code == f"PERFCAT-{stamp}"
+                )
+            )
+        ).scalar_one()
+
+        now = datetime.now(UTC)
+        request = PurchaseRequestRecord(
+            code=f"PR-PERF-{stamp}",
+            requester_id=requester.id,
+            department_id=department_row.id,
+            category_id=category_row.id,
+            title=f"绩效抽样单 {stamp}",
+            amount_total=100_000,
+            status="PAID",
+            version=1,
+            form_data={},
+        )
+        session.add(request)
+        await session.flush()
+
+        order = PurchaseOrderRecord(
+            request_id=request.id,
+            supplier_id=uuid.UUID(supplier_row["id"]),
+            order_no=f"PO-{stamp}",
+            amount=100_000,
+            status="RECEIVED",
+            created_by=admin_id,
+            ordered_at=now - timedelta(days=5),
+        )
+        session.add(order)
+        await session.flush()
+        order_line = PurchaseOrderLineRecord(
+            order_id=order.id,
+            item_id=uuid.uuid4(),
+            line_no=1,
+            name="绩效物料",
+            spec=None,
+            quantity=10,
+            unit_price=10_000,
+            amount=100_000,
+        )
+        session.add(order_line)
+        receipt = GoodsReceiptRecord(
+            request_id=request.id,
+            order_id=order.id,
+            receiver_id=requester.id,
+            status="RECEIVED",
+            note=None,
+            received_at=now - timedelta(days=3),
+        )
+        session.add(receipt)
+        await session.flush()
+        session.add(
+            GoodsReceiptLineRecord(
+                receipt_id=receipt.id,
+                order_line_id=order_line.id,
+                accepted_quantity=9,
+            )
+        )
+        # 同行报 12 万，这家中标 10 万 → 偏离度 (10-12)/12 = -0.1667
+        session.add(
+            QuotationRecord(
+                request_id=request.id,
+                supplier_id=uuid.UUID(supplier_row["id"]),
+                amount=100_000,
+                currency="CNY",
+                status="SELECTED",
+                created_by=admin_id,
+                valid_until=None,
+            )
+        )
+        session.add(
+            QuotationRecord(
+                request_id=request.id,
+                supplier_id=uuid.UUID(peer_row["id"]),
+                amount=120_000,
+                currency="CNY",
+                status="SUBMITTED",
+                created_by=admin_id,
+                valid_until=None,
+            )
+        )
+        await session.commit()
+        request_id = request.id
+        order_id = order.id
+
+    try:
+        yield {"stamp": stamp, "supplier": supplier_row, "requester": requester}
+    finally:
+        async with SessionFactory() as session:
+            await session.execute(
+                delete(GoodsReceiptRecord).where(GoodsReceiptRecord.order_id == order_id)
+            )
+            await session.execute(
+                delete(PurchaseOrderRecord).where(PurchaseOrderRecord.id == order_id)
+            )
+            await session.execute(
+                delete(PurchaseRequestRecord).where(PurchaseRequestRecord.id == request_id)
+            )
+            await session.execute(
+                delete(SupplierRecord).where(
+                    SupplierRecord.id.in_(
+                        [uuid.UUID(supplier_row["id"]), uuid.UUID(peer_row["id"])]
+                    )
+                )
+            )
+            await session.execute(
+                delete(DepartmentRecord).where(DepartmentRecord.id == department_row.id)
+            )
+            await session.execute(
+                delete(PurchaseCategoryRecord).where(
+                    PurchaseCategoryRecord.id == category_row.id
+                )
+            )
+            await session.commit()
+
+
+async def test_performance_aggregates_delivery_acceptance_and_price(
+    performance_world: dict[str, object], admin_client: AsyncClient
+) -> None:
+    supplier = performance_world["supplier"]
+    stamp = performance_world["stamp"]
+    assert isinstance(supplier, dict)
+
+    response = await admin_client.get(f"/api/v1/suppliers/{supplier['id']}/performance")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["supplier_code"] == f"SP-{stamp}"
+    assert body["delivery"]["order_count"] == 1
+    assert body["delivery"]["delivered_count"] == 1
+    assert body["delivery"]["avg_days"] == 2.0
+    assert body["delivery"]["undelivered_alert_count"] == 0
+    assert body["accepted_quantity"] == 9
+    assert body["ordered_quantity"] == 10
+    assert body["acceptance_rate"] == 0.9
+    # 中标 10 万 vs 同行 12 万
+    assert body["price_deviation"] == -0.1667
+    assert body["peer_quote_count"] == 1
+    assert body["qualification_state"] == "EXPIRING"
+    assert body["days_until_expiry"] in (9, 10)
+    assert len(body["orders"]) == 1
+    assert body["orders"][0]["delivery_days"] == 2.0
+
+
+async def test_performance_is_not_visible_to_requesters(
+    performance_world: dict[str, object], admin_client: AsyncClient
+) -> None:
+    supplier = performance_world["supplier"]
+    requester = performance_world["requester"]
+    assert isinstance(supplier, dict)
+
+    await login_as(admin_client, requester)
+    response = await admin_client.get(f"/api/v1/suppliers/{supplier['id']}/performance")
+    # 里面有同行报价与中标价的差额，申请人看到等于把比价底牌摊开
+    assert response.status_code == 403, response.text
+
+
+async def test_unknown_supplier_is_404(admin_client: AsyncClient) -> None:
+    response = await admin_client.get(f"/api/v1/suppliers/{uuid.uuid4()}/performance")
+    assert response.status_code == 404, response.text

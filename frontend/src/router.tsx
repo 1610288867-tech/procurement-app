@@ -16,6 +16,7 @@ import { BUDGET_ROLES, FULFILLMENT_ROLES } from "./lib/roles";
 import Chat from "./pages/Chat";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
+import NotFound from "./pages/NotFound";
 import Fulfillment from "./pages/Fulfillment";
 import SupplierList from "./pages/SupplierList";
 import TaskDetail from "./pages/approver/TaskDetail";
@@ -29,6 +30,7 @@ import AdminKnowledge from "./pages/admin/Knowledge";
 import AdminPolicyCoverage from "./pages/admin/PolicyCoverage";
 import AdminAgentRuns from "./pages/admin/AgentRuns";
 import AdminSuppliers from "./pages/admin/Suppliers";
+import AdminSupplierPerformance from "./pages/admin/SupplierPerformance";
 import BudgetBoard from "./pages/finance/BudgetBoard";
 
 export default function AppRoutes() {
@@ -188,6 +190,19 @@ export default function AppRoutes() {
           </RequireAuth>
         }
       />
+      {/* 供应商绩效（阶段 6.2）：采购/财务/管理员。
+          里面有同行报价与中标价的差额 —— 申请人看到等于摊开比价底牌。 */}
+      <Route
+        path="/admin/supplier-performance"
+        element={
+          <RequireAuth roles={["ADMIN", "PROCUREMENT", "FINANCE"]}>
+            <AdminSupplierPerformance />
+          </RequireAuth>
+        }
+      />
+      {/* 兜底：地址打错 / 链接过期时给一条回去的路。
+          放在最后一行，React Router 按顺序匹配，前面的具体路径优先。 */}
+      <Route path="*" element={<NotFound />} />
     </Routes>
   );
 }

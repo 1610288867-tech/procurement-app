@@ -14,6 +14,7 @@ import {
   useDepartments,
 } from "../../api/hooks/useCatalog";
 import { fenToYuan, formatFen, yuanToFen } from "../../lib/money";
+import { useToast } from "../../components/Feedback";
 import {
   Button,
   Card,
@@ -41,6 +42,7 @@ export default function AdminBudgets() {
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [amountYuan, setAmountYuan] = useState("1000");
   const [localError, setLocalError] = useState<string | null>(null);
+  const toast = useToast();
 
   const departmentName = new Map(
     (departments.data ?? []).map((item) => [item.id, item.name]),
@@ -49,6 +51,12 @@ export default function AdminBudgets() {
     (categories.data ?? []).map((item) => [item.id, item.name]),
   );
 
+  const masterPending = departments.isPending || categories.isPending;
+  const masterError = departments.error ?? categories.error;
+  const masterEmpty =
+    !masterPending &&
+    !masterError &&
+    ((departments.data?.length ?? 0) === 0 || (categories.data?.length ?? 0) === 0);
   const ready = (departments.data?.length ?? 0) > 0 && (categories.data?.length ?? 0) > 0;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -71,7 +79,12 @@ export default function AdminBudgets() {
         year: Number(year),
         amount_fen: amountFen,
       },
-      { onSuccess: () => setAmountYuan("1000") },
+      {
+        onSuccess: () => {
+          setAmountYuan("1000");
+          toast.success("预算已保存");
+        },
+      },
     );
   }
 
@@ -83,8 +96,17 @@ export default function AdminBudgets() {
         breadcrumb={[{ label: "首页", to: "/" }, { label: "管理员" }, { label: "预算" }]}
       />
 
+      {createBudget.isError && (
+        <div className="mb-4">
+          <ErrorNote error={createBudget.error} />
+        </div>
+      )}
       <Card title="新增预算">
-        {!ready && (
+        {/* 三种"没有下拉项"的原因必须分开说：还在加载 / 接口失败 / 真的没配主数据。
+            混成一句"先要有部门"会把接口失败说成用户没配置。 */}
+        {masterPending && <Loading label="读取部门与品类…" />}
+        {masterError && <ErrorNote error={masterError} />}
+        {masterEmpty && (
           <div className="mb-4">
             <HintNote>先要有至少一个部门和采购品类，才能配预算。</HintNote>
           </div>
@@ -147,15 +169,13 @@ export default function AdminBudgets() {
         </form>
 
         <p className="mt-3 text-xs text-muted">
-          填 1000 元 → 请求体发 <code className="font-mono">100000</code>（分）→
-          库里也是 <code className="font-mono">100000</code>。
+          金额按「元」填，系统会换算成「分」存库；总额、已预留、已花与可用都会在这里显示。
         </p>
         {localError && (
           <p className="mt-3 rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">
             {localError}
           </p>
         )}
-        <ErrorNote error={createBudget.error} />
       </Card>
 
       <Card title="预算列表">
@@ -168,6 +188,9 @@ export default function AdminBudgets() {
 
         {budgets.data && budgets.data.length > 0 && (
           <Table
+            caption="预算列表"
+            sticky
+            dense
             head={[
               "部门",
               "品类",

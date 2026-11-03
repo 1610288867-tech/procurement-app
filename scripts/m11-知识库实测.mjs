@@ -569,7 +569,11 @@ async function main() {
       const input = document.querySelector('[data-testid=chat-input]');
       const send = document.querySelector('[data-testid=chat-send]');
       if (!input || !send) return { error: 'no-input-or-send' };
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      // 输入框从 <input> 换成了 <textarea>（Chat.tsx 2026-10-31）：
+      // 写死 HTMLInputElement 的 setter 会在 textarea 上抛 TypeError: Illegal invocation，
+      // 所以按元素自己的原型取 —— 换哪种控件都不必再改这一行。
+      const setter = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(input).constructor.prototype, 'value').set;
       setter.call(input, ${JSON.stringify(question)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
       if (input.value !== ${JSON.stringify(question)}) {
@@ -819,11 +823,18 @@ async function main() {
     //   ② 页面上第 1 轮（问 + 答）还在，且有第 3 轮追问；
     //   ③ 服务端那个会话里，两问两答成对齐全，且**第 1 轮的回答带着引用来源**
     //      （那是验收 3 拿到的回答，必须原样留在会话里）。
-    const firstTurnKept = turns?.[0]?.question === QUESTION_HIT
-      && (turns?.[0]?.answer ?? "").trim().length > 0;
-    const followUpLanded = turns?.length === 3
-      && turns[2].question === QUESTION_FOLLOW_UP
-      && (turns[2].answer ?? "").trim().length > 0;
+    // Chat.tsx 2026-10-31 起把"历史回放"和"当前问答"分成两块：
+    // 点开旧会话，旧内容进 `[data-testid=chat-history]`（只读），
+    // `[data-testid=chat-turn]` 只放这次新问的一轮 —— 刻意不混，
+    // 否则"取第一个 chat-answer"会拿到旧回答，看起来像流式没生效。
+    // 所以这里分开断言：旧内容在 history 里、新追问在 turns 里。
+    const historyShown = await evaluate(`(function () {
+      const panel = document.querySelector('[data-testid=chat-history]');
+      return panel ? panel.innerText.indexOf(${JSON.stringify(QUESTION_HIT)}) >= 0 : false;
+    })()`);
+    const followUpLanded = turns?.length === 1
+      && turns[0].question === QUESTION_FOLLOW_UP
+      && (turns[0].answer ?? "").trim().length > 0;
     const historyIntact = !messages?.error
       && messages.questions.includes(QUESTION_HIT)
       && messages.questions.includes(QUESTION_FOLLOW_UP)
@@ -832,10 +843,10 @@ async function main() {
       && messages.answers[0].sources >= 1;
 
     check(
-      opened === "clicked" && firstTurnKept && followUpLanded && historyIntact,
+      opened === "clicked" && historyShown && followUpLanded && historyIntact,
       "【验收 6】在会话列表里点开验收 3 的会话 → 追问落在同一个会话，历史（我问 + 助手回答）都在",
       `点开=${opened} 当前会话=${sessionId8}…；追问=「${QUESTION_FOLLOW_UP}」；`
-        + `页面上 ${turns?.length} 轮问答（第 1 轮的问题与回答仍在=${firstTurnKept}）；`
+        + `历史面板里有第 1 轮=${historyShown}；当前问答 ${turns?.length} 轮；`
         + `会话内消息 ${messages?.count} 条（${(messages?.roles ?? []).join("/")}），`
         + `问句=${JSON.stringify((messages?.questions ?? []).map((q) => flat(q, 26)))}，`
         + `回答=${JSON.stringify((messages?.answers ?? []).map(

@@ -28,8 +28,8 @@
  * ============================ 删除为什么有二次确认 ============================
  * 删除是**软删除**（后端留痕、磁盘文件不删），但在界面上它就是"这条没了"。
  * 用户对着一个文件点一下按钮就让它消失、且**没有撤销入口**，
- * 那是很容易误触的操作 —— 所以用原生 `confirm()` 挡一下。
- * 不自己写模态框：这里只需要一个"你确定吗"，引一套弹窗组件不值得。
+ * 那是很容易误触的操作 —— 所以用站内的确认对话框挡一下：
+ * 标题写清删哪个文件，正文写清"列表里消失、时间线留痕、磁盘不删"。
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -49,6 +49,8 @@ import {
   useUploadAttachment,
 } from "../api/hooks/useAttachments";
 import { api } from "../api/client";
+import { formatDateTime } from "../lib/datetime";
+import { useConfirm, useToast } from "./Feedback";
 import { Button, ErrorNote, Loading, Select } from "./ui";
 
 /** 与后端 `domain/attachments.py` 的上限一致。**改一处就要改两处**，所以放在这里显眼处。 */
@@ -111,6 +113,8 @@ export function AttachmentSection({
   const attachments = useAttachments(requestId);
   const upload = useUploadAttachment(requestId);
   const remove = useDeleteAttachment(requestId);
+  const confirm = useConfirm();
+  const toast = useToast();
 
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [kind, setKind] = useState<AttachmentKind>("QUOTATION");
@@ -182,14 +186,26 @@ export function AttachmentSection({
     );
   }
 
-  function confirmDelete(row: Attachment) {
+  async function confirmDelete(row: Attachment) {
     setLocalError(null);
-    const ok = window.confirm(
-      `确定删除附件「${row.original_filename}」吗？\n\n` +
-        "删除后列表里不再显示（服务端保留审计痕迹，时间线会记一条「删除附件」）。",
-    );
+    const ok = await confirm({
+      title: `删除附件「${row.original_filename}」？`,
+      description: (
+        <>
+          <p>删除后列表里不再显示。</p>
+          <p className="text-muted">
+            服务端保留审计痕迹：时间线会记一条「删除附件」，磁盘上的文件也不会被删。
+          </p>
+        </>
+      ),
+      confirmLabel: "删除",
+      danger: true,
+    });
     if (!ok) return;
-    remove.mutate(row.id);
+    remove.mutate(row.id, {
+      onSuccess: () => toast.success("附件已删除"),
+      onError: (error) => toast.error((error as Error).message),
+    });
   }
 
   async function download(row: Attachment) {
@@ -277,7 +293,7 @@ export function AttachmentSection({
               </span>
               <span className="font-mono text-xs text-faint">{formatSize(row.size_bytes)}</span>
               <span className="font-mono text-xs text-faint">
-                {row.created_at.slice(0, 16).replace("T", " ")}
+                {formatDateTime(row.created_at)}
               </span>
               <button
                 type="button"

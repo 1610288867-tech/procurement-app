@@ -16,6 +16,7 @@
  */
 
 import type { ApprovalRole, ApprovalTask } from "../api/client";
+import { formatDateTime } from "../lib/datetime";
 import { TaskStatusBadge } from "./ui";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -131,7 +132,7 @@ export function ApprovalTimeline({
                     <li key={task.id} className="text-xs text-muted">
                       {task.status === "APPROVED" ? "通过" : "驳回"}
                       {task.comment ? `：${task.comment}` : "（无意见）"}
-                      {task.decided_at ? ` · ${task.decided_at.slice(0, 16).replace("T", " ")}` : ""}
+                      {task.decided_at ? ` · ${formatDateTime(task.decided_at)}` : ""}
                     </li>
                   ))}
                 </ul>

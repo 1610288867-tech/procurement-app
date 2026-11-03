@@ -1,0 +1,110 @@
+"""供应商绩效的取数（M19 / 阶段 6.1）。
+
+**只取数，不算账**：口径全部在 `app/domain/supplier_performance.py` 里，
+这里只负责把四组原始事实捞出来 —— 交付时间、验收数量、下单数量、同行报价。
+算账放领域层的好处是可以拿纯函数测边界（时间倒挂、分母为 0、只有一家报价），
+不必每次都造库。
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infrastructure.records.fulfillment import (
+    GoodsReceiptLineRecord,
+    GoodsReceiptRecord,
+    PurchaseOrderLineRecord,
+    PurchaseOrderRecord,
+)
+from app.infrastructure.records.sourcing import QuotationRecord
+
+
+class SupplierPerformanceRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def orders_of(self, supplier_id: uuid.UUID) -> Sequence[dict[str, Any]]:
+        """这家供应商的全部订单，连同收货时间（未收货的 `received_at` 为 None）。"""
+        stmt = (
+            select(
+                PurchaseOrderRecord.id,
+                PurchaseOrderRecord.request_id,
+                PurchaseOrderRecord.order_no,
+                PurchaseOrderRecord.amount,
+                PurchaseOrderRecord.ordered_at,
+                GoodsReceiptRecord.received_at,
+            )
+            .outerjoin(
+                GoodsReceiptRecord, GoodsReceiptRecord.order_id == PurchaseOrderRecord.id
+            )
+            .where(PurchaseOrderRecord.supplier_id == supplier_id)
+            .order_by(PurchaseOrderRecord.ordered_at.desc())
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            {
+                "order_id": row[0],
+                "request_id": row[1],
+                "order_no": row[2],
+                "amount_fen": row[3],
+                "ordered_at": row[4],
+                "received_at": row[5],
+            }
+            for row in rows
+        ]
+
+    async def quantities(self, supplier_id: uuid.UUID) -> tuple[int, int]:
+        """(验收合格数量合计, 下单数量合计)。
+
+        两个合计都按"这家的全部订单"取，分母相同 —— 否则一张单没收货就会
+        把合格率整体拉低，而那反映的是"还没到货"，不是"货不合格"。
+        """
+        ordered_stmt = (
+            select(func.coalesce(func.sum(PurchaseOrderLineRecord.quantity), 0))
+            .join(
+                PurchaseOrderRecord,
+                PurchaseOrderRecord.id == PurchaseOrderLineRecord.order_id,
+            )
+            .where(PurchaseOrderRecord.supplier_id == supplier_id)
+        )
+        accepted_stmt = (
+            select(func.coalesce(func.sum(GoodsReceiptLineRecord.accepted_quantity), 0))
+            .join(
+                GoodsReceiptRecord,
+                GoodsReceiptRecord.id == GoodsReceiptLineRecord.receipt_id,
+            )
+            .join(
+                PurchaseOrderRecord,
+                PurchaseOrderRecord.id == GoodsReceiptRecord.order_id,
+            )
+            .where(PurchaseOrderRecord.supplier_id == supplier_id)
+        )
+        ordered = int((await self._session.execute(ordered_stmt)).scalar() or 0)
+        accepted = int((await self._session.execute(accepted_stmt)).scalar() or 0)
+        return accepted, ordered
+
+    async def peer_quotes(
+        self, supplier_id: uuid.UUID
+    ) -> Sequence[dict[str, Any]]:
+        """这家中过标的那些申请里，**其他供应商**的报价。
+
+        只比"同一轮询价"，不跨申请比 —— 不同申请的需求不同，
+        跨轮比出来的偏离度没有业务含义。
+        """
+        winners = select(PurchaseOrderRecord.request_id).where(
+            PurchaseOrderRecord.supplier_id == supplier_id
+        )
+        stmt = select(QuotationRecord.request_id, QuotationRecord.amount).where(
+            QuotationRecord.request_id.in_(winners),
+            QuotationRecord.supplier_id != supplier_id,
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [{"request_id": row[0], "amount_fen": row[1]} for row in rows]
+
+
+__all__ = ["SupplierPerformanceRepository"]
