@@ -6,9 +6,9 @@
 > ⚠️ **读法**：每条都标了验证状态。
 > **`✅ 已执行验证`** = 本文档作者在本机实跑过；
 > **`⚠️ 未执行`** = 命令写法有依据（脚本自身或官方文档），但本次未跑，第一次用请留意输出。
-> **文档里的步骤不构成执行授权** —— 删数据、改环境这类操作仍按 [AGENTS.md](AGENTS.md) 第二章。
+> **文档里的步骤不构成执行授权** —— 删数据、改环境这类操作仍按 [AGENTS.md](AGENTS.md) 第三章 3.2 节。
 >
-> 最后核实：2026-10-14
+> 最后核实：2026-10-31（2.1 的 14 步清单、浏览器脚本端口、2.6 head、`.env` 键数均按实测核对）
 
 ## 一、初始化与启动
 
@@ -44,17 +44,10 @@ cd D:\procurement-app
 
 ④ 浏览器打开 <http://localhost:5173>，登录：
 
-| 用户名 | 角色 | 部门 |
-| --- | --- | --- |
-| `admin` | `ADMIN` + `GM` | —（**没有部门，所以看不到「我的申请」**） |
-| `requester` | `REQUESTER` | 行政部 |
-| `dept-manager` | `DEPT_MANAGER` | 行政部 |
-| `dept-head` | `DEPT_HEAD` | 行政部 |
-| `procurement` | `PROCUREMENT` | 采购部 |
-| `finance` | `FINANCE` | 财务部 |
-| `receiver` | `RECEIVER` | 行政部 |
-
-口令统一 `Dev-Passw0rd!`（**仅本地合成数据**，换任何真实环境必须改）。
+**演示账号的唯一权威表在 [docs/domain/权限矩阵.md](docs/domain/权限矩阵.md) 第四节**
+（7 人 / 8 角色，`GM` 由 `ADMIN` 兼任；口令统一 `Dev-Passw0rd!`，仅本地合成数据，
+换任何真实环境必须改）。两个坑记住：`admin` **没有部门，所以看不到「我的申请」**；
+审批入口则所有人都有（含 `admin`）。
 `start.ps1` 开的那两个窗口**不要关**，关掉就等于停服务。
 
 ### 1.3 只起一半（✅ 已执行验证）
@@ -226,7 +219,7 @@ cd D:\procurement-app
 [7]  确保前后端在跑（不在就起，最多等 90 秒）
 [8]  真实服务冒烟 m6_smoke.py（19 项，跑完自清理）
 [9]  静默失败与接缝探针 regression_probes.py（22 项，跑完自清理）
-[10] 浏览器自检 浏览器自检.mjs（19 项，无窗口 Edge）
+[10] 浏览器自检 浏览器自检.mjs（22 项，无窗口 Edge）
 [11] 知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）
 [12] 窄屏自检 窄屏自检.mjs（20 项，375×812）
 [13] 知识库评测质量门禁（47 条 Golden QA，embedding 走 Ollama）
@@ -241,8 +234,8 @@ cd D:\procurement-app
 | 2 | 起 Ollama：`.\scripts\ollama.ps1 -Serve` | 第 13 步依赖它；没起会**明确报 embedding 调用失败**，不会悄悄退回哈希 |
 | 3 | 若 **8000 上是容器**（`docker ps` 里看得到 `procurement-api-1`），Ollama 要用 `-Serve -Container` | 容器默认连 `host.docker.internal:11434`，只听 `127.0.0.1` 时连不上 → 第 9 步**接缝⑧**拿到空回答变红（看起来像代码回归，其实只是监听地址） |
 
-**不要同时跑两个用浏览器的脚本**：`浏览器自检` / `知识库实测` / `窄屏自检` 各占一个固定调试端口
-（9332/9333/9334）。手动同时跑两个，后启动的会去驱动**前一个的浏览器**，
+**不要同时跑两个用浏览器的脚本**：`浏览器自检` / `窄屏自检` 共用调试端口 **9222**、
+`知识库实测` 用 **9333**。手动同时跑两个同端口脚本，后启动的会去驱动**前一个的浏览器**，
 症状是"页面里看到的和我点的不一样"，且极难定位（实测踩到过一次）。
 
 ### 2.2 手工分步跑（✅ 每条都执行验证过）
@@ -253,7 +246,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 pytest -m unit                # 纯函数，不连数据库，毫秒级（不带参数的默认档）
 pytest -m integration         # 需要 PostgreSQL 在跑
-pytest -m ""                  # 全量：680 passed
+pytest -m ""                  # 全量：889 passed
 ruff check app tests scripts  # scripts/ 里也有代码
 mypy app --ignore-missing-imports
 
@@ -300,9 +293,9 @@ Get-ChildItem "$appDir\infrastructure\repositories" -Recurse -Filter *.py |
 
 ```powershell
 cd D:\procurement-app
-node scripts\浏览器自检.mjs          # 19 项；自起无窗口 Edge（9332），不碰你自己的 Edge
+node scripts\浏览器自检.mjs          # 22 项；自起无窗口 Edge（9222），不碰你自己的 Edge
 node scripts\m11-知识库实测.mjs      # 6 项；自起 Edge（9333）
-node scripts\窄屏自检.mjs            # 20 项；自设视口 375×812（9334）
+node scripts\窄屏自检.mjs            # 20 项；自设视口 375×812（9222，**别与浏览器自检同时跑**）
 node scripts\m6-页面实测.mjs         # 51 项 + 截图；⚠️ 需外部已开好 9222 端口的 Edge
 
 cd backend
@@ -339,7 +332,7 @@ cd backend
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：c9d31e5a8f04
+.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：d8a4e71c2f36
 .\.venv\Scripts\python.exe -m alembic heads            # 应只有一个 head
 ```
 
@@ -470,7 +463,7 @@ docker compose stop        # 停库但保留数据
 | `scripts\回归验收.ps1` | **★ 一条命令 14 步回归，无开关，退出码 0 = 全过** |
 | `scripts\备份数据库.ps1` | `pg_dump` 全量 + gzip + 三重校验（落仓库外，默认留 14 份） |
 | `scripts\恢复演练.ps1` | 真恢复进临时库 + 逐表核对行数 + 自动 DROP（**备份没恢复过等于没有备份**）；`-Pitr` = 按时间点恢复演练（见 2.8） |
-| `scripts\浏览器自检.mjs` | 19 项浏览器验收（自起 Edge） |
+| `scripts\浏览器自检.mjs` | 22 项浏览器验收（自起 Edge） |
 | `scripts\m6-页面实测.mjs` | 51 项 + 截图（需外部 9222 Edge） |
 | `scripts\m11-知识库实测.mjs` | 6 项知识库全链路 |
 | `scripts\窄屏自检.mjs` | 20 项，375×812 |

@@ -5,9 +5,9 @@
 >
 > 交互式文档：后端跑起来后 <http://127.0.0.1:8000/docs>（OpenAPI 自动生成）
 >
-> **实测规模**：**59 条路径 / 70 个操作**（`app.openapi()["paths"]`，2026-10-14）
+> **实测规模**：**67 条路径 / 78 个操作**（`app.openapi()["paths"]`，2026-10-31 实测）
 >
-> 最后核实：2026-10-14
+> 最后核实：2026-10-31（按 openapi 全量路由清单逐组补齐）
 
 ## 一、通用约定
 
@@ -40,7 +40,9 @@
 | --- | --- | --- | --- |
 | `GET /api/v1/suppliers` | 合格供应商（只读；过滤**写死**，不含停用与资质过期） | **登录** | ✅ M1（2026-10-03 收口） |
 | `GET /api/v1/departments`、`/categories`、`/categories/{id}`、`/budgets/mine` | 主数据（只读；第三个**含整份审批策略**，第四个的部门**只从登录态推导**） | **登录** | ✅ M2（2026-10-03 收口） |
-| `/api/v1/admin/departments`、`/categories`、`/suppliers`、`/budgets` | 主数据写入与配置 | **`ADMIN`** | ✅ M3 |
+| `GET /api/v1/budgets`、`/budgets/transactions` | 预算看板与流水（**只读**） | **`FINANCE` / `ADMIN`** | ✅ M3 |
+| `/api/v1/admin/departments`、`/categories`、`/suppliers`、`/budgets` | 主数据写入与配置（含 `PUT /admin/categories/{id}/approval-policy`、`POST /admin/suppliers/{id}/disable`） | **`ADMIN`** | ✅ M3 |
+| `POST /api/v1/admin/users` | **建号端点**（脚本不再直连库建账号） | **`ADMIN`** | ✅ M16.1 |
 
 ## 四、采购申请与审批
 
@@ -77,6 +79,7 @@
 | `GET /api/v1/payments/queue` | 待付款队列（状态 = `INVOICED`） | **`FINANCE`** | ✅ 8.3 |
 | `POST /api/v1/requests/{id}/payments` | 创建付款单（`PENDING`，幂等；只校验"已收票 + 有有效发票"，**不跑匹配**） | **`FINANCE`** | ✅ 8.4 |
 | `POST /api/v1/payments/{id}/pay` | **执行付款**（触发三单匹配；条件更新抢付款权 → `SPEND` + `RELEASE` 两笔流水） | **`FINANCE`** | ✅ 8.4 |
+| `POST /api/v1/payments/{id}/refunds` | **退款冲正**（支持部分退：`refunded_fen` 累计，退满才 `REFUNDED`；幂等） | **`FINANCE`** | ✅ M16.2 |
 | `POST /api/v1/payments/{id}/fail` | 标记付款失败（`FAILED` 保留痕迹，**允许重新发起**） | **`FINANCE`** | ✅ 8.4 |
 | `GET /api/v1/payments/{id}`、`/api/v1/requests/{id}/payments` | 付款单详情 / 列表（含失败的尝试） | 登录 + 数据可见 | ✅ 8.4 |
 | `POST /api/v1/requests/{id}/close` | 归档（`PAID → CLOSED`，终态） | **`FINANCE`** | ✅ 8.4 |
@@ -89,6 +92,16 @@
 | `POST /api/v1/chat/confirm-draft` | **确认 Agent 准备的采购申请草稿**（见下） | 登录 | ✅ M12+ |
 | `GET /api/v1/chat/sessions`、`/sessions/{id}/messages` | 我的会话与历史消息（**只列自己的**） | 登录 | ✅ M11 |
 | `POST` / `GET /api/v1/admin/knowledge-docs`、`/{id}/chunks` | 上传制度（切分 + 向量化）、列表、**看切分结果**（排障入口） | **`ADMIN`** | ✅ M11 |
+
+## 七之二、内控对账与 Agent 轨迹（M15 / 阶段 4）
+
+| 接口 | 说明 | 认证 | 状态 |
+| --- | --- | --- | --- |
+| `GET /api/v1/admin/policy/coverage` | **覆盖矩阵**：生效条款 × 各品类审批链的逐条比对（缺口可列） | **`ADMIN`** | ✅ M15 |
+| `GET /api/v1/admin/policy/deviations` | **偏差报告**：实际执行与条款要求的偏离 | **`ADMIN`** | ✅ M15 |
+| `GET /api/v1/admin/clauses` | 条款清单（含确认状态） | **`ADMIN`** | ✅ M15 |
+| `POST /api/v1/admin/clauses/{id}/confirm` | **条款确认**（人确认后才参与核查） | **`ADMIN`** | ✅ M15 |
+| `GET /api/v1/admin/agent-runs`、`/{run_id}` | **Agent 轨迹只读**（列表 + 单步详情；轨迹是证据，无写入口） | **`ADMIN`**（可见范围进 `WHERE`） | ✅ 阶段 4 |
 
 ### SSE 事件顺序（协议的一部分）
 
@@ -117,7 +130,7 @@ error → 出错（**不静默截断**）
 | 幂等键 | **令牌本身** —— 重复点确认返回 `replayed=true`，不会建第二张 |
 | 未知字段 | 一律拒绝（`**kwargs` 是注入通道） |
 
-⚠️ **前端还没有这个按钮**（后端端点已可用并有集成测试）—— 见 [RISKS.md](../../RISKS.md) 第一节第 7 项。
+✅ **前端已有"确认创建"按钮**（`pages/Chat.tsx`：令牌与草稿内容原样回传）。后端端点与集成测试同批存在。
 
 ## 八、维护规则
 

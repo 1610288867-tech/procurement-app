@@ -3,7 +3,7 @@
 > **用途**：定位"改哪个对象""跑在哪个端口""依赖什么版本""踩过哪个环境坑"时读这一份。
 > **不虚构环境**：本文件里的路径、端口、版本都是**本机实测**，换机器要重新核。
 >
-> 最后核实：2026-10-14
+> 最后核实：2026-10-31（端口按 `scripts/*.mjs` 代码核对；配置 18 项按 `config.py` 核对；其余沿用 10-14 实测）
 
 ## 一、位置关系（代码与容器**刻意分开**）
 
@@ -28,8 +28,8 @@
 | **8000** | 后端 uvicorn | 前端 Vite 代理指向它 |
 | **5173** | 前端 Vite dev server | 浏览器访问入口 |
 | **11434** | 本机 Ollama | 对话模型与 embedding |
-| **9222** | Edge 调试端口 | **仅 `m6-页面实测.mjs` 需要外部已开好的** |
-| 9332 / 9333 / 9334 | 脚本自起的无窗口 Edge | 分别属于 `浏览器自检` / `m11-知识库实测` / `窄屏自检` —— **不要同时跑两个** |
+| **9222** | Edge 调试端口 | **`浏览器自检` / `窄屏自检` / `m6-页面实测`** 三个脚本共用；前两个自起自收，`m6-页面实测` 需要外部已开好的 |
+| **9333** | Edge 调试端口 | **仅 `m11-知识库实测`**（刻意与 9222 分开）—— **不要同时跑两个** |
 | **9090** | Prometheus（`--profile monitoring`） | 抓 `api:8000/metrics`，保留 7 天 |
 | **3000** | Grafana（`--profile monitoring`） | 看板「采购系统 · 运行概览」；本机 admin/admin，真实环境必须换 |
 
@@ -49,7 +49,7 @@
 
 | 模型 | 体积 | 用途 |
 | --- | --- | --- |
-| `qwen2.5-7b-instruct` | 4.7 GB | **对话模型（当前）** —— 从 ModelScope 分片 GGUF 合并后导入，`num_ctx 8192` |
+| `qwen2.5-7b-instruct` | 4466 MB | **对话模型（当前）** —— 从 ModelScope 分片 GGUF 合并后导入，`num_ctx 8192` |
 | `quentinz/bge-small-zh-v1.5` | 48 MB | embedding（512 维），制度检索用 |
 
 > 旧的 `qwen2.5-3b-instruct` 已于 2026-10-17 删除（腾出 2.0 GB）；要回退就重新导入，
@@ -69,7 +69,7 @@
 
 ## 四、配置（`backend/app/config.py` 是唯一来源）
 
-**配置项共 16 个**（原则：默认保持个位数，每加一个先问"能不能不给它开关"）。
+**配置项共 18 个**（原则：默认保持个位数，每加一个先问"能不能不给它开关"）。
 
 | 配置项 | 默认 | 用途 |
 | --- | --- | --- |
@@ -92,7 +92,7 @@
 
 > ⚠️ **配置文件必须放在 `backend/.env`**：`Settings` 是 `env_file=".env"`，相对**工作目录**解析，
 > 而后端的工作目录是 `backend/`。放仓库根**不会被读到，且不报错** ——
-> 表现是"配了却没生效"。模板见仓库根 [.env.example](.env.example)（16 个字段与 `config.py` 逐项对齐）。
+> 表现是"配了却没生效"。模板见仓库根 [.env.example](.env.example)（**维护规矩：`config.py` 每加一项，模板要同步加一行**；当前 `config.py` 共 18 项）。
 >
 > ⚠️ **环境变量与 `.env` 优先级相同**（谁后加载谁赢，而 `.env` 在后）——
 > 所以测试里不能靠"不设变量"来规避 `.env`，必须**显式置空**。
@@ -102,7 +102,7 @@
 ```
 backend/app/
 ├── main.py              应用入口 + 三个健康检查 + request_id 中间件 + 全局异常处理
-├── config.py            配置（16 项，见第四节）
+├── config.py            配置（18 项，见第四节）
 ├── errors.py            统一错误类型与响应体
 ├── domain/              纯 Python 业务逻辑 —— **禁止 import 任何框架**
 ├── application/         用例编排 —— **事务边界在这一层**
@@ -157,7 +157,7 @@ monitoring/（阶段 2 可观测，只在 --profile monitoring 下起）
 | 只起前后端 | `.\scripts\start.ps1` |
 | 只起后端 / 前端 | `.\scripts\run-api.ps1` / `.\scripts\run-web.ps1` |
 | 灌演示数据（幂等） | `.\scripts\seed.ps1` |
-| 起/拉本地模型 | `.\scripts\ollama.ps1 -Serve` / `-Pull` |
+| 起/拉本地模型（对话模型 7B **不走 `-Pull`**，见第七节坑 20） | `.\scripts\ollama.ps1 -Serve` / `-Pull` |
 | 容器方式起全栈（不用装 Python/Node） | `docker compose up -d --build`（端口可用 `API_PORT`/`WEB_PORT` 覆盖） |
 | 起可观测栈（Prometheus + Grafana） | `docker compose --profile monitoring up -d prometheus grafana` |
 | 停数据库（**保留数据**） | `cd D:\develop\procurement; docker compose stop` |
@@ -182,14 +182,14 @@ monitoring/（阶段 2 可观测，只在 --profile monitoring 下起）
 | 10 | **PowerShell 的 `**` 不是递归通配**（`Select-String -Path app\**\*.py` 只扫深度 1–2） | 用 `Get-ChildItem -Recurse`。**这条曾让"三条分层自查"长期假通过** |
 | 11 | **PowerShell 处理中文/反引号会破坏文件内容**（实测踩到：整段被吃掉、中文变乱码） | 改文本**用编辑工具**，不要用 PowerShell 的 `-replace` / 拼接写回 |
 | 12 | `docker compose down -v` 会删数据卷 | **本项目禁止**；停库用 `stop` |
-| 13 | 两个浏览器验收脚本不能同时跑 | 它们各占一个固定调试端口（9332/9333/9334），后启动的会去驱动前一个的浏览器 |
+| 13 | 两个浏览器验收脚本不能同时跑 | 它们占固定调试端口（9222 / 9333），后启动的会去驱动前一个的浏览器 |
 | 14 | 清理脚本不能与测试并发跑 | `testdata_cleanup.py` 会把集成测试正在用的数据删掉，造成**假失败** |
 | 15 | **`ollama list` 会拉起托盘 Ollama**，而它用默认模型目录（`D:\ollama\models`，不存在） | 别用裸 `ollama list` 探活：它**会启动服务**。要探模型用 `.\scripts\ollama.ps1 -Status`（模型目录指到项目内）；已经起了错的那个，先 `Stop-Process` 掉 `ollama` / `ollama app` 再 `-Serve` |
 | 16 | **Vite 只绑 IPv6**：`127.0.0.1:5173` 连不上，`localhost:5173` 才通 | 端口自检用 `localhost`（或 `::1`）。写"前端没起来"的结论前先换主机名试一次 |
 | 17 | **`Format-*` 的输出不能再管道给** `Select-Object` / `Out-String` | 会报 `out-lineoutput: 类型为 FormatEntryData 的对象无效或顺序不正确`，并让 `$LASTEXITCODE=1` —— **脚本成功却看起来失败**（实测在 `恢复演练.ps1` 的核对表上踩到）。不接管道直接跑，或先落文件再读 |
-| 15 | **沙箱下 Python 只能写工作区**，写 `D:\develop\...` 一律 `PermissionError`（而 PowerShell 能写、`docker cp` 也能写 —— 后者由 Docker 服务端执行） | 需要"工作区外的大文件"时：让**容器或 docker cp** 去写。合并 4.36 GB 的 GGUF 就走"写到 `backend\.tmp\`（已 gitignore）" |
-| 16 | **Python 脚本的 stdout 默认按控制台代码页编码**，脚本里的 `✓`/`✅`/`⚠️` 在 GBK 终端或**输出重定向**时报 `UnicodeEncodeError` | 见 [AGENTS.md](AGENTS.md) 第 6.0 节（**已踩三次**）：每个往终端打字的脚本开头显式 `reconfigure(encoding="utf-8")` |
-| 17 | **`ollama pull` 在本机不可用**（50–210 KB/s，4.4 GB 拉 4 次全失败） | 走 ModelScope 下 GGUF + `.\scripts\导入GGUF.ps1`；**Ollama 不支持多文件 GGUF 导入**，分片要先合并 |
+| 18 | **沙箱下 Python 只能写工作区**，写 `D:\develop\...` 一律 `PermissionError`（而 PowerShell 能写、`docker cp` 也能写 —— 后者由 Docker 服务端执行） | 需要"工作区外的大文件"时：让**容器或 docker cp** 去写。合并 4.36 GB 的 GGUF 就走"写到 `backend\.tmp\`（已 gitignore）" |
+| 19 | **Python 脚本的 stdout 默认按控制台代码页编码**，脚本里的 `✓`/`✅`/`⚠️` 在 GBK 终端或**输出重定向**时报 `UnicodeEncodeError` | 见 [AGENTS.md](AGENTS.md) 第 5.0 节（**已踩三次**）：每个往终端打字的脚本开头显式 `reconfigure(encoding="utf-8")` |
+| 20 | **`ollama pull` 在本机不可用**（50–210 KB/s，4.4 GB 拉 4 次全失败） | 走 ModelScope 下 GGUF + `.\scripts\导入GGUF.ps1`；**Ollama 不支持多文件 GGUF 导入**，分片要先合并 |
 
 **四条 10 秒就能暴露问题的预检**：
 
@@ -200,7 +200,26 @@ $PSVersionTable.PSVersion                                            # 确认是
 curl.exe -s http://127.0.0.1:11434/api/tags                          # 暴露"Ollama 没起"
 ```
 
-## 八、这份映射的维护规则
+## 八、数据表清单（当前 32 张，唯一权威）
+
+`Get-ChildItem backend\app\infrastructure\records -Recurse -Filter *.py | Select-String "__tablename__"`（2026-10-31 实测 32 命中）：
+
+| 组 | 表 |
+| --- | --- |
+| 组织与账号 | `departments` `users` `user_roles` |
+| 主数据 | `suppliers` `purchase_categories` `budgets` `budget_transactions` |
+| 采购主流程 | `purchase_requests` `purchase_items` `request_events` `idempotency_records` `attachments` |
+| 审批 | `approval_flows` `approval_tasks` `clauses` |
+| 履约与结算 | `quotations` `purchase_orders` `purchase_order_lines` `goods_receipts` `goods_receipt_lines` `invoices` `payments` `payment_refunds` |
+| 知识库与 Agent | `knowledge_docs` `knowledge_chunks` `chat_sessions` `chat_messages` `agent_runs` |
+| 内控与运行时 | `denied_attempts` `rate_limit_events` `rate_limit_leases` `circuit_breaker_state` |
+
+> ⚠️ **`audit_logs` 从未实现**。它只出现在 M0 的两份基线（领域设计 6.1、ER-图）里，
+> 代码与迁移中都没有这张表；实际承担"审计"职责的是 `request_events`（业务动作，只追加）
+> 与 `denied_attempts`（授权失败，M14.1）。讲项目或写文档时别说"22 张业务表 + 审计表"。
+> `chat_sources` 也不存在 —— 引用来源随消息存 JSONB（DECISIONS 第七节）。
+
+## 九、这份映射的维护规则
 
 - **映射变化时更新**（新端口、新容器、版本升级、路径调整）；**不虚构环境**
 - 本文件是"环境事实"的**唯一权威**：[AGENTS.md](AGENTS.md) 只留规则与指针，

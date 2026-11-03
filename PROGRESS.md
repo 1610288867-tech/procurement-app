@@ -8,7 +8,7 @@
 > [docs/history/PROGRESS-M0-M11-全文-2026-10-14.md](docs/history/PROGRESS-M0-M11-全文-2026-10-14.md)。
 > 当前状态速查在 [NOW.md](NOW.md)；真债与风险在 [RISKS.md](RISKS.md)。
 >
-> 最后更新：2026-10-20
+> 最后更新：2026-10-31（接线上：业务亮点 A · 供应商绩效已落地；阶段 6 前端体验改造**进行中**，状态见 [NOW.md](NOW.md) 第七节，此处尚不录入）
 
 ## 进度总览
 
@@ -39,6 +39,8 @@
 | **M17** | 容灾加固（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） | ✅ 完成 | 2026-10-20 |
 | **M18** | 压测与工程级验收（并发压测数据 + 全量回归 + 收尾报告） | ✅ 完成 | 2026-10-21 |
 | M12 | 桌面壳与移动端 | ⏸️ **暂不做**（加分项，不影响主干） | — |
+| 阶段 1–5 | 交付底座 / 可观测 / RAG 深度 / Agent 可讲性 / 前端工程深度 | ✅ 完成（逐节见下） | 2026-10-22 ~ 10-30 |
+| 阶段 6 | 前端体验改造 | 🔄 **进行中** —— 状态与验证记录在 [NOW.md](NOW.md) 第七节 | — |
 
 ## 工程级完成 · 阶段计划（M13–M18，2026-10-17 定）
 
@@ -61,7 +63,7 @@
 | 13.2 | `0111`「笔记本」品类定性 | 明确它是**残留**还是**业务数据**；残留→清掉并回查 0；业务数据→补齐审批策略使其 4/4 通过 | ✅ 2026-10-18 **按残留清掉**（你批准）。清前查证：`created_at=2026-10-02 20:15:56`，比种子品类（`CAT-IT`/`CAT-OFFICE`，10-03 15:52:33 同毫秒批量插入）**早 19 小时**；`form_schema={}` 而种子有完整 schema；**申请 0 / 预算 0 引用**；全仓搜 `笔记本` 只命中 `tools.py` 一句示例文案、搜 `0111` 无命中；测试品类码都带前缀（`TCAT-`/`TCAT-PAGE-`/`SELFCHECK-`）→ 判定为**开发期手工冒烟数据**。删除前把整行（含策略 JSON）导出到 `backend/.tmp/deleted-category-0111.json`（`.tmp/` 已 gitignore），可据此还原。删除后：`remaining_0111=0`、品类剩 `CAT-IT`/`CAT-OFFICE`、矩阵两者均 **4/4** |
 | 13.3 | 组合根：`coordinators/` 不再直接依赖会话工厂 | `Get-ChildItem app\application\coordinators -Recurse \| Select-String "from app\.database import"` **0 命中**；协调者里 `SessionFactory(` **0 处调用**（只允许出现在解释性注释里）；新增 [app/infrastructure/runtime.py](backend/app/infrastructure/runtime.py) 作为唯一注入点；回归全绿 | ✅ 2026-10-18（`purchase` 改注入 `new_session`、`knowledge` 改成 session 必填） |
 | 13.4 | 清理脚本认新表 | `testdata_cleanup.py` 能清 `clauses`（判据：**出处制度要删** 或 **确认人是测试账号**，取并集）；残留回查里多出"条款"一项 | ✅ 2026-10-18（回查 7 项，实测 `条款: 0`；种子条款 6 条未被误删） |
-| 13.5 | 文档口径对齐 | `RISKS#6`、`AI-评测baseline` 门禁口径、`MAP` 环境坑 15–17 均已更新；`node scripts\检查文档链接.mjs` 0 断链 | ✅ 2026-10-17 |
+| 13.5 | 文档口径对齐 | `RISKS#6`、`AI-评测baseline` 门禁口径、`MAP` 环境坑 15–17（2026-10-31 重编号后为坑 18–20）均已更新；`node scripts\检查文档链接.mjs` 0 断链 | ✅ 2026-10-17 |
 
 ### M14 · 审计与内控补强
 
@@ -181,6 +183,52 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 **完成判据**：上面五行全 ✅ + `.\scripts\回归验收.ps1` 退出码 0 + 文档（本节打勾、`NOW.md`、本阶段四问）同步。
 
+### 工程级之后 · 阶段 5 前端工程深度（2026-10-30）
+
+> 起因：对照 [B2B SaaS 界面调研](https://gev.design/resources/fix-saas-ui-costing-enterprise-deals/) 的四类"UI 债"
+> （**数据密度不足** / 组件层级不一致 / **管理页被忽视** / 产品与营销割裂），
+> 本仓库前端不缺布局，缺的是"像成品"的那几个具体约定：表格没有语义、焦点环被压掉、
+> 列表不能带走数据、也没有任何性能基线。这一阶段只补这些，不重做设计。
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| S5-1 | 可访问性基线 | 跳转链接（Tab 可聚焦、指到 `#main`）；提示类组件有 `role`（错误 `alert` / 加载 `status`）；表格有 `<caption>`（`sr-only`）与 `th scope="col"`；输入框保留 `focus-visible` 焦点环；浏览器自检有断言 | ✅ 2026-10-30。`index.css` 加 `.sr-only` / `.skip-link`；`App.tsx` 加「跳到主要内容」+ `<main id="main" tabIndex={-1}>`；`ui.tsx` 的 `Button` 默认 `type="button"`、`ErrorNote` 加 `role="alert"`、`Loading` 加 `role="status"`、`Table` 渲染 `caption` 与 `th scope="col"`；`inputClass` 与审批意见框把 `outline-none` 换成 `focus-visible:outline-2`（原来 Tab 过去看不出焦点在哪）。浏览器自检新增 **C6**：数"缺 caption 的表 / 缺 scope 的表头"，并 `focus()` 跳转链接确认 `activeElement` 是它 |
+| S5-2 | 高密度列表 | 表头贴顶、行高压缩、数字右对齐且等宽（`tabular-nums`）；窄屏才允许横向滚动 | ✅ 2026-10-30。`Table` 加 `sticky` / `dense`，`Cell` 加 `align="right"`；**贴顶与横向滚动互斥**（`overflow-x:auto` 会成为 `sticky` 的滚动祖先），所以宽屏让表头贴视口、`max-lg:` 才开横向滚动，取舍写在组件注释里；**20 处表格全部补了 `caption`**（原来 18 处没有） |
+| S5-3 | 数据可带走 | 列表显示「共 N 条」（用后端 `total`，不是当前页长度）；可导出 CSV（BOM + CRLF + 引号转义），有纯函数单测 | ✅ 2026-10-30。`lib/csv.ts`（`toCsv` / `downloadCsv`）+ `lib/csv.test.ts` 3 条；「我的采购申请」加「导出 CSV」（列：单号/标题/金额（元）/状态/加急/提交时间，文件名带日期）与「共 N 条」 |
+| S5-4 | E2E 冒烟 | 一条命令在真浏览器里跑完"登录 → 建品类/供应商/预算 → 提交 → 审批 → 履约 → 付款 → 越权 403"主路径，失败可见 | ✅ 2026-10-30。**复用既有 `scripts/浏览器自检.mjs`（CDP 驱动真 Edge）并扩到 21 项**，不引入 Playwright：它已经在容器镜像上跑真后端、真登录、真提交，覆盖面与"再装一套浏览器"重复，而 Playwright 要多下载 ~100MB 浏览器并让 CI 变重（取舍见 `DECISIONS.md` 六·八）。它是 `回归验收.ps1` 第 10 步 |
+| S5-5 | 性能基线 | 首屏 LCP / CLS / 导航计时可采集，有门槛与数字，写进文档 | ✅ 2026-10-30。自检在**第一次导航前**注入 `PerformanceObserver`（`largest-contentful-paint` / `layout-shift`，都要 `buffered: true` —— 装晚了拿到的是"没有数据"而不是"页面很快"），新增 **C7** 断言 `LCP < 2500ms`、`CLS < 0.25`；本机实测 `LCP=50ms CLS=0 DCL=8ms`（容器 + 本地回环，**是回归基线不是 SLA**） |
+
+**验证**：`npx tsc --noEmit` 无输出；`npx vitest run` **31 passed**（4 文件，含 `csv.test.ts`）；`docker compose build web && up -d web` 后 `node scripts\浏览器自检.mjs` → **21 项 / 失败 0**（C6、C7 均 PASS）；`.\scripts\回归验收.ps1` 14 步退出码 0。
+
+### 工程级之后 · 业务亮点 A · 供应商绩效与资质到期提醒（2026-10-31）
+
+> **编号说明**：[NOW.md](NOW.md) 第七节已把「阶段 6」用于前端体验改造（进行中），
+> 所以本节**不占阶段编号**，用的是下文「阶段 6 候选」里的 **A** 选项。B（发票 OCR）仍未开工。
+>
+> 一条硬事实先写在这里：**`purchase_orders` 没有"约定交期"字段**。严格意义的"准时率"
+> 需要"承诺到货日 vs 实际到货日"，库里只有"下单日 vs 收货日"。所以这一阶段给的是
+> **平均 / P90 交付天数**与**超 30 天未收货订单数**，并在页面上明确写"不提供准时率" ——
+> 把"下单到收货"叫成"准时"，是那种**不报错、只算错**的口径。
+
+| # | 事项 | 验收项 | 状态 |
+| --- | --- | --- | --- |
+| S6A-1 | 绩效接口 | `GET /api/v1/suppliers/{supplier_id}/performance` 返回交付（平均/P90/超期未收）/ 验收（合格率）/ 价格（对同行报价偏离）三组数 + 订单下钻；采购/财务/管理员可读，申请人 **403**；未知供应商 **404**；有集成测试 | ✅ 2026-10-31。纯函数在 `backend/app/domain/supplier_performance.py`（`percentile` 最近秩、`delivery_days` 未收货返回 `None` 而不是 0、`acceptance_rate` 超收封顶 1.0、`price_deviation` 无同行返回 `None`）；仓库 `supplier_performance_repo.py` 一条 JOIN 取订单与收货、一条取数量、一条取同行报价；协调者 `supplier_performance.py` 的偏离度**按订单算再平均**（避免被一张大单绑架）。`tests/test_supplier_performance.py` 20 条单测 + `tests/test_api_supplier_performance.py` 3 条集成（真造部门/品类/供应商/同行/订单/收货/报价） |
+| S6A-2 | 管理页 | `/admin/supplier-performance`：选供应商 → 六个数字 + 订单明细（点单号跳申请）；浏览器断言 +1 | ✅ 2026-10-31。`frontend/src/pages/admin/SupplierPerformance.tsx`；`Role` 门槛与接口一致（ADMIN/PROCUREMENT/FINANCE），菜单项对申请人**不显示**；`null` 一律显示"未上报/没有可比"而不是 0。浏览器自检新增 **C8**（页面可打开、有选择器、有绩效数字或空状态、菜单有入口、页面上没有把交付天数说成"准时率"） |
+| S6A-3 | 到期提醒 | 列表与首页显示「30 天内到期 / 已过期」；沿用 M2 的"查询时过滤"，**不加定时任务** | ✅ 2026-10-31。`pages/SupplierList.tsx` 资质列加 `expiryBadge`（已过期 danger / ≤30 天 warning）；`pages/Home.tsx` 「概况」卡加一行"其中 N 家供应商资质将在 30 天内到期"；管理端 `admin/Suppliers.tsx` 早在 M2 已有同样的徽标。**刻意不做定时通知**：一次性查询就能得出的结论，加调度只会多一个会静默失败的部件 |
+| S6A-4 | 口径与文档 | "没有准时率"的理由与替代指标写进 DECISIONS / RISKS；回归 14 步退出码 0 | ✅ 2026-10-31。`DECISIONS.md` 六·九五条；`RISKS.md` #15 记"交付天数 ≠ 准时率"；`Development progress.md` 记四问；`RUNBOOK.md` 与 `scripts/回归验收.ps1` 的浏览器项数 21→22 |
+
+**验证**：`pytest tests/test_supplier_performance.py -m unit` 20 passed；`pytest tests/test_api_supplier_performance.py -m integration` 3 passed；`ruff check app tests scripts` 全绿、`mypy app` 118 files 0 问题；`npx tsc --noEmit` 无输出、`npx vitest run` 32 passed；`node scripts\浏览器自检.mjs` **22 项 / 失败 0**（C8 PASS）；`pwsh -File ./scripts/回归验收.ps1` 14 步退出码 0。
+
+### 工程级之后 · 阶段 6 候选（未开工）
+
+> ⚠️ **序号冲突（2026-10-31）**：`NOW.md` 第七节已把"阶段 6"用于**前端体验改造**（进行中）。
+> 本节这段"业务亮点"候选要不要接着叫阶段 7，由你定 —— 定之前这里不改名。
+
+> **A** 供应商绩效与资质到期提醒：**已落地**（2026-10-31，见上一节；不占阶段编号）。
+> **B** 发票 OCR（要新依赖 + 外部服务，与"本机能跑通、不依赖云"的约束有冲突，需先确认）：未开工。
+> 这两条要不要接着叫「阶段 7」、以及线上实例（服务器/域名）怎么排，由你定 —— 定之前这里不改名。
+
+
 ## M0–M9 摘要（明细见归档）
 
 | 阶段 | 验收要点（**当时的实测**） |
@@ -260,7 +308,7 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 | # | 内容 | 关键交付 |
 | --- | --- | --- |
-| 1 | **27 条 Golden QA + 分层指标** | `scripts/eval/knowledge_eval_cases.json`（**定位标记法**：改切分不用改评测集）、`domain/retrieval_metrics.py`（Recall/Precision/MRR/NDCG） |
+| 1 | **27 条 Golden QA + 分层指标**（当时口径；阶段 3 已扩到 8 篇 / 47 条） | `scripts/eval/knowledge_eval_cases.json`（**定位标记法**：改切分不用改评测集）、`domain/retrieval_metrics.py`（Recall/Precision/MRR/NDCG） |
 | 2 | **质量门禁进回归入口** | `knowledge_eval.py --gate`，门槛写死在 `GATES`，接进 `回归验收.ps1` 第 13 步 |
 | 3 | **引用支撑性校验**（第二层 / Faithfulness） | `domain/citation_support.py`：数字不支撑 / 否定翻转（**作用域匹配**）/ 引用错位；`support_rate` 落库 |
 | 4 | **延迟与成本可观测** | 迁移加 5 列（两段延迟 + token + 成本微元 `BIGINT`）；`domain/cost.py`、`model_pricing.py` |
@@ -456,14 +504,8 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 
 ## 三条"静默失败"约束（每阶段都要回头看）
 
-违反**不会报错，只会算错**，所以必须靠验收项主动去撞。权威清单与实测见
-[RISKS.md](RISKS.md) 第四节。
-
-| 约束 | 怎么撞它 | 现状 |
-| --- | --- | --- |
-| **审批链不许为空** | 直连库造空策略品类 → 提交 → 应得 `422 EMPTY_APPROVAL_CHAIN` 且主单回滚仍为 `DRAFT` | ✅ 探针已覆盖 |
-| **预留与实付的差额必须显式释放** | 预留 → 撤回 → 读库，`reserved` 归零、流水相加 = 0 | ✅ 探针 + 集成测试已覆盖 |
-| **权限范围必须写进 `WHERE`** | 另一个部门的人拿 id 读/改 → 应得 **404**（不是 403） | ✅ 探针已覆盖 |
+违反**不会报错，只会算错**，所以必须靠验收项主动去撞。
+**约束、撞法与现状的唯一权威在 [RISKS.md](RISKS.md) 第四节**（另有 [AGENTS.md](AGENTS.md) 第四章 4.1 的判据版）—— 这里不再抄表。
 
 ## 待修：内控缺口（2026-10-03 记录）
 
@@ -482,13 +524,13 @@ M12 桌面壳与移动端、多 Agent 协作、MCP、部分收货、拆单、按
 | 12 | `/api/v1/budgets/mine` 匿名可读、部门可由调用方指定 | 要求登录 + **部门只从登录态取** |
 | 13 | 三个主数据接口匿名可读（第三个**带出整份审批策略**） | 全部改为要求登录；`only_active` 一并收掉 |
 
-**⏳ 仍待落地**：
+**其余项的当前状态**：
 
-| # | 缺口 | 性质 | 何时做 |
+| # | 缺口 | 性质 | 落地位置 |
 | --- | --- | --- | --- |
-| 6 | ~~被拒的尝试未留痕~~（越权 / 越级 / 无权） | ✅ **已落地**（2026-10-18，M14.1） | 见上表 14.1：`denied_attempts` + `infrastructure/audit_sink.py`，**没有**混进 `request_events` |
-| 7 | 菜单/按钮权限由前端自判 | 🟡 取舍已定：**继续前端自判**，后端始终是最终边界 | 角色复杂度明显上升时 |
-| 3/4/5/8 | 超预算直接 422 / 询价与定标 v1 不分离 / 财务 v1 不拆出纳 / 不做委托转办 | 定稿口径 | 已在 M7/M10 落地或列为"暂缓" |
+| 6 | ~~被拒的尝试未留痕~~（越权 / 越级 / 无权） | ✅ **已落地**（2026-10-18，M14.1） | `denied_attempts` + `infrastructure/audit_sink.py`，**没有**混进 `request_events` |
+| 7 | 菜单/按钮权限由前端自判 | 🟡 取舍已定：**继续前端自判**，后端始终是最终边界 | 角色复杂度明显上升时再改（另见 M14.2 已把可见性判断收成 `lib/roles.ts` 一处） |
+| 3/4/5/8 | 超预算直接 422 / 询价与定标 v1 不分离 / 财务 v1 不拆出纳 / 不做委托转办 | 定稿口径 | 已在 M7/M10 落地，或列为"暂缓"（见 [采购内控对照](docs/采购内控对照.md) 第四节） |
 
 ## 阶段结束时的两件事
 
