@@ -5,13 +5,15 @@
  * 虽然 M6 才会真正动它们。
  */
 
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 
+import type { Budget } from "../../api/client";
 import {
   useAdminCategories,
   useBudgets,
   useCreateBudget,
   useDepartments,
+  useUpdateBudget,
 } from "../../api/hooks/useCatalog";
 import { fenToYuan, formatFen, yuanToFen } from "../../lib/money";
 import { useToast } from "../../components/Feedback";
@@ -31,17 +33,37 @@ import {
   Table,
 } from "../../components/ui";
 
+/** 表头与行内编辑的 `colSpan` **共用这一个数组**：加一列时不会忘掉那个数字。 */
+const BUDGET_HEAD = [
+  "部门",
+  "品类",
+  "年度",
+  <span className="block text-right">总额</span>,
+  <span className="block text-right">已预留</span>,
+  <span className="block text-right">已花</span>,
+  <span className="block text-right">可用</span>,
+  <span className="block text-right">操作</span>,
+];
+
 export default function AdminBudgets() {
   const departments = useDepartments();
   const categories = useAdminCategories();
   const budgets = useBudgets();
   const createBudget = useCreateBudget();
+  const updateBudget = useUpdateBudget();
 
   const [departmentId, setDepartmentId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [amountYuan, setAmountYuan] = useState("1000");
   const [localError, setLocalError] = useState<string | null>(null);
+  // 改总额是**行内**编辑：一次只开一行，`version` 从那一行读出来原样回传。
+  const [editing, setEditing] = useState<{
+    id: string;
+    version: number;
+    amount: string;
+  } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const toast = useToast();
 
   const departmentName = new Map(
@@ -83,6 +105,48 @@ export default function AdminBudgets() {
         onSuccess: () => {
           setAmountYuan("1000");
           toast.success("预算已保存");
+        },
+      },
+    );
+  }
+
+  function startEdit(budget: Budget) {
+    setEditError(null);
+    setEditing({
+      id: budget.id,
+      version: budget.version,
+      amount: fenToYuan(budget.amount_total_fen),
+    });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    setEditError(null);
+  }
+
+  function saveEdit(budget: Budget, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setEditError(null);
+    if (!editing) return;
+
+    let amountFen: number;
+    try {
+      amountFen = yuanToFen(editing.amount);
+    } catch (error) {
+      setEditError((error as Error).message);
+      return;
+    }
+
+    updateBudget.mutate(
+      { id: budget.id, amountFen, expectedVersion: editing.version },
+      {
+        onSuccess: (updated) => {
+          setEditing(null);
+          toast.success(`预算总额已改为 ${formatFen(updated.amount_total_fen)}`);
+        },
+        onError: (error) => {
+          // 409 = 别人先改过；422 = 低于「已预留 + 已花」。两种都显示后端原话。
+          setEditError((error as Error).message);
         },
       },
     );
@@ -191,46 +255,102 @@ export default function AdminBudgets() {
             caption="预算列表"
             sticky
             dense
-            head={[
-              "部门",
-              "品类",
-              "年度",
-              <span className="block text-right">总额</span>,
-              <span className="block text-right">已预留</span>,
-              <span className="block text-right">已花</span>,
-              <span className="block text-right">可用</span>,
-            ]}
+            head={BUDGET_HEAD}
           >
             {budgets.data.map((budget) => {
               const available =
                 budget.amount_total_fen -
                 budget.amount_reserved_fen -
                 budget.amount_spent_fen;
+              const floorFen =
+                budget.amount_reserved_fen + budget.amount_spent_fen;
               return (
-                <Row key={budget.id}>
-                  <Cell>{departmentName.get(budget.department_id) ?? "—"}</Cell>
-                  <Cell>{categoryName.get(budget.category_id) ?? "—"}</Cell>
-                  <Cell className="text-muted">{budget.year}</Cell>
-                  <Cell className="text-right font-mono">
-                    {formatFen(budget.amount_total_fen)}
-                  </Cell>
-                  <Cell className="text-right font-mono text-muted">
-                    {formatFen(budget.amount_reserved_fen)}
-                  </Cell>
-                  <Cell className="text-right font-mono text-muted">
-                    {formatFen(budget.amount_spent_fen)}
-                  </Cell>
-                  <Cell
-                    className={
-                      "text-right font-mono " +
-                      (available > 0 ? "text-success" : "text-danger")
-                    }
-                  >
-                    <span title={`${fenToYuan(available)} 元`}>
-                      {formatFen(available)}
-                    </span>
-                  </Cell>
-                </Row>
+                <Fragment key={budget.id}>
+                  <Row>
+                    <Cell>{departmentName.get(budget.department_id) ?? "—"}</Cell>
+                    <Cell>{categoryName.get(budget.category_id) ?? "—"}</Cell>
+                    <Cell className="text-muted">{budget.year}</Cell>
+                    <Cell className="text-right font-mono">
+                      {formatFen(budget.amount_total_fen)}
+                    </Cell>
+                    <Cell className="text-right font-mono text-muted">
+                      {formatFen(budget.amount_reserved_fen)}
+                    </Cell>
+                    <Cell className="text-right font-mono text-muted">
+                      {formatFen(budget.amount_spent_fen)}
+                    </Cell>
+                    <Cell
+                      className={
+                        "text-right font-mono " +
+                        (available > 0 ? "text-success" : "text-danger")
+                      }
+                    >
+                      <span title={`${fenToYuan(available)} 元`}>
+                        {formatFen(available)}
+                      </span>
+                    </Cell>
+                    <Cell className="text-right">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        data-testid="budget-edit"
+                        onClick={() => startEdit(budget)}
+                      >
+                        编辑
+                      </Button>
+                    </Cell>
+                  </Row>
+
+                  {editing?.id === budget.id && (
+                    <Row>
+                      <td colSpan={BUDGET_HEAD.length} className="bg-section/40 px-3 py-3">
+                        <form
+                          onSubmit={(event) => saveEdit(budget, event)}
+                          className="flex flex-wrap items-end gap-3"
+                        >
+                          <Field
+                            label="预算总额（元）"
+                            hint={`不能低于「已预留 + 已花」：${formatFen(floorFen)}`}
+                          >
+                            <Input
+                              data-testid="budget-edit-input"
+                              className="w-32 text-right"
+                              value={editing.amount}
+                              onChange={(event) =>
+                                setEditing({ ...editing, amount: event.target.value })
+                              }
+                              required
+                            />
+                          </Field>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            data-testid="budget-edit-save"
+                            disabled={updateBudget.isPending}
+                          >
+                            {updateBudget.isPending ? "保存中…" : "保存"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            data-testid="budget-edit-cancel"
+                            onClick={cancelEdit}
+                          >
+                            取消
+                          </Button>
+                        </form>
+                        {editError && (
+                          <p className="mt-2 text-sm text-danger">{editError}</p>
+                        )}
+                        <p className="mt-2 text-xs text-muted">
+                          部门 / 年度 / 品类是这条预算的身份，不能改。保存会带上版本号：
+                          别人先改过时返回 409，刷新后重试即可。
+                        </p>
+                      </td>
+                    </Row>
+                  )}
+                </Fragment>
               );
             })}
           </Table>

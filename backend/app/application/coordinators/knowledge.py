@@ -94,6 +94,7 @@ from app.domain.retrieval_fusion import (
 )
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat
+from app.infrastructure.records.knowledge import DOC_FAILED
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 
 #: 与 `app/main.py` 用同一个 logger 名（`procurement`）——
@@ -518,20 +519,24 @@ class KnowledgeCoordinator:
         suffix = ALLOWED_CONTENT_TYPES[content_type]
         storage_key = self._store.save(raw, suffix)
 
-        doc = await self._knowledge.create_doc(
-            source_key=source_key,
-            title=title,
-            version=version,
-            effective_from=effective_from or datetime.now(UTC),
-            storage_key=storage_key,
-            filename=filename,
-            content_type=content_type,
-            content=text,
-            embedding_model=self._embedder.name,
-            uploaded_by=actor_id,
-        )
         try:
-            await self._index(doc.id, text)
+            doc = await self._knowledge.create_doc(
+                source_key=source_key,
+                title=title,
+                version=version,
+                effective_from=effective_from or datetime.now(UTC),
+                storage_key=storage_key,
+                filename=filename,
+                content_type=content_type,
+                content=text,
+                embedding_model=self._embedder.name,
+                uploaded_by=actor_id,
+            )
+            # **先把 PENDING 提交，再去切分/算向量。** 原先两件事在同一个事务里，
+            # 失败时连同文档行一起回滚 —— 管理页看到的是"上传失败"，但库里
+            # 一条记录都没有，于是「显示失败原因」和「重试」都无从下手（实测：
+            # 模型没起时上传得到 500 INTERNAL_ERROR，列表里什么都没有）。
+            await self._uow.commit()
         except IntegrityError as exc:
             # `UNIQUE(source_key, version)`：这一版已经传过了。
             # 落盘的原文要删掉 —— 否则文件永远留在磁盘上没人引用
@@ -542,12 +547,80 @@ class KnowledgeCoordinator:
                 f"《{title}》的第 {version} 版已经存在了（同一份制度同一版本只能传一次）"
             ) from exc
 
-        await self._uow.commit()
+        try:
+            await self._index(doc.id, text)
+            await self._uow.commit()
+        except Exception as exc:
+            await self._uow.rollback()
+            # 失败原因必须留下：它是用户唯一能自救的线索，也是重试入口的对象。
+            await self._fail_doc(doc.id, exc)
+            if isinstance(exc, BusinessError):
+                raise
+            raise BusinessError(
+                f"制度文档处理失败：{type(exc).__name__}: {exc}",
+                status_code=502,
+                code="KNOWLEDGE_DOC_PROCESSING_FAILED",
+            ) from exc
+
         # 与 `list_docs` **同一个形状**（直接复用它，不手拼第二份）：
         # 上传的响应体与列表里那一行长得一样，前端才能只写一套渲染。
         # 手拼一份的代价是实测过的 —— 少三个字段（`filename` / `failure_reason` /
         # `created_at`）而 Pydantic 对**可选**字段缺失照样报错，成了"上传成功但响应 500"。
         return await self._doc_payload(doc)
+
+    async def retry_doc(self, *, doc_id: uuid.UUID) -> dict[str, Any]:
+        """重新切分 + 向量化一份**失败**的文档（不重新上传）。
+
+        原文已经在 `knowledge_docs.content` 里（上传时归一化过），所以重试不需要
+        用户再选一次文件。这是 `FAILED` 记录留下的全部意义：处理失败 ≠ 上传失败。
+
+        两道并发守卫：先判 `FAILED`（给一句人话），再用 `claim_failed_doc` 的
+        条件更新**原子认领**（真正的守卫）。两个管理员同时点，只有一个真正跑。
+        """
+        doc = await self._knowledge.get_doc(doc_id)
+        if doc is None:
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        if doc.status != DOC_FAILED:
+            raise ConflictError(f"只有失败的文档可以重新处理；这份当前是 {doc.status}")
+        if not await self._knowledge.claim_failed_doc(doc_id):
+            raise ConflictError("这份文档刚刚被其他人重新处理了，请刷新后再看")
+        await self._uow.commit()
+
+        text = doc.content
+        try:
+            await self._index(doc_id, text)
+            await self._uow.commit()
+        except Exception as exc:
+            await self._uow.rollback()
+            await self._fail_doc(doc_id, exc)
+            if isinstance(exc, BusinessError):
+                raise
+            raise BusinessError(
+                f"制度文档处理仍然失败：{type(exc).__name__}: {exc}",
+                status_code=502,
+                code="KNOWLEDGE_DOC_PROCESSING_FAILED",
+            ) from exc
+
+        fresh = await self._knowledge.get_doc(doc_id)
+        if fresh is None:  # pragma: no cover - 刚提交过的行不会在两步之间消失
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        return await self._doc_payload(fresh)
+
+    async def _fail_doc(self, doc_id: uuid.UUID, exc: BaseException) -> None:
+        """把失败原因写回文档。**独立提交**：主事务已经回滚，这条记录不能再被回滚掉。
+
+        写失败本身只记 warning —— 保洁失败不该把用户看到的原始错误换掉
+        （与 `audit_sink` 同一个取舍）。
+        """
+        reason = f"{type(exc).__name__}: {exc}"
+        try:
+            await self._knowledge.mark_failed(doc_id, reason=reason)
+            await self._uow.commit()
+        except Exception as mark_exc:  # pragma: no cover - 需要数据库同时不可用
+            await self._uow.rollback()
+            logger.warning(
+                "knowledge doc failure not recorded doc_id=%s error=%r", doc_id, mark_exc
+            )
 
     async def _doc_payload(self, doc: Any) -> dict[str, Any]:
         """一条文档的对外形状（上传与列表共用）。"""

@@ -5,9 +5,9 @@
 >
 > 交互式文档：后端跑起来后 <http://127.0.0.1:8000/docs>（OpenAPI 自动生成）
 >
-> **实测规模**：**67 条路径 / 78 个操作**（`app.openapi()["paths"]`，2026-10-31 实测）
+> **实测规模**：**70 条路径 / 81 个操作**（`app.openapi()["paths"]`，2026-11-03 实测）
 >
-> 最后核实：2026-10-31（按 openapi 全量路由清单逐组补齐）
+> 最后核实：2026-11-03（补供应商绩效、预算改总额、知识库重试三个入口）
 
 ## 一、通用约定
 
@@ -39,9 +39,11 @@
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
 | `GET /api/v1/suppliers` | 合格供应商（只读；过滤**写死**，不含停用与资质过期） | **登录** | ✅ M1（2026-10-03 收口） |
+| `GET /api/v1/suppliers/{id}/performance` | 供应商绩效（平均/P90 交付、验收合格率、报价偏离 + 订单下钻；**不提供"准时率"**，库里没有约定交期） | **`PROCUREMENT` / `FINANCE` / `ADMIN`** | ✅ 业务亮点 A |
 | `GET /api/v1/departments`、`/categories`、`/categories/{id}`、`/budgets/mine` | 主数据（只读；第三个**含整份审批策略**，第四个的部门**只从登录态推导**） | **登录** | ✅ M2（2026-10-03 收口） |
 | `GET /api/v1/budgets`、`/budgets/transactions` | 预算看板与流水（**只读**） | **`FINANCE` / `ADMIN`** | ✅ M3 |
 | `/api/v1/admin/departments`、`/categories`、`/suppliers`、`/budgets` | 主数据写入与配置（含 `PUT /admin/categories/{id}/approval-policy`、`POST /admin/suppliers/{id}/disable`） | **`ADMIN`** | ✅ M3 |
+| `PATCH /api/v1/admin/budgets/{id}` | **改预算总额**（只改总额；`expected_version` 乐观锁 → 409；不得低于已预留 + 已花 → 422） | **`ADMIN`** | ✅ 阶段 6.6 |
 | `POST /api/v1/admin/users` | **建号端点**（脚本不再直连库建账号） | **`ADMIN`** | ✅ M16.1 |
 
 ## 四、采购申请与审批
@@ -92,6 +94,7 @@
 | `POST /api/v1/chat/confirm-draft` | **确认 Agent 准备的采购申请草稿**（见下） | 登录 | ✅ M12+ |
 | `GET /api/v1/chat/sessions`、`/sessions/{id}/messages` | 我的会话与历史消息（**只列自己的**） | 登录 | ✅ M11 |
 | `POST` / `GET /api/v1/admin/knowledge-docs`、`/{id}/chunks` | 上传制度（切分 + 向量化）、列表、**看切分结果**（排障入口） | **`ADMIN`** | ✅ M11 |
+| `POST /api/v1/admin/knowledge-docs/{id}/retry` | **重新处理失败的文档**（用已存原文重跑切分 + 向量化；非 `FAILED` → 409） | **`ADMIN`** | ✅ 阶段 6.7 |
 
 ## 七之二、内控对账与 Agent 轨迹（M15 / 阶段 4）
 

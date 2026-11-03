@@ -146,6 +146,12 @@ class BudgetRecord(Base):
     amount_total: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     amount_reserved: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     amount_spent: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    #: 乐观锁：管理员改总额时必须带上读到的版本，条件更新 `WHERE version = ?`。
+    #: 为什么预算也要版本：改钱与预留/付款是两条会并发的路径 ——
+    #: 没有它，两个人同时改总额就是"后写的赢"，而先写的人以为自己改成功了。
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

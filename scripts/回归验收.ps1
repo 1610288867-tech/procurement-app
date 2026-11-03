@@ -10,7 +10,7 @@
       6) 真实服务冒烟          —— backend\scripts\m6_smoke.py（对着 8000 打 HTTP，跑完自清理）
       7) 静默失败与接缝探针     —— backend\scripts\regression_probes.py（三条"不会报错只会算错"
                                   的约束 + 四条跨阶段接缝，跑完自清理）
-      8) 浏览器自检            —— scripts\浏览器自检.mjs（无窗口 Edge + CDP，22 项）
+      8) 浏览器自检            —— scripts\浏览器自检.mjs（无窗口 Edge + CDP，23 项）
       9) 知识库实测（M11）      —— scripts\m11-知识库实测.mjs（自起 Edge:9333，6 项）
      10) 窄屏自检（375×812）    —— scripts\窄屏自检.mjs（自起 Edge:9222，与浏览器自检同口，20 项）
      11) 知识库评测质量门禁     —— backend\scripts\knowledge_eval.py --gate
@@ -254,7 +254,7 @@ Invoke-Step "静默失败与接缝探针 regression_probes.py（22 项，跑完�
   if ($LASTEXITCODE -ne 0) { throw "探针有未通过项" }
 } $backendDir
 
-Invoke-Step "浏览器自检 浏览器自检.mjs（22 项，无窗口 Edge）" {
+Invoke-Step "浏览器自检 浏览器自检.mjs（23 项，无窗口 Edge）" {
   node "scripts\浏览器自检.mjs"
   if ($LASTEXITCODE -ne 0) { throw "浏览器自检有未通过项" }
 }

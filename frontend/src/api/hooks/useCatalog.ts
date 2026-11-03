@@ -126,3 +126,24 @@ export function useCreateBudget() {
     onSuccess: () => client.invalidateQueries({ queryKey: BUDGETS }),
   });
 }
+
+/** 改预算总额。必须带 `expectedVersion`：服务端用它做条件更新的乐观锁。 */
+export function useUpdateBudget() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      amountFen,
+      expectedVersion,
+    }: {
+      id: string;
+      amountFen: number;
+      expectedVersion: number;
+    }) =>
+      api.adminUpdateBudget(id, {
+        amount_fen: amountFen,
+        expected_version: expectedVersion,
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: BUDGETS }),
+  });
+}

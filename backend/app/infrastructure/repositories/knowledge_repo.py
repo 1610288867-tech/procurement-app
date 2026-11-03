@@ -35,12 +35,14 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.embedding import VECTOR_DIM
 from app.domain.retrieval_fusion import CANDIDATE_MULTIPLIER
 from app.infrastructure.records.knowledge import (
+    DOC_FAILED,
+    DOC_PENDING,
     DOC_READY,
     ROLE_ASSISTANT,
     ROLE_USER,
@@ -155,8 +157,32 @@ class KnowledgeRepository:
     async def mark_failed(self, doc_id: uuid.UUID, *, reason: str) -> None:
         record = await self.session.get(KnowledgeDocRecord, doc_id)
         if record is not None:
-            record.status = "FAILED"
+            record.status = DOC_FAILED
             record.failure_reason = reason[:500]
+
+    async def claim_failed_doc(self, doc_id: uuid.UUID) -> bool:
+        """把 `FAILED` 原子地认领成 `PENDING`（重试入口的并发守卫）。
+
+        为什么必须是**条件更新**而不是"先查再改"：两个管理员同时点「重新处理」时，
+        两边都会先读到 `FAILED`；只查不锁的话，两边都会去切分与算向量，
+        后提交的那一份会覆盖前一份（`replace_chunks` 是先删后插，不报错）。
+        受影响行数为 1 才拿到这份工作，另一方得到 0 行 → 409「刚刚有人重试了」。
+
+        `PENDING` 在这里的含义是"正在重新处理"（与上传时的初始状态同一个值）。
+        如果进程在中途崩溃，它会停在 `PENDING` —— 这是**宁可卡住也不重复处理**的
+        取舍：重试入口只接受 `FAILED`，需要人工判断时再去库/日志里看。
+        """
+        statement = (
+            update(KnowledgeDocRecord)
+            .where(
+                KnowledgeDocRecord.id == doc_id,
+                KnowledgeDocRecord.status == DOC_FAILED,
+            )
+            .values(status=DOC_PENDING, failure_reason=None)
+            .returning(KnowledgeDocRecord.id)
+        )
+        claimed = (await self.session.execute(statement)).scalar_one_or_none()
+        return claimed is not None
 
     # ------------------------------------------------------------------ 片段
 

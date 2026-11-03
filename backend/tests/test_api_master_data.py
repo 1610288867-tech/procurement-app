@@ -433,6 +433,7 @@ async def test_budget_stores_fen_and_rejects_duplicate_scope(
     assert body["amount_total_fen"] == 100_000
     assert body["amount_reserved_fen"] == 0
     assert body["amount_spent_fen"] == 0
+    assert body["version"] == 1, "新建的预算从版本 1 开始（改总额要用它做乐观锁）"
 
     # 直接查库，确认存的就是分
     async with SessionFactory() as session:
@@ -460,6 +461,87 @@ async def test_budget_with_unknown_department_returns_422(
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "DEPARTMENT_NOT_FOUND"
+
+
+async def test_budget_total_edit_is_versioned_and_never_below_used(
+    client: AsyncClient, cleanup: Cleanup, user_factory: UserFactory
+) -> None:
+    """阶段 6.6：预算总额可改，但三个条件一个都不能少。
+
+    ① 正常改 → 版本 +1；
+    ② 拿旧版本再改 → **409**（不是"后写的赢"）；
+    ③ 改到低于「已预留 + 已花」→ **422 BUDGET_TOTAL_BELOW_USED**，库里数字不动；
+    ④ 等于下限 → 允许（可用归零，不是违法状态）；
+    ⑤ 未知 id → 404；非管理员 → 403（接口级权限）。
+    """
+    department = await _create_department(client, cleanup)
+    category = await _create_category(client, cleanup, VALID_POLICY)
+    created = await client.post(
+        "/api/v1/admin/budgets",
+        json={
+            "department_id": department["id"],
+            "category_id": category["id"],
+            "year": 2026,
+            "amount_fen": 100_000,  # 1000 元
+        },
+    )
+    assert created.status_code == 201, created.text
+    budget_id = uuid.UUID(created.json()["id"])
+    cleanup.budgets.append(budget_id)
+    assert created.json()["version"] == 1
+
+    url = f"/api/v1/admin/budgets/{budget_id}"
+
+    # ① 1000 元 → 2000 元
+    patched = await client.patch(url, json={"amount_fen": 200_000, "expected_version": 1})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["amount_total_fen"] == 200_000
+    assert patched.json()["version"] == 2
+
+    # ② 旧版本（1）已经过期 → 409，且总额保持 2000 元
+    stale = await client.patch(url, json={"amount_fen": 300_000, "expected_version": 1})
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "CONFLICT"
+
+    # 把已用额度抬到 1500 元（直接改库，模拟"在途单据已经占住了钱"）
+    async with SessionFactory() as session:
+        await session.execute(
+            text(
+                "UPDATE budgets SET amount_reserved = 100000, amount_spent = 50000 "
+                "WHERE id = :id"
+            ),
+            {"id": budget_id},
+        )
+        await session.commit()
+
+    # ③ 1400 元 < 已预留 + 已花（1500 元）→ 422，账没动
+    below = await client.patch(url, json={"amount_fen": 140_000, "expected_version": 2})
+    assert below.status_code == 422, below.text
+    assert below.json()["error"]["code"] == "BUDGET_TOTAL_BELOW_USED"
+    assert "已预留" in below.json()["error"]["message"]
+
+    # ④ 正好等于下限 → 允许（可用归零）
+    floor = await client.patch(url, json={"amount_fen": 150_000, "expected_version": 2})
+    assert floor.status_code == 200, floor.text
+    assert floor.json()["amount_total_fen"] == 150_000
+    assert floor.json()["version"] == 3
+
+    # ⑤ 未知 id → 404
+    missing = await client.patch(
+        f"/api/v1/admin/budgets/{uuid.uuid4()}",
+        json={"amount_fen": 1, "expected_version": 1},
+    )
+    assert missing.status_code == 404
+
+    # ⑤ 非管理员 → 403（整组 /admin 的接口级权限）
+    outsider = await user_factory(roles=["REQUESTER"], department_id=None)
+    as_outsider = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    await login_as(as_outsider, outsider)
+    forbidden = await as_outsider.patch(
+        url, json={"amount_fen": 1, "expected_version": 3}
+    )
+    assert forbidden.status_code == 403
+    await as_outsider.aclose()
 
 
 # ------------------------------------------------------------------ 供应商

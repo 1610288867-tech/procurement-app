@@ -22,10 +22,11 @@ from app.application.ports import (
     UnitOfWork,
 )
 from app.domain.approval_engine import check_reachability
+from app.domain.budget_policy import BudgetError, check_total_adjustable
 from app.domain.clause import clause_key_is_valid
 from app.domain.enums import URGENCY_URGENT
 from app.domain.rules import validate_policy
-from app.errors import BusinessError, NotFoundError
+from app.errors import BusinessError, ConflictError, NotFoundError
 
 
 class CatalogCoordinator:
@@ -163,6 +164,44 @@ class CatalogCoordinator:
         )
         await self._uow.commit()
         return record
+
+    async def update_budget_total(
+        self, *, budget_id: uuid.UUID, amount_fen: int, expected_version: int
+    ) -> BudgetView:
+        """改预算总额（管理员）。**只改总额**：部门 × 年度 × 品类是这条预算的身份。
+
+        条件更新一次判三件事：存在性、版本、以及"不低于已预留 + 已花"。
+        失败后**再读一行**才翻译成 404 / 409 / 422 —— 让判定只有一处。
+        """
+        record = await self._catalog.update_budget_total(
+            budget_id=budget_id,
+            amount_fen=amount_fen,
+            expected_version=expected_version,
+        )
+        if record is not None:
+            await self._uow.commit()
+            return record
+
+        current = await self._catalog.get_budget(budget_id)
+        if current is None:
+            raise NotFoundError(f"预算不存在：{budget_id}")
+        if current.version != expected_version:
+            raise ConflictError(
+                f"预算已被他人修改（当前版本 {current.version}，"
+                f"你提交的是 {expected_version}），请刷新后再改"
+            )
+        try:
+            check_total_adjustable(
+                amount_reserved=current.amount_reserved,
+                amount_spent=current.amount_spent,
+                new_total=amount_fen,
+            )
+        except BudgetError as exc:
+            raise BusinessError(
+                str(exc), status_code=422, code="BUDGET_TOTAL_BELOW_USED"
+            ) from exc
+        # 三个条件逐一排除后仍失败：并发下有人刚改过，交给调用方重试。
+        raise ConflictError("预算更新失败，请刷新后重试")
 
     # ------------------------------------------------------- 预算看板（M7，只读）
 

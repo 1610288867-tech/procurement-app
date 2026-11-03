@@ -66,7 +66,8 @@ user_roles      user_id, role
 suppliers              id, name, code, qualification_expires_at, active, disabled_reason
 purchase_categories    id, code, name, form_schema(JSONB), approval_policy(JSONB), version, active
 budgets                id, department_id, category_id, year,
-                       amount_total, amount_reserved, amount_spent      ← 全部 BIGINT「分」
+                       amount_total, amount_reserved, amount_spent,     ← 全部 BIGINT「分」
+                       version                                         ← 改总额的乐观锁
 ```
 
 - `budgets` 唯一约束：`(department_id, year, category_id)`

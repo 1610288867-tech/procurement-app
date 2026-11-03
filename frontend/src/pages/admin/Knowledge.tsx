@@ -16,8 +16,9 @@
  *    因为这是一个按错一次就会让检索静默失效的字段（旧文档还在，新文档检索不到）。
  * 2. **`version` + `effective_from` 不是装饰**：没有它们，制度修订后新旧条文会同时被检索到，
  *    把已经作废的规定与现行规定一起引给用户 —— 对一个制度助手来说，这比查不到更糟。
- * 3. **`FAILED` 必须把 `failure_reason` 显示出来**：只给一个红徽标的话，
- *    上传失败就成了一件无法自救的事（用户不知道该改什么、也说不清哪里不对）。
+ * 3. **`FAILED` 必须把 `failure_reason` 显示出来，并给一个重新处理入口**：
+ *    只给一个红徽标的话，上传失败就成了一件无法自救的事（用户不知道该改什么、
+ *    也说不清哪里不对）。重试**不需要重新选文件** —— 原文已经存在服务端。
  *
  * ============================ 上传走 `request()`，不自己写 fetch ============================
  * multipart 的 `Content-Type` 里必须带 boundary，而 boundary 只有浏览器生成随机串时才知道 ——
@@ -31,6 +32,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState, type FormEvent } from "react";
 
 import { request } from "../../api/client";
+import { useToast } from "../../components/Feedback";
 import { formatDateTime } from "../../lib/datetime";
 import {
   Badge,
@@ -143,6 +145,13 @@ function uploadDoc(input: UploadInput): Promise<KnowledgeDoc> {
   return request<KnowledgeDoc>("/api/v1/admin/knowledge-docs", { method: "POST", body });
 }
 
+/** 重新处理一份 `FAILED` 文档（后端用已存的原文重新切分 + 算向量，不需要再选文件）。 */
+function retryDoc(docId: string): Promise<KnowledgeDoc> {
+  return request<KnowledgeDoc>(`/api/v1/admin/knowledge-docs/${docId}/retry`, {
+    method: "POST",
+  });
+}
+
 // ================================================================ 数据 hooks
 // 这两个接口目前只有这一页用，所以就近放着；等第二个页面也要用时再抽到 `api/hooks/`。
 
@@ -176,11 +185,23 @@ function useUploadDoc() {
   });
 }
 
+function useRetryDoc() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: retryDoc,
+    // 成功要重拉（状态变 READY、分片数变了）；**失败也要重拉** ——
+    // 502 时后端已经把新的失败原因写回文档，列表里要看得到。
+    onSettled: () => client.invalidateQueries({ queryKey: DOCS_KEY }),
+  });
+}
+
 // ================================================================ 页面
 
 export default function AdminKnowledge() {
   const docs = useKnowledgeDocs();
   const upload = useUploadDoc();
+  const retry = useRetryDoc();
+  const toast = useToast();
 
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
@@ -388,16 +409,39 @@ export default function AdminKnowledge() {
                       <span className="font-mono text-xs text-muted">{doc.embedding_model}</span>
                     </Cell>
                     <Cell>
-                      {/* 展开做成这一格里的按钮而不是"点整行"：`Row` / `Cell` 不转发 `onClick`
-                          （它们只管排版），硬点整行就得绕开原语自己写 `<tr>`。 */}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        data-testid="knowledge-toggle"
-                        onClick={() => setExpanded(expanded === doc.id ? null : doc.id)}
-                      >
-                        {expanded === doc.id ? "收起" : "看切分"}
-                      </Button>
+                      <div className="flex flex-col items-end gap-1">
+                        {/* 展开做成这一格里的按钮而不是"点整行"：`Row` / `Cell` 不转发 `onClick`
+                            （它们只管排版），硬点整行就得绕开原语自己写 `<tr>`。 */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          data-testid="knowledge-toggle"
+                          onClick={() => setExpanded(expanded === doc.id ? null : doc.id)}
+                        >
+                          {expanded === doc.id ? "收起" : "看切分"}
+                        </Button>
+                        {/* 只有 FAILED 才给重试：READY 的"重新处理"没有语义，
+                            PENDING 是"正在处理/被别人认领"，点它只会得到 409。 */}
+                        {doc.status === "FAILED" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            data-testid="knowledge-retry"
+                            disabled={retry.isPending}
+                            onClick={() =>
+                              retry.mutate(doc.id, {
+                                onSuccess: () => toast.success("重新处理完成"),
+                                onError: (error) =>
+                                  toast.error((error as Error).message),
+                              })
+                            }
+                          >
+                            {retry.isPending && retry.variables === doc.id
+                              ? "处理中…"
+                              : "重新处理"}
+                          </Button>
+                        )}
+                      </div>
                     </Cell>
                   </Row>
 

@@ -358,6 +358,8 @@ export type Budget = {
   amount_total_fen: number;
   amount_reserved_fen: number;
   amount_spent_fen: number;
+  /** 乐观锁：改总额时原样回传；别人先改过会拿到 409。 */
+  version: number;
 };
 
 /** 看板行 = 预算 + 部门名 + 品类名。
@@ -645,6 +647,14 @@ export const api = {
   }) =>
     request<Budget>("/api/v1/admin/budgets", {
       method: "POST",
+      body: JSON.stringify(body),
+    }),
+  adminUpdateBudget: (
+    id: string,
+    body: { amount_fen: number; expected_version: number },
+  ) =>
+    request<Budget>(`/api/v1/admin/budgets/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(body),
     }),
 

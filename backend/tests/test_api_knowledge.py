@@ -549,6 +549,87 @@ async def test_upload_accepts_gb18030_text(world: World) -> None:
     assert response.json()["status"] == "READY"
 
 
+async def test_failed_upload_stays_visible_and_retry_makes_it_ready(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """阶段 6.7：处理失败要**留下一条能重试的记录**，而不是"上传失败、库里什么都没有"。
+
+    这条用例用"embedding 一定失败"的替身把真实故障（本机 Ollama 没起）复现出来：
+    ① 上传 → 502 + 结构化 code；
+    ② 列表里能看到 `FAILED` 与 `failure_reason`（原先这里是一条都没有）；
+    ③ 故障没恢复时重试 → 502，记录**仍然是 FAILED**（不会被弄丢）；
+    ④ 恢复后用**同一个入口**重试 → READY，分片数与失败原因都变成正确状态。
+    """
+    from app.boundaries.http import knowledge as knowledge_boundary
+    from app.infrastructure.embeddings import EmbeddingError, LocalHashEmbedding
+
+    class BrokenEmbedding:
+        """只会失败一次的替身：名字要像真的，否则写进文档的模型名不可解释。"""
+
+        name = "broken-embedding"
+
+        async def embed(self, texts: list[str]) -> list[list[float]]:
+            raise EmbeddingError("embedding 服务没起（测试伪造）")
+
+    monkeypatch.setattr(knowledge_boundary, "_embedder", lambda: BrokenEmbedding())
+    failed = await upload(world, version=1)
+    assert failed.status_code == 502, failed.text
+    assert failed.json()["error"]["code"] == "KNOWLEDGE_DOC_PROCESSING_FAILED"
+
+    listed = await world.admin_client.get("/api/v1/admin/knowledge-docs")
+    row = next(item for item in listed.json() if item["source_key"] == world.source_key)
+    world.doc_ids.append(uuid.UUID(row["id"]))
+    assert row["status"] == "FAILED"
+    assert "测试伪造" in row["failure_reason"]
+    assert row["chunk_count"] == 0
+
+    # ③ 故障还没恢复：重试仍然失败，但记录必须留着、原因要更新
+    still_broken = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{row['id']}/retry"
+    )
+    assert still_broken.status_code == 502, still_broken.text
+    listed_again = await world.admin_client.get("/api/v1/admin/knowledge-docs")
+    row_again = next(
+        item for item in listed_again.json() if item["source_key"] == world.source_key
+    )
+    assert row_again["status"] == "FAILED"
+    assert "测试伪造" in row_again["failure_reason"]
+
+    # ④ 恢复后重试 → READY
+    monkeypatch.setattr(knowledge_boundary, "_embedder", lambda: LocalHashEmbedding())
+    retried = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{row['id']}/retry"
+    )
+    assert retried.status_code == 200, retried.text
+    body = retried.json()
+    assert body["status"] == "READY"
+    assert body["chunk_count"] >= 1
+    assert body["failure_reason"] is None
+
+
+async def test_retry_only_accepts_failed_docs_and_requires_admin(world: World) -> None:
+    """重试入口的两条边界：只有 `FAILED` 能重试；未知 id 404；非管理员 403。"""
+    ready = await upload(world, version=1)
+    assert ready.status_code == 201
+    doc_id = ready.json()["id"]
+
+    conflict = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{doc_id}/retry"
+    )
+    assert conflict.status_code == 409, conflict.text
+    assert "只有失败" in conflict.json()["error"]["message"]
+
+    missing = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{uuid.uuid4()}/retry"
+    )
+    assert missing.status_code == 404
+
+    forbidden = await world.asker.post(
+        f"/api/v1/admin/knowledge-docs/{doc_id}/retry"
+    )
+    assert forbidden.status_code == 403, forbidden.text
+
+
 # ================================================================ 2. 检索与回答
 
 

@@ -679,4 +679,25 @@ async def list_chunks(doc_id: uuid.UUID, session: SessionDep) -> list[ChunkOut]:
     return [ChunkOut.model_validate(row) for row in rows]
 
 
+@router.post(
+    "/api/v1/admin/knowledge-docs/{doc_id}/retry",
+    response_model=DocOut,
+    summary="重新处理失败的制度文档（重新切分 + 向量化）",
+    dependencies=[Depends(require_roles(ROLE_ADMIN))],
+    responses={
+        404: {"description": "文档不存在"},
+        409: {"description": "不是 FAILED，或刚被别人认领"},
+        502: {"description": "重新处理仍然失败（原因会写回文档）"},
+    },
+)
+async def retry_doc(doc_id: uuid.UUID, session: SessionDep) -> DocOut:
+    """只重跑**处理**，不重新上传：原文已经归一化存在 `knowledge_docs.content` 里。
+
+    失败原因写回文档（`failure_reason`），所以即使这个请求报 502，
+    管理页刷新后仍然看得到"为什么还是不行"。
+    """
+    body = await knowledge_coordinator(session).retry_doc(doc_id=doc_id)
+    return DocOut.model_validate(body)
+
+
 __all__ = ["ALLOWED_CONTENT_TYPES", "router"]

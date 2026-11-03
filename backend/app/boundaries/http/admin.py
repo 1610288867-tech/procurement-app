@@ -108,6 +108,17 @@ class BudgetIn(BaseModel):
     amount_fen: int = Field(ge=0, description="预算总额，单位：分（1000 元 = 100000）")
 
 
+class BudgetPatchIn(BaseModel):
+    """改预算总额。**部门 / 年度 / 品类不可改** —— 它们是这条预算的身份。
+
+    `expected_version` 必填：条件更新用 `WHERE version = ?` 做乐观锁。
+    不传就等于"我看到的数字一定还是对的"，而这正是并发下最容易错的那件事。
+    """
+
+    amount_fen: int = Field(ge=0, description="新的预算总额，单位：分")
+    expected_version: int = Field(ge=1, description="列表里读到的 version；不一致返回 409")
+
+
 class OkOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -260,6 +271,27 @@ async def admin_create_budget(payload: BudgetIn, session: SessionDep) -> BudgetO
         category_id=payload.category_id,
         year=payload.year,
         amount_fen=payload.amount_fen,
+    )
+    return BudgetOut.model_validate(record)
+
+
+@router.patch(
+    "/budgets/{budget_id}",
+    response_model=BudgetOut,
+    summary="修改预算总额（乐观锁 + 不低于已预留 + 已花）",
+    responses={
+        404: {"description": "预算不存在"},
+        409: {"description": "版本不一致（别人刚改过）"},
+        422: {"description": "新总额低于已预留 + 已花"},
+    },
+)
+async def admin_update_budget(
+    budget_id: uuid.UUID, payload: BudgetPatchIn, session: SessionDep
+) -> BudgetOut:
+    record = await catalog_coordinator(session).update_budget_total(
+        budget_id=budget_id,
+        amount_fen=payload.amount_fen,
+        expected_version=payload.expected_version,
     )
     return BudgetOut.model_validate(record)
 

@@ -405,6 +405,51 @@ async function main() {
       check("C3 新建预算（填 1000 元）→ 列表显示 ¥1,000.00（界面元、库里分）", true);
     }
 
+    // ---------- C9/阶段 6.6：预算总额可改（乐观锁） ----------
+    // 只动 C3 刚建的那一行（按品类名定位），改完再改回去 ——
+    // 后面的 A7 看板断言依赖它仍然是 ¥1,000.00。
+    const openBudgetEditExpr = expr(
+      "var rows=[].slice.call(document.querySelectorAll('tbody tr'));"
+      + "var row=rows.filter(function(r){return r.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0})[0];"
+      + "if(!row){return 'NO_ROW';}"
+      + "var edit=row.querySelector('[data-testid=budget-edit]');"
+      + "if(!edit){return 'NO_EDIT_BUTTON';}edit.click();return 'OK';",
+    );
+    const saveBudgetEditExpr = (yuan) => expr(
+      "var input=document.querySelector('[data-testid=budget-edit-input]');"
+      + "if(!input){return 'NO_INPUT';}"
+      + "setInput(input," + JSON.stringify(yuan) + ");"
+      + "var save=document.querySelector('[data-testid=budget-edit-save]');"
+      + "if(!save){return 'NO_SAVE';}save.click();return 'OK';",
+    );
+
+    const opened = await page.evaluate(openBudgetEditExpr);
+    if (opened !== "OK") {
+      check("C9 预算总额可在行内修改（1000 → 1200 → 1000）", false, opened);
+    } else {
+      await waitFor(page, "!!document.querySelector('[data-testid=budget-edit-input]')",
+        "预算行内编辑表单出现", 5000);
+      const to1200 = await page.evaluate(saveBudgetEditExpr("1200"));
+      if (to1200 !== "OK") {
+        check("C9 预算总额可在行内修改（1000 → 1200 → 1000）", false, to1200);
+      } else {
+        await waitFor(page, "document.body.innerText.indexOf('¥1,200.00')>=0",
+          "总额改成 ¥1,200.00", 15000);
+        const reopened = await page.evaluate(openBudgetEditExpr);
+        if (reopened !== "OK") {
+          check("C9 预算总额可在行内修改（1000 → 1200 → 1000）", false, reopened);
+        } else {
+          await waitFor(page, "!!document.querySelector('[data-testid=budget-edit-input]')",
+            "再次进入编辑", 5000);
+          await page.evaluate(saveBudgetEditExpr("1000"));
+          await waitFor(page, "document.body.innerText.indexOf('¥1,000.00')>=0",
+            "总额改回 ¥1,000.00", 15000);
+          check("C9 预算总额可在行内修改（1000 → 1200 → 1000，版本条件更新）", true,
+            "PATCH /api/v1/admin/budgets/{id}");
+        }
+      }
+    }
+
     // ---------- C4/M15：制度落地页（覆盖矩阵） ----------
     // 这一页的数字来自"条款 × 全部品类策略"的联合判断：tsc 通过只说明形状对，
     // 不说明它真能渲染出三类结论 —— 所以用真浏览器过一遍，并确认菜单里有入口。

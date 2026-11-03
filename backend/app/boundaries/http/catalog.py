@@ -128,6 +128,8 @@ class BudgetOut(BaseModel):
     amount_total_fen: int = Field(validation_alias="amount_total")
     amount_reserved_fen: int = Field(validation_alias="amount_reserved")
     amount_spent_fen: int = Field(validation_alias="amount_spent")
+    #: 乐观锁版本：界面上改总额时原样回传，不一致会得到 409
+    version: int = 1
 
 
 # -------------------------------------------------------------------- 供应商

@@ -17,6 +17,7 @@ from app.domain.budget_policy import (
     BudgetError,
     available_fen,
     check_reservable,
+    check_total_adjustable,
     resolve_budget_year,
     settlement,
 )
@@ -138,6 +139,40 @@ def test_settlement_keeps_the_ledger_balanced() -> None:
     for actual in (1, 50_000, 100_000, reserved):
         plan = settlement(reserved_fen=reserved, actual_fen=actual)
         assert reserved - plan.release_fen - plan.spend_fen == 0
+
+
+# ---------------------------------------------------------------- 改总额（阶段 6.6）
+
+
+def test_total_may_equal_but_not_go_below_reserved_plus_spent() -> None:
+    """下限就是「已预留 + 已花」：等于它合法（可用归零），低于它必须报错。"""
+    check_total_adjustable(amount_reserved=80_000, amount_spent=10_000, new_total=90_000)
+
+    with pytest.raises(BudgetError, match="不能低于"):
+        check_total_adjustable(
+            amount_reserved=80_000, amount_spent=10_000, new_total=89_999
+        )
+
+
+def test_total_adjustment_message_names_both_parts_of_the_floor() -> None:
+    """报错要能让人核对："下限 90 000 分（已预留 80 000 + 已花 10 000）"。"""
+    with pytest.raises(BudgetError) as caught:
+        check_total_adjustable(
+            amount_reserved=80_000, amount_spent=10_000, new_total=1_000
+        )
+    text = str(caught.value)
+    assert "90000 分" in text
+    assert "80000" in text and "10000" in text
+
+
+def test_total_adjustment_rejects_negative_or_bool_values() -> None:
+    """与预留同一个口径：金额必须是**整数分**，`bool` 不算整数、负数不收。"""
+    with pytest.raises(BudgetError, match="不能为负数"):
+        check_total_adjustable(amount_reserved=0, amount_spent=0, new_total=-1)
+    with pytest.raises(BudgetError, match="必须是整数"):
+        check_total_adjustable(
+            amount_reserved=0, amount_spent=0, new_total=True  # type: ignore[arg-type]
+        )
 
 
 # ---------------------------------------------------------------- 年度口径

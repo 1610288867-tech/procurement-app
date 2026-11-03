@@ -3,37 +3,38 @@
 > **用途**：接续任务时**先读这一份**（它很短）。
 > 历史过程不写在这里 —— 阶段验收去 [PROGRESS.md](PROGRESS.md)，决策去 [DECISIONS.md](DECISIONS.md)。
 >
-> 最后更新：2026-10-31
+> 最后更新：2026-11-03
 
 ## 一、当前目标
 
-**目标：做到"工程级完成"（定义③）。路线已拆成 M13–M18 六个可验收阶段，
-权威清单在 [PROGRESS.md](PROGRESS.md) 的「工程级完成 · 阶段计划」一节。**
+**当前没有进行中的阶段：M0–M11 + 各增强段 + M13–M18 + 阶段 1–6 全部完成。**
+下一步由你定（业务亮点 B / 阶段 7 线上实例 / rerank / Prompt 版本化）；
+权威阶段清单与验收项在 [PROGRESS.md](PROGRESS.md)。
 
 | | 内容 |
 | --- | --- |
-| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正，含履约页退款入口） / **M17 容灾加固**（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） / **M18 压测与总验收**（并发压测 + 结项报告） / **P0 兜底补强**（共享熔断状态、结构化 `CIRCUIT_OPEN`、单一总预算） / **阶段 1 交付底座**（镜像 + compose 全栈 + GitHub Actions CI） / **阶段 2 可观测**（`/metrics` + 慢查询日志 + Prometheus/Grafana 看板） / **阶段 3 RAG 深度**（评测集 8 篇 47 条、`pg_trgm` 词面通道 + RRF 融合） / **阶段 4 Agent 可讲性**（轨迹接口与回放页、步骤耗时与 token、答前核对条文、MCP 只读工具） / **阶段 5 前端工程深度**（可访问性基线、密集表格、CSV 导出、E2E 21 项、LCP/CLS 基线） / **业务亮点 A · 供应商绩效**（绩效接口 + 页面 + 资质到期提醒，不占阶段编号） |
-| **当前在做** | **阶段 1–5 全部 ✅（阶段 5 于 2026-10-30 完成）**。阶段 5 做的是"**像不像成品**"：可访问性基线（跳到主要内容、`role="alert"/"status"`、20 处表格补 `<caption>` 与 `th scope`、输入框恢复 `focus-visible` 焦点环）、高密度列表（表头贴顶 / 行高压缩 / 数字右对齐）、数据可带走（「共 N 条」+ CSV 导出）、E2E 冒烟（既有 `浏览器自检.mjs` 扩到 **21 项**，含 LCP/CLS 性能基线断言 C7）。业务亮点 **A（供应商绩效 + 到期提醒）已于 2026-10-31 落地**（详见 [PROGRESS.md](PROGRESS.md)「业务亮点 A」一节）；**B（发票 OCR）未开工**，阶段 6 的编号仍归前端体验改造（见第七节）。下一步由你定：B / 阶段 7 线上实例 / 其他 |
-| 之后依次 | 阶段 6 业务亮点（A 供应商绩效 + 合同提醒 / B 发票 OCR，需先定）→ 阶段 7 线上实例（需服务器与域名）。另可随时插：P1 兜底（熔断开合事件、断点续跑重入器）、rerank（需先有"编号类问题占多数"的评测集） |
+| 已完成 | M0–M11 + M11+ / M12+ / M12++ / 换 7B / 容灾第一步 / **A′ 第一段**（条款对齐，矩阵已能跑出缺口） / **M13 数据一致性** / **M14 审计与内控**（被拒留痕 + 可见性收一处） / **M15 A′ 闭环**（覆盖矩阵接口与页面、运行时 `clause_key`、偏差报告、条款确认接口） / **M16 功能补齐**（建号端点、退款冲正，含履约页退款入口） / **M17 容灾加固**（优雅停机、连接池上限、重试+熔断、WAL/PITR、共享限流） / **M18 压测与总验收**（并发压测 + 结项报告） / **P0 兜底补强**（共享熔断状态、结构化 `CIRCUIT_OPEN`、单一总预算） / **阶段 1 交付底座**（镜像 + compose 全栈 + GitHub Actions CI） / **阶段 2 可观测**（`/metrics` + 慢查询日志 + Prometheus/Grafana 看板） / **阶段 3 RAG 深度**（评测集 8 篇 47 条、`pg_trgm` 词面通道 + RRF 融合） / **阶段 4 Agent 可讲性**（轨迹接口与回放页、步骤耗时与 token、答前核对条文、MCP 只读工具） / **阶段 5 前端工程深度**（可访问性基线、密集表格、CSV 导出、E2E 21 项、LCP/CLS 基线） / **业务亮点 A · 供应商绩效**（绩效接口 + 页面 + 资质到期提醒，不占阶段编号） / **阶段 6 前端体验改造**（共享底座与页面重排、预算改总额、知识库失败重试） |
+| **当前在做** | **没有进行中的阶段：阶段 1–6 全部 ✅（阶段 6 于 2026-11-03 完成）**。阶段 6 收尾补了两个**只有后端能解决**的缺口：① 预算总额可改（`PATCH /admin/budgets/{id}`，`version` 乐观锁 + 不得低于已预留 + 已花）；② 知识库失败重试（`POST /admin/knowledge-docs/{id}/retry`，并把上传改成两阶段提交 —— 失败也留下 `FAILED` 记录，否则重试入口没有对象）。**B（发票 OCR）未开工**。下一步由你定：B / 阶段 7 线上实例 / rerank / Prompt 版本化 |
+| 之后依次 | 业务亮点 B（发票 OCR，需先定「要不要外部依赖」）→ 阶段 7 线上实例（需服务器与域名）。另可随时插：Prompt 版本化 / A-B（AI 差距分析必修 4）、rerank（需先有"编号类问题占多数"的评测集）、P1 兜底（熔断开合事件、断点续跑重入器） |
 | 明确不做 | M12 桌面壳与移动端、多 Agent、**MCP 写操作**（只读工具已于阶段 4 落地）、部分收货、拆单、PDF 制度、视觉回归（理由见 [DECISIONS.md](DECISIONS.md) 第七节） |
 
 **每个阶段的完成判据只有一条**：`.\scripts\回归验收.ps1` 退出码 0 + 该阶段验收项逐条打勾。
 
-## 二、进展（实测，截至 2026-10-31）
+## 二、进展（实测，截至 2026-11-03）
 
 | 维度 | 数值 | 证据 |
 | --- | --- | --- |
 | 后端源码 | **118** 个 `.py` | `Get-ChildItem backend\app -Recurse -Filter *.py` |
 | 数据表 | **32** 张（ORM 模型，含 `agent_runs` / `denied_attempts` / `payment_refunds` / `rate_limit_events` / `rate_limit_leases` / `circuit_breaker_state`） | `records/*.py` 里的 `__tablename__` |
-| 迁移 | **27** 个，head = `d8a4e71c2f36` | `python -m alembic heads` |
-| HTTP 接口 | **68** 条路径 / **79** 个操作 | `app.openapi()["paths"]` |
-| 前端源码 | **49** 个 `.ts/.tsx`（2026-10-31 实测；含业务亮点 A 的 `admin/SupplierPerformance.tsx`） | `Get-ChildItem frontend\src -Recurse` |
-| 测试 | `pytest -m ""` **912 passed** | 实跑 |
-| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-10-31） |
+| 迁移 | **28** 个，head = `f4b2c9d17e60` | `python -m alembic heads` |
+| HTTP 接口 | **70** 条路径 / **81** 个操作 | `app.openapi()["paths"]` |
+| 前端源码 | **49** 个 `.ts/.tsx`（2026-11-03 复核；含业务亮点 A 的 `admin/SupplierPerformance.tsx`） | `Get-ChildItem frontend\src -Recurse` |
+| 测试 | `pytest -m ""` **918 passed** | 实跑（2026-11-03） |
+| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** | 实跑（2026-11-03） |
 | 模型与 Agent 路径 | **已接通并可用**（7B，2026-10-19 复验） | 见下面第四节「已核实的四件事」 |
 
 **回归 14 步清单与各步数字**：唯一权威在 [RUNBOOK.md](RUNBOOK.md) 第 2.1 节；
-最近一次全绿为 **2026-10-31、退出码 0**（`912 passed` / 浏览器自检 **22/22** / 门禁 47 条）。
+最近一次全绿为 **2026-11-03、退出码 0**（`918 passed` / 浏览器自检 **23/23** / 窄屏 20/20 / 门禁 47 条）。
 
 **单独跑（不在 14 步入口里的两个）**：`node scripts\m6-页面实测.mjs` —— **51/51**（需外部已开好的 Edge，9222 端口，与"自起自收"的生命周期不同）；`backend\scripts\concurrent_stress.py` —— **8/8 并发断言**（QPS/P50/P95/P99/错误率，数字与口径见[结项报告](docs/工程级完成-结项报告.md)第三节）。
 
@@ -79,11 +80,15 @@
 
 | # | 事项 | 性质 | 说明 |
 | --- | --- | --- | --- |
-| 1 | **阶段 6 · 前端体验改造收尾**（进行中） | 当前主线 | 详见第七节：起服务补跑两个浏览器自检、`RequestNew` 两栏、`Knowledge` FAILED 重试入口 |
-| 2 | 阶段 6 业务亮点 → 阶段 7 线上实例 | 后续段 | 业务亮点走 A 还是 B 等你定；验收项只在 [PROGRESS.md](PROGRESS.md)，这里不复制 |
-| 3 | A′ 的已完成部分 | 差异化主线 | 先例调研 + `domain/clause.py` + `clauses` 表 + 抽取规则层 + 种子制度 + 4 条条款生效；缺口矩阵已跑出真实缺口（见下面「四之二」）。闭环动作（接口/页面/运行时/偏差/确认）**已在 M15 完成** |
-| 4 | rerank（重排） | **补到业界基线** | 混合检索（pg_trgm + RRF）**阶段 3 已做**；rerank 未做——需先有"编号类问题占多数"的评测集（口径见 [DECISIONS.md](DECISIONS.md) 六·六） |
-| 5 | 演示账号的聊天残留 | 工具卫生 | `requester`（种子演示账号）名下有会话/运行记录，清理脚本只认 `t-*` 与 `admin` → 要不要把 `requester` 也纳入"演示账号"口径，仍需你定 |
+| 1 | **业务亮点 B（发票 OCR）** | 候选 | 未开工；要新依赖 + 外部服务，与"本机能跑通、不依赖云"的约束冲突，需先定 |
+| 2 | **阶段 7 线上实例** | 后续段 | 需服务器与域名；验收项只在 [PROGRESS.md](PROGRESS.md)，这里不复制 |
+| 3 | rerank（重排） | **补到业界基线** | 混合检索（pg_trgm + RRF）**阶段 3 已做**；rerank 未做——需先有"编号类问题占多数"的评测集（口径见 [DECISIONS.md](DECISIONS.md) 六·六） |
+| 4 | Prompt 版本化 / A-B | AI 差距分析必修 4 | 两个 system prompt 仍是常量，无版本号、无对比数据 |
+| 5 | 跨会话长期记忆 / 任务规划 | 明确没做 | 短期 3 轮记忆已通；长期记忆与多步计划不在当前范围（见 [DECISIONS.md](DECISIONS.md) 第七节） |
+| 6 | 演示账号的聊天残留 | 工具卫生 | `requester`（种子演示账号）名下有会话/运行记录，清理脚本只认 `t-*` 与 `admin` → 要不要把 `requester` 也纳入"演示账号"口径，仍需你定 |
+
+> A′（条款对齐）的已完成部分见下面「四之二」：先例调研 + `domain/clause.py` + `clauses` 表 +
+> 抽取规则层 + 种子制度 + 4 条条款生效；闭环动作（接口/页面/运行时/偏差/确认）**已在 M15 完成**。
 
 **不建议现在做**（已判定不值得）：M12 桌面壳与移动端、**多 Agent 协作**（自研单 agent + 显式状态机更好，见 [DECISIONS.md](DECISIONS.md) 第七节）、MCP。
 
@@ -139,23 +144,30 @@ cd backend
 | **2026-10-31 全量文档审计与修正**：AGENTS 章节重编号（补回缺失的"第二章"并同步全部跨文件引用）、回归各步数字与阶段表收敛到唯一权威、配置项统一为 **18**（`config.py` 实测）、浏览器脚本端口改回代码真值 **9222/9333**、alembic head、MCP/确认按钮/限流存储/授权留痕四处状态修正、`遗留矛盾与盲点` 重写为「未决问题」并把 C1–C28 快照归档、`AI模块-可做清单` 与 `浏览器测试-启动说明` 归档、API 清单补齐到 78 个操作 | ✅ 完成 |
 
 **规范化当时的数字（2026-10-14 快照，已不再逐次维护）**：根目录 10 个规范文档 + `docs/` 六个主题子目录；
-**当前链接与测试数字以实跑为准**（2026-10-31：`node scripts/检查文档链接.mjs` 0 断链；全量 `pytest -m ""` **889 passed**）。
+**当前链接与测试数字以实跑为准**（2026-11-03：`node scripts/检查文档链接.mjs` 0 断链；全量 `pytest -m ""` **918 passed**）。
 
-## 七、阶段 6 · 前端体验改造（2026-10-31，进行到一半）
+## 七、阶段 6 · 前端体验改造（2026-10-31 ~ 2026-11-03，已完成）
 
-按"主流网页的页面构成"重排各页，同时补掉上一轮审计里的 P1/P2。**只动了前端**。
+按"主流网页的页面构成"重排各页，并补掉收尾时发现的两个后端缺口。逐条验收在
+[PROGRESS.md](PROGRESS.md) 的「阶段 6」一节；四问在 [Development progress.md](Development%20progress.md)。
 
-| 已完成 | 内容 |
+| 部分 | 内容 |
 | --- | --- |
-| 共享底座 | `lib/datetime.ts`（UTC `Z` → 本地，统一 `formatDateTime/formatDate/formatSmartTime`）、`components/Feedback.tsx`（Toast + 站内确认框取代 `window.*`）、`components/Pagination.tsx`、`components/ErrorBoundary.tsx`、`pages/NotFound.tsx` + `path="*"` |
-| 页面重排 | `Home`（工作台式：待办注意力条 + 最近申请 + 快捷入口 + 概况）、`RequestList`（搜索/筛选进 URL、分页、导出当前页）、`RequestDetail`（右栏概要卡 + 目录，`form_data` 渲染成字段而不是 JSON）、`RequestNew`（数量整数校验、两段式失败交代）、`TaskList`/`TaskDetail`（分页 + 通过/驳回确认 + 人话错误）、`Fulfillment`（付款/退款/作废/归档改为内联表单 + 确认 + toast）、`Chat`（停止、滚动跟随、Enter 发送、字数、切会话清理、`aria-live`）、管理页（`Categories` 空策略可编辑、`Budgets` 区分"接口失败"与"没配"、`Suppliers` 资质到期徽标 + 停用确认）、`BudgetBoard`（使用率配色改成越用越紧张） |
-| 一致性与安全 | 全站时间统一（不再 `slice(0,16)` 截 UTC）；`Field` 支持 `aria-invalid/aria-describedby`；`faint` 对比度 2.66:1 → 4.8:1；`csv.ts` 防 Excel 公式注入；登出 `client.clear()` |
+| 共享底座 | `lib/datetime.ts`（UTC `Z` → 本地）、`Feedback.tsx`（Toast + 站内确认框）、`Pagination.tsx`、`ErrorBoundary.tsx`、`NotFound` + `path="*"` |
+| 页面重排 | `Home`（工作台式）、`RequestList`（筛选进 URL、分页、导出）、`RequestDetail`（概要卡 + 目录，`form_data` 渲染成字段）、`RequestNew`（两栏 + 概要 + 数量整数校验）、`TaskList`/`TaskDetail`、`Fulfillment`（内联表单 + 确认 + toast）、`Chat`、管理页（含 `Suppliers` 到期徽标）、`BudgetBoard` |
+| 一致性与安全 | 全站时间本地化；`Field` 的 `aria-invalid/describedby`；`faint` 对比度 2.66:1 → 4.8:1；`csv.ts` 防公式注入；登出 `client.clear()` |
+| 6.6 预算改总额 | `PATCH /admin/budgets/{id}`：`version` 乐观锁（409）+ 不得低于已预留 + 已花（422）；迁移 `f4b2c9d17e60`；页面行内编辑 + toast |
+| 6.7 知识库重试 | `POST /admin/knowledge-docs/{id}/retry`：上传改两阶段提交（失败留下 `FAILED + 原因`），重试用已存原文重跑；`FAILED → PENDING` 条件更新认领 |
+| 6.8 收尾验证 | `pytest -m ""` **918 passed**；浏览器 **23/23**；窄屏 20/20；14 步回归退出码 0（2026-11-03） |
 
-**验证（实测）**：`npx tsc --noEmit` exit 0；`npx vitest run` **32 passed**；`npm run build` exit 0（js gzip 120.17 kB）。**未验证**：`scripts\浏览器自检.mjs`（21 项）与 `scripts\窄屏自检.mjs` —— 本机 8000/5173/5432 均未启动，Docker 也没起。
+**刻意没做**：预算只能改总额（部门/年度/品类是身份）；重试只接受 `FAILED`（`PENDING` 卡住宁可人工看，也不并发重切）；
+失败自动恢复、定时重试都在"以后再说"，理由见 `Development progress.md` 阶段 6 第 3 问。
 
-**第二批（2026-10-31 晚）**：`RequestNew` 改两栏（左：基本信息 / 品类表单 / 明细；右：粘性「概要」含品类、行数、紧急程度、合计与保存/取消按钮，无部门提示移到表单上方）；`index.css` 新增令牌 `--text-xs: 0.8125rem`（13px + 1.25rem 行高），一处覆盖全站 159 处 `text-xs`。改后 `tsc` exit 0、`vitest` 32 passed、`build` exit 0（css gzip 6.40 kB），并在产物 CSS 里核对到 `--text-xs:.8125rem`。
 
-**下一步**：起服务后补跑两个自检脚本；`Knowledge` 的 FAILED 文档没有重试入口（需后端接口）；`Budgets` 只能新增不能改（需后端 PATCH）。
+
+
+
+
 
 ## 八、维护规则
 

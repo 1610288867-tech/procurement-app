@@ -198,3 +198,42 @@ class CatalogRepository:
         except IntegrityError as exc:
             raise ConflictError("该部门 + 年度 + 品类的预算已存在") from exc
         return record
+
+    async def get_budget(self, budget_id: uuid.UUID) -> BudgetRecord | None:
+        """按 id 读预算，**强制从库里取**（条件更新失败后要用它解释原因）。
+
+        `populate_existing=True` 是必须的：身份映射里可能还留着更新前的旧版本，
+        读到旧版本会把"版本冲突"误判成"没找到"，错误码就从 409 退化成 404。
+        """
+        statement = (
+            select(BudgetRecord)
+            .where(BudgetRecord.id == budget_id)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(statement)).one_or_none()
+
+    async def update_budget_total(
+        self, *, budget_id: uuid.UUID, amount_fen: int, expected_version: int
+    ) -> BudgetRecord | None:
+        """改总额，**三个条件全部写进 `WHERE`**：
+
+        `id` + `version`（乐观锁）+ `新总额 >= 已预留 + 已花`（不变量）。
+
+        返回 `None` = 至少一个条件没满足。**不在这里猜是哪一个** ——
+        用例层重新读一行之后再翻译成 404 / 409 / 422，判定只有一处。
+        """
+        statement = (
+            update(BudgetRecord)
+            .where(
+                BudgetRecord.id == budget_id,
+                BudgetRecord.version == expected_version,
+                amount_fen >= BudgetRecord.amount_reserved + BudgetRecord.amount_spent,
+            )
+            .values(amount_total=amount_fen, version=BudgetRecord.version + 1)
+            .returning(BudgetRecord.id)
+        )
+        updated = (await self.session.execute(statement)).scalar_one_or_none()
+        if updated is None:
+            return None
+        await self.session.flush()
+        return await self.get_budget(budget_id)

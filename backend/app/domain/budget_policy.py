@@ -93,6 +93,31 @@ def check_reservable(
         )
 
 
+def check_total_adjustable(
+    *, amount_reserved: int, amount_spent: int, new_total: int
+) -> None:
+    """改预算总额时**唯一**的算术约束：不能低于「已预留 + 已花」。
+
+    为什么必须有这条：把总额从 10 000 元调到 1 000 元，而这 1 000 元里
+    已经预留了 8 000 元 —— 账面会立刻变成"可用 −7 000 元"。
+    数据库的 `ck_budget_not_overdrawn` 会拦住它，但那条报错只有一句
+    SQL 原文；这里把「下限是多少、由哪两项组成」写成人话。
+
+    ⚠️ 与 `check_reservable` 同一个纪律：**判定在条件更新里**
+    （`WHERE :new_total >= amount_reserved + amount_spent`），
+    这个函数只在更新报了 0 行之后，把原因说清楚。先算再改会漏掉并发。
+    """
+    reserved = _require_non_negative(amount_reserved, "已预留")
+    spent = _require_non_negative(amount_spent, "已花")
+    total = _require_non_negative(new_total, "预算总额")
+    floor = reserved + spent
+    if total < floor:
+        raise BudgetError(
+            f"预算总额不能低于「已预留 + 已花」：下限 {floor} 分"
+            f"（已预留 {reserved} + 已花 {spent}），本次给的是 {total} 分"
+        )
+
+
 @dataclass(frozen=True)
 class BudgetSettlement:
     """一笔申请结清时要写的两条流水。

@@ -56,6 +56,7 @@ class BudgetView(Protocol):
     amount_total: int
     amount_reserved: int
     amount_spent: int
+    version: int
 
 
 class CatalogRepositoryPort(Protocol):
@@ -115,6 +116,12 @@ class CatalogRepositoryPort(Protocol):
     async def create_budget(
         self, *, department_id: Any, category_id: Any, year: int, amount_fen: int
     ) -> BudgetView: ...
+
+    async def get_budget(self, budget_id: Any) -> BudgetView | None: ...
+
+    async def update_budget_total(
+        self, *, budget_id: Any, amount_fen: int, expected_version: int
+    ) -> BudgetView | None: ...
 
 
 class UnitOfWork(Protocol):
