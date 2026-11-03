@@ -74,9 +74,11 @@ from app.domain.citation_support import (  # noqa: E402
 from app.domain.grounded_answer import NO_GROUNDING_ANSWER  # noqa: E402
 from app.domain.permissions import ROLE_ADMIN  # noqa: E402
 from app.domain.retrieval_metrics import (  # noqa: E402
+    mean_reciprocal_rank,
     ndcg_at_k,
     recall_at_k,
     summarize_retrieval,
+    top1_accuracy,
 )
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord  # noqa: E402
 from app.infrastructure.records.knowledge import (  # noqa: E402
@@ -316,7 +318,9 @@ async def evaluate_case(
 # ---------------------------------------------------------------- 汇总与报告
 
 
-def summarize(results: list[dict[str, Any]], k: int) -> dict[str, Any]:
+def summarize(
+    results: list[dict[str, Any]], k: int, *, pool_k: int | None = None
+) -> dict[str, Any]:
     """把逐条结果汇总成两层指标。
 
     ============================ 两个容易算错的地方 ============================
@@ -330,7 +334,34 @@ def summarize(results: list[dict[str, Any]], k: int) -> dict[str, Any]:
     scored = [row for row in ok if row["category"] != "unanswerable"]
 
     retrieval_pairs = [(row["retrieved"], row["relevant"]) for row in scored]
-    retrieval = summarize_retrieval(retrieval_pairs, k=k)
+    retrieval = summarize_retrieval(retrieval_pairs, k=k, pool_k=pool_k)
+    # `identifier` 是阶段 7.1 新增的一类：问句里带条款号 / 制度编号 / 精确数字。
+    # 单独报它，而不是混进平均值 —— 重排要证明的正是这一类排序变好
+    # （混合检索已经让整体 Recall 到顶，混在一起看不出差异）。
+    identifier_pairs = [
+        (row["retrieved"], row["relevant"])
+        for row in scored
+        if row["category"] == "identifier"
+    ]
+    retrieval["identifier"] = {
+        "cases_scored": len(identifier_pairs),
+        "mrr": mean_reciprocal_rank(identifier_pairs, k=k),
+        "top1_accuracy": top1_accuracy(identifier_pairs),
+        "recall": mean_or_none(
+            [recall_at_k(retrieved, relevant, k) for retrieved, relevant in identifier_pairs]
+        ),
+    }
+    # **门禁口径与新增分桶分开**：`identifier` 是阶段 7.1 刻意加难的一类
+    # （问句带标题/条款号，而正文不含标题），它拉低全量 MRR 是预期内的。
+    # 现有的 `mrr >= 0.90` 是在**旧 47 条**上标定的；把新分桶混进同一个分母，
+    # 门禁量的就变成"我们往评测集里塞了多少难例"，而不是"检索有没有退化"。
+    # 所以门禁继续看 `legacy`，新分桶单独报，等 7.2 有了基线再定它自己的门槛。
+    legacy_pairs = [
+        (row["retrieved"], row["relevant"])
+        for row in scored
+        if row["category"] != "identifier"
+    ]
+    retrieval["legacy"] = summarize_retrieval(legacy_pairs, k=k, pool_k=pool_k)
 
     ndcgs: list[float] = []
     for row in scored:
@@ -424,8 +455,20 @@ def print_report(summary: dict[str, Any], results: list[dict[str, Any]], k: int)
           f"   （{retrieval['cases_scored']} 条计入，{retrieval['recall_skipped']} 条不适用）")
     print(f"  Precision@{k}   : {fmt(retrieval['precision'])}")
     print(f"  命中率          : {fmt(retrieval['hit_rate'])}")
-    print(f"  MRR             : {fmt(retrieval['mrr'])}")
+    print(f"  Top-1 准确率    : {fmt(retrieval['top1_accuracy'])}")
+    print(f"  MRR（全量）     : {fmt(retrieval['mrr'])}")
+    print(f"  MRR（旧 47 条，门禁口径）: {fmt(retrieval['legacy']['mrr'])}"
+          f"   （{retrieval['legacy']['cases_scored']} 条计入）")
     print(f"  NDCG@{k}        : {fmt(retrieval['ndcg'])}")
+    if retrieval.get("recall_pool") is not None:
+        print(f"  Recall@{retrieval['pool_k']}（候选池）: {fmt(retrieval['recall_pool'])}"
+              f"   —— 目标片段在不在重排候选池里")
+    identifier = retrieval.get("identifier") or {}
+    if identifier.get("cases_scored"):
+        print(f"  identifier 类   : Top-1 {fmt(identifier['top1_accuracy'])}"
+              f" / MRR {fmt(identifier['mrr'])}"
+              f" / Recall@{k} {fmt(identifier['recall'])}"
+              f"   （{identifier['cases_scored']} 条）")
     print()
     print("【生成层】")
     print(f"  引用支撑率均值  : {fmt(generation['support_rate_mean'])}"
@@ -448,7 +491,14 @@ def print_report(summary: dict[str, Any], results: list[dict[str, Any]], k: int)
     print()
     print("【分桶：按问题类型】")
     print(f"  {'类型':<14}{'条数':>5}{'Recall':>9}{'命中率':>9}{'支撑率':>9}")
-    for category in ("fact", "condition", "cross_version", "colloquial", "unanswerable"):
+    for category in (
+        "identifier",
+        "fact",
+        "condition",
+        "cross_version",
+        "colloquial",
+        "unanswerable",
+    ):
         rows = [row for row in results if row.get("ok") and row["category"] == category]
         if not rows:
             continue
@@ -522,6 +572,10 @@ async def run(args: argparse.Namespace) -> int:
         settings.knowledge_embedding_model = args.embedding_model
     if args.min_score is not None:
         settings.knowledge_min_score = args.min_score
+    if args.top_k is not None:
+        # 只用于"候选池审计"（阶段 7.1）：让接口一次返回 20 条，
+        # 才能量 Recall@20。默认不改生产 top_k。
+        settings.knowledge_top_k = args.top_k
     # ============================ 门禁的分母必须固定 ============================
     # 把检索范围**缩到本脚本自己灌的 `EVAL-` 语料**上。
     # 不这么做的话，指标会被"库里有几份制度"左右：**实测踩到**过，
@@ -617,7 +671,10 @@ async def run(args: argparse.Namespace) -> int:
                 mark = "✓" if row.get("ok") else "✗"
                 print(f"  {mark} {row['id']:<6} {case['question'][:34]}")
 
-            summary = summarize(results, k=args.k)
+            # 只有真的取了 ≥20 条，Recall@20 才是它字面上的意思；
+            # 否则（默认 top_k=5）不报这一项，免得把 Recall@5 当成 Recall@20。
+            pool_k = args.top_k if args.top_k and args.top_k >= 20 else None
+            summary = summarize(results, k=args.k, pool_k=pool_k)
             summary["embedding_model"] = embedding_model_of(results)
             print_report(summary, results, args.k)
 
@@ -693,6 +750,16 @@ def compare_with_baseline(path: Path, summary: dict[str, Any]) -> None:
             summary["generation"]["support_rate_mean"],
         ),
     ]
+    # 阶段 7.1 新增的两项。旧基线没有它们时跳过（`.get` 而不是下标，
+    # 否则拿一份 2026-10 的基线做对比会直接 KeyError）。
+    old_top1 = baseline["retrieval"].get("top1_accuracy")
+    new_top1 = summary["retrieval"].get("top1_accuracy")
+    if old_top1 is not None or new_top1 is not None:
+        pairs.append(("Top-1", old_top1, new_top1))
+    old_identifier = (baseline["retrieval"].get("identifier") or {}).get("mrr")
+    new_identifier = (summary["retrieval"].get("identifier") or {}).get("mrr")
+    if old_identifier is not None or new_identifier is not None:
+        pairs.append(("identifier MRR", old_identifier, new_identifier))
     print()
     print("【与基线对比】")
     for name, old, new in pairs:
@@ -707,7 +774,16 @@ def compare_with_baseline(path: Path, summary: dict[str, Any]) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="知识库检索与生成评测")
     parser.add_argument("--k", type=int, default=5, help="@K 的 K（默认 5）")
-    parser.add_argument("--category", help="只跑某一类（fact/condition/cross_version/colloquial/unanswerable）")
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        help="覆盖本次运行的 `KNOWLEDGE_TOP_K`（接口一次返回多少条来源）。"
+        "阶段 7.1 的候选池审计用 `--top-k 20` 量 Recall@20；默认不覆盖（5）。",
+    )
+    parser.add_argument(
+        "--category",
+        help="只跑某一类（identifier/fact/condition/cross_version/colloquial/unanswerable）",
+    )
     parser.add_argument("--id", nargs="*", help="只跑指定用例 id")
     parser.add_argument("--save", help="把结果存成 JSON（可作为下次的基线）")
     parser.add_argument("--compare", help="与基线 JSON 对比，下降就报出来")
@@ -784,7 +860,9 @@ def parse_args() -> argparse.Namespace:
 #: 那时这两个门槛要一起放宽 —— 见 `docs/AI-评测baseline.md` 的两套数字对比。
 GATES: dict[str, float] = {
     "recall": 0.95,        # 该找到的片段有没有进 top-k（实测 1.000）
-    "mrr": 0.90,           # 第一个正确结果排得够不够前（实测 0.932~0.955，留 ≥0.032 余量）
+    "mrr": 0.90,           # **旧 47 条**的第一个正确结果排得够不够前（实测 0.943）。
+                           # 20 条 identifier 是阶段 7.1 刻意加难的分桶，单独报、不混进这道门禁 ——
+                           # 否则门禁量的是"评测集里塞了多少难例"，不是"检索有没有退化"。
     "grounded_rate": 0.95,  # 检索成功的问题里，真的给出回答的比例（实测 1.000）
     # 无答案问题被正确拒答的比例。**只量 `offtopic` 那一类**（制度里完全没有的东西）——
     # 实测 3/4 = 0.750（U-02 因为分数 0.51 被答了出去）。门槛设在 0.60，留一条余量。
@@ -805,7 +883,10 @@ def check_gates(summary: dict[str, Any]) -> list[str]:
     generation = summary["generation"]
     actual: dict[str, float | None] = {
         "recall": retrieval["recall"],
-        "mrr": retrieval["mrr"],
+        # 门禁的 MRR 只看**旧 47 条**（`legacy`）。新增的 identifier 分桶
+        # 是刻意加难的，混进来会把"评测集变难"误判成"检索退化"；它的门槛
+        # 等阶段 7.2 建立基线后再单独定（见 PROGRESS 阶段 7）。
+        "mrr": (retrieval.get("legacy") or retrieval)["mrr"],
         "grounded_rate": generation["grounded_rate"],
         "refusal_rate": parse_fraction(generation["refusal_offtopic"]),
     }

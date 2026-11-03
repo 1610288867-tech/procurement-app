@@ -18,6 +18,7 @@ from app.domain.retrieval_metrics import (
     recall_at_k,
     reciprocal_rank,
     summarize_retrieval,
+    top1_accuracy,
 )
 
 pytestmark = pytest.mark.unit
@@ -186,6 +187,31 @@ def test_summarize_excludes_not_applicable_and_reports_how_many() -> None:
     # MRR 只在"有相关项 **且** 真的返回了结果"的用例上算
     assert report["mrr"] == pytest.approx(0.5)
     assert report["mrr_cases"] == 2
+
+
+def test_top1_accuracy_only_cares_about_the_first_result() -> None:
+    """第 2 名命中不算 top-1；空结果算 0；无答案问题不适用。"""
+    cases = [
+        (["A", "B"], ["A"]),  # 第 1 名命中
+        (["X", "A"], ["A"]),  # 第 2 名才命中 → 不算
+        ([], ["A"]),          # 有相关项却没返回 → 0
+        (["X"], []),          # 不适用
+    ]
+    assert top1_accuracy(cases) == pytest.approx(1 / 3)
+    assert top1_accuracy([(["X"], [])]) is None
+
+
+def test_summarize_reports_top1_and_candidate_pool_recall() -> None:
+    """候选池召回单独算：它是"重排有没有资格修"的判据，不是排序指标。"""
+    cases = [
+        (["X", "Y", "A"], ["A"]),  # top-5 没命中，但在候选池第 3
+        (["A"], ["A"]),
+    ]
+    report = summarize_retrieval(cases, k=2, pool_k=3)
+    assert report["top1_accuracy"] == pytest.approx(0.5)
+    assert report["recall_pool"] == pytest.approx(1.0)
+    assert report["pool_k"] == 3
+    assert "recall_pool" not in summarize_retrieval(cases, k=2)
 
 
 def test_summarize_returns_none_when_nothing_is_scorable() -> None:

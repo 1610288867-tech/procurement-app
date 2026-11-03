@@ -191,6 +191,19 @@
 
 **证据**：`backend/app/domain/supplier_performance.py`；`backend/tests/test_supplier_performance.py`；`backend/tests/test_api_supplier_performance.py`；`frontend/src/pages/admin/SupplierPerformance.tsx`；`scripts/浏览器自检.mjs` 的 C8。
 
+## 六·十、检索重排（阶段 7，2026-11-03）
+
+| 决定 | 为什么 | 代价 / 何时回头 |
+| --- | --- | --- |
+| **先规则重排 v1，不引 cross-encoder** | 阶段 7.1 把 identifier Top-1 做到 0.500（有可测空间）后，规则重排把它提到 **0.950**、旧 47 条 MRR 保持 **0.943**；模型只会多一个依赖、一个本地服务和一个会静默失败的部件 | 真需要语义重排的触发条件：7.2 后 identifier Top-1 仍 < 0.8，且候选池 `Recall@20 ≥ 0.95`。届时再评估 ONNX sidecar，失败必须可见地回退 |
+| **重排只改顺序，不改阈值语义** | `min_score`/`strong_score` 是在余弦上标定的，`decide_grounding`/`has_confident_grounding` 都取 `max`。把重排分或融合分当阈值会成批误拒答（阶段 3 实测 21 条） | 重排**修不了召回**：候选池 `Recall@20` 必须 ≥ 0.95 才有意义 |
+| **数字特征必须依附标题/条款** | 反例 C-08：问"服务类采购十万元可以用什么方式"，正确答案写区间"五万至三十万"，干扰制度里恰好有"十万元"；数字独立加分会把干扰顶到第 1 名 | 问句只有数字、没有标题/条款时收益接近 0（I-10 仍错 1 条）；不为此加"猜数字含义"的规则 |
+| **门禁 MRR 仍只看旧 47 条** | 新增的 identifier 分桶是**刻意加难**的，混进同一个分母会让门禁量"评测集里塞了多少难例"，而不是"检索有没有退化" | identifier 的门槛等真实问句里出现批量同类样本后再定；旧 47 条仍必须 ≥ 0.90（没有放松） |
+
+**证据**：`backend/app/domain/rerank.py`；`backend/tests/test_rerank.py`（9 条）；
+`backend/scripts/eval/baseline-2026-11-03-pre-rerank.json` 与 `baseline-2026-11-03-rerank-v1.json`；
+[docs/AI-评测baseline.md](docs/AI-评测baseline.md) 阶段 7。
+
 ## 七、范围决定（明确**不做**什么）
 
 | 决定 | 理由 | 何时可以回头 |

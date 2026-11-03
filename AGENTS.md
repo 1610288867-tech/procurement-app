@@ -358,7 +358,7 @@ cd D:\procurement-app
 ```
 
 其中两步是 AI 模块的：
-**知识库评测质量门禁**（47 条 Golden QA，比 Recall/MRR/回答率/拒答率硬门槛）
+**知识库评测质量门禁**（67 条 Golden QA = 旧 47 条 + 20 条 identifier；MRR 门禁只看旧 47 条，比 Recall/MRR/回答率/拒答率硬门槛）
 与**静默失败与接缝探针**（含 AI 的用量帧/成本口径/配额记账）。
 
 > ⚠️ **评测门禁依赖本机 Ollama**（默认 embedding 是真模型，走

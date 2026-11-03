@@ -15,7 +15,8 @@
     "============================ 分类与难度 ============================",
     "category 取值：fact（事实查询）/ condition（条件查询）/ cross_version（跨版本）/",
     "              colloquial（口语化问法）/ unanswerable（知识库没有答案）",
-    "difficulty 取值：easy / medium / hard"
+    "difficulty 取值：easy / medium / hard",
+    "4. **阶段 7.1 新增 `identifier` 类**：问句里带书名号/条款号/精确金额或制度编号。它用来量 Stage 7 重排的排序收益 —— 混合检索已让整体 Recall@5 到顶，不单独分桶就看不出去重排有没有用。这一类的期望片段同样用 `[[rN]]` 定位标记，改切分不会失效。"
   ],
   "documents": [
     {
@@ -73,6 +74,20 @@
       "version": 1,
       "effective_from": null,
       "text": "第一条 合同金额超过五十万元的，必须经法务会签。[[k1]]\n\n第二条 合同金额超过二百万元的，还须经财务负责人会签。[[k2]]\n\n第三条 合同用印由行政部统一保管，用印须附会签单。[[k3]]"
+    },
+    {
+      "source_key": "EVAL-special-east-policy",
+      "title": "专项支出管理办法（华东区）",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 为规范专项支出管理，特制定本办法。[[m1]]\n\n第二条 专项支出包括场地费、资料费与服务费。[[m2]]\n\n第三条 每人每天场地费上限四百元，资料费上限一百元。[[m3]]\n\n第四条 报销须附通知、签到表与费用明细。[[m4]]\n\n第五条 超过八万元的支出须经分管领导审批。[[m5]]\n"
+    },
+    {
+      "source_key": "EVAL-special-south-policy",
+      "title": "专项支出管理办法（华南区）",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 为规范专项支出管理，特制定本办法。[[n1]]\n\n第二条 专项支出包括场地费、资料费与服务费。[[n2]]\n\n第三条 每人每天场地费上限五百元，资料费上限一百二十元。[[n3]]\n\n第四条 报销须附通知、签到表与费用明细。[[n4]]\n\n第五条 超过十八万元的支出须经分管领导审批。[[n5]]\n"
     }
   ],
   "cases": [
@@ -572,6 +587,228 @@
       "reference_answer": "制度中没有找到相关规定。",
       "note": "只规定了招标线与安全评估，没有品牌限制。",
       "refusal_kind": "near_miss"
+    },
+    {
+      "id": "I-01",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第一条的制定目的是什么？",
+      "markers": [
+        "m1"
+      ],
+      "reference_answer": "为规范专项支出管理，特制定本办法。",
+      "note": "两篇第一条逐字相同；标题里的“华东区”不在正文，稠密分不开。"
+    },
+    {
+      "id": "I-02",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第二条的支出包括哪些费用？",
+      "markers": [
+        "m2"
+      ],
+      "reference_answer": "包括场地费、资料费与服务费。",
+      "note": "两篇第二条逐字相同。"
+    },
+    {
+      "id": "I-03",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第三条的场地费上限是多少？",
+      "markers": [
+        "m3"
+      ],
+      "reference_answer": "每人每天场地费上限四百元。",
+      "note": "问句不带数字；两篇只差 400/500。"
+    },
+    {
+      "id": "I-04",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第三条的资料费上限是多少？",
+      "markers": [
+        "m3"
+      ],
+      "reference_answer": "资料费上限一百元。",
+      "note": "100/120 的差异，但问句不带数字。"
+    },
+    {
+      "id": "I-05",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第四条要求报销附哪些材料？",
+      "markers": [
+        "m4"
+      ],
+      "reference_answer": "须附通知、签到表与费用明细。",
+      "note": "两篇第四条逐字相同。"
+    },
+    {
+      "id": "I-06",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第五条的审批线是多少？",
+      "markers": [
+        "m5"
+      ],
+      "reference_answer": "超过八万元的支出须经分管领导审批。",
+      "note": "八万/十八万，问句不带数字。"
+    },
+    {
+      "id": "I-07",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第三条的两项上限分别是多少？",
+      "markers": [
+        "m3"
+      ],
+      "reference_answer": "场地费四百元、资料费一百元。",
+      "note": "同一句两个数字，仍要靠标题区分。"
+    },
+    {
+      "id": "I-08",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第四条和第五条分别规定什么？",
+      "markers": [
+        "m4",
+        "m5"
+      ],
+      "reference_answer": "第四条报销附件，第五条规定审批线。",
+      "note": "两篇这两条逐字相同。"
+    },
+    {
+      "id": "I-09",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华东区）》第二条里的费用名称是什么？",
+      "markers": [
+        "m2"
+      ],
+      "reference_answer": "场地费、资料费与服务费。",
+      "note": "两篇逐字相同。"
+    },
+    {
+      "id": "I-10",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "超过八万元的专项支出由谁审批？",
+      "markers": [
+        "m5"
+      ],
+      "reference_answer": "须经分管领导审批。",
+      "note": "金额是华东篇独有的。"
+    },
+    {
+      "id": "I-11",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第一条的制定目的是什么？",
+      "markers": [
+        "n1"
+      ],
+      "reference_answer": "为规范专项支出管理，特制定本办法。",
+      "note": "与华东篇第一条逐字相同。"
+    },
+    {
+      "id": "I-12",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第二条的支出包括哪些费用？",
+      "markers": [
+        "n2"
+      ],
+      "reference_answer": "包括场地费、资料费与服务费。",
+      "note": "与华东篇第二条逐字相同。"
+    },
+    {
+      "id": "I-13",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第三条的场地费上限是多少？",
+      "markers": [
+        "n3"
+      ],
+      "reference_answer": "每人每天场地费上限五百元。",
+      "note": "问句不带数字；500/400。"
+    },
+    {
+      "id": "I-14",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第三条的资料费上限是多少？",
+      "markers": [
+        "n3"
+      ],
+      "reference_answer": "资料费上限一百二十元。",
+      "note": "120/100，问句不带数字。"
+    },
+    {
+      "id": "I-15",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第四条要求报销附哪些材料？",
+      "markers": [
+        "n4"
+      ],
+      "reference_answer": "须附通知、签到表与费用明细。",
+      "note": "与华东篇第四条逐字相同。"
+    },
+    {
+      "id": "I-16",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第五条的审批线是多少？",
+      "markers": [
+        "n5"
+      ],
+      "reference_answer": "超过十八万元的支出须经分管领导审批。",
+      "note": "十八万/八万。"
+    },
+    {
+      "id": "I-17",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第三条的两项上限分别是多少？",
+      "markers": [
+        "n3"
+      ],
+      "reference_answer": "场地费五百元、资料费一百二十元。",
+      "note": "同一句两个数字。"
+    },
+    {
+      "id": "I-18",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第四条和第五条分别规定什么？",
+      "markers": [
+        "n4",
+        "n5"
+      ],
+      "reference_answer": "第四条报销附件，第五条规定审批线。",
+      "note": "两篇逐字相同。"
+    },
+    {
+      "id": "I-19",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "《专项支出管理办法（华南区）》第二条里的费用名称是什么？",
+      "markers": [
+        "n2"
+      ],
+      "reference_answer": "场地费、资料费与服务费。",
+      "note": "两篇逐字相同。"
+    },
+    {
+      "id": "I-20",
+      "category": "identifier",
+      "difficulty": "hard",
+      "question": "超过十八万元的专项支出由谁审批？",
+      "markers": [
+        "n5"
+      ],
+      "reference_answer": "须经分管领导审批。",
+      "note": "金额是华南篇独有的。"
     }
   ]
 }

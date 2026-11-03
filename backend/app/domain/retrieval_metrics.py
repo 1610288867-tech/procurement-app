@@ -155,8 +155,32 @@ def hit_at_k(retrieved: Sequence[str], relevant: Sequence[str], k: int) -> bool 
     return bool(set(retrieved[:k]) & set(relevant))
 
 
+def top1_accuracy(
+    cases: Sequence[tuple[Sequence[str], Sequence[str]]],
+) -> float | None:
+    """**第一名命中率**：第一个结果是不是相关项。
+
+    为什么在 MRR 之外还要它：MRR 把"第 2 名才命中"算 0.5，
+    而 top-1 只问"用户看到的第一条对不对" —— 制度问答只答一条，
+    这个体感比平均值更直接。空结果按 0 计（有相关项却没返回 = 排错了）。
+    相关项为空（无答案问题）返回 `None`，与 Recall 同口径。
+    """
+    usable = [
+        (retrieved, set(relevant))
+        for retrieved, relevant in cases
+        if relevant
+    ]
+    if not usable:
+        return None
+    hit = sum(1 for retrieved, relevant in usable if retrieved and retrieved[0] in relevant)
+    return hit / len(usable)
+
+
 def summarize_retrieval(
-    cases: Sequence[tuple[Sequence[str], Sequence[str]]], k: int = 5
+    cases: Sequence[tuple[Sequence[str], Sequence[str]]],
+    k: int = 5,
+    *,
+    pool_k: int | None = None,
 ) -> dict[str, float | int | None]:
     """把一批评测用例汇总成一份检索指标报告。
 
@@ -195,7 +219,7 @@ def summarize_retrieval(
         (retrieved, relevant) for retrieved, relevant in cases if relevant and retrieved
     ]
 
-    return {
+    result: dict[str, float | int | None] = {
         "k": k,
         "cases_total": len(cases),
         "cases_scored": len(recalls),
@@ -204,6 +228,22 @@ def summarize_retrieval(
         "recall": (sum(recalls) / len(recalls)) if recalls else None,
         "precision": (sum(precisions) / len(precisions)) if precisions else None,
         "hit_rate": (sum(hits) / len(hits)) if hits else None,
+        "top1_accuracy": top1_accuracy(cases),
         "mrr": mean_reciprocal_rank(mrr_cases, k),
         "mrr_cases": len(mrr_cases),
     }
+    # 候选池召回：只在显式给了 pool_k 时算。它的用途不是"排序好不好"，
+    # 而是"重排有没有资格修" —— 目标片段如果根本不在候选池里，重排补不回来。
+    if pool_k is not None:
+        if pool_k <= 0:
+            raise ValueError("pool_k 必须为正整数")
+        pool_recalls = [
+            value
+            for retrieved, relevant in cases
+            if (value := recall_at_k(retrieved, relevant, pool_k)) is not None
+        ]
+        result["pool_k"] = pool_k
+        result["recall_pool"] = (
+            sum(pool_recalls) / len(pool_recalls) if pool_recalls else None
+        )
+    return result

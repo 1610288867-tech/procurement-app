@@ -86,7 +86,9 @@ from app.domain.grounded_answer import (
 from app.domain.model_pricing import parse_model_prices
 from app.domain.model_resilience import CircuitOpenError
 from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
+from app.domain.rerank import RerankCandidate, rerank
 from app.domain.retrieval_fusion import (
+    CANDIDATE_MULTIPLIER,
     RRF_WEIGHTS,
     has_lexical_signal,
     normalize_query,
@@ -1130,7 +1132,27 @@ class KnowledgeCoordinator:
                     str(chunk.id): (chunk, doc, cosine)
                     for chunk, doc, cosine in [*dense_rows, *lexical_rows]
                 }
-                rows = [by_id[chunk_id] for chunk_id, _score in fused[: self._top_k]]
+                # ============================ 重排（阶段 7.2）============================
+                # 先取**候选池**（top_k × 4 = 20），重排完再截到 top_k。
+                # 只在 `fused` 上重排 = 只改顺序，不增删候选：
+                # 目标片段不在池里时，重排补不回来（那是召回问题，不是排序问题）。
+                #
+                # 阈值语义**没有变**：`sources` 的 score 仍是余弦，
+                # `decide_grounding` / `has_confident_grounding` 都取 max —— 顺序不影响判定。
+                pool = fused[: min(len(fused), self._top_k * CANDIDATE_MULTIPLIER)]
+                candidates = [
+                    RerankCandidate(
+                        chunk_id=chunk_id,
+                        content=by_id[chunk_id][0].content,
+                        doc_title=by_id[chunk_id][1].title,
+                        chunk_no=by_id[chunk_id][0].chunk_no,
+                        cosine=by_id[chunk_id][2],
+                        rank=rank,
+                    )
+                    for rank, (chunk_id, _score) in enumerate(pool, start=1)
+                ]
+                ordered = rerank(question, candidates)
+                rows = [by_id[item.chunk_id] for item in ordered[: self._top_k]]
             else:
                 rows = [
                     (chunk, doc, 1.0 - distance)
