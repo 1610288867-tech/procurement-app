@@ -30,7 +30,7 @@
 > | **加分 1 · 混合检索** | ✅ 已完成（阶段 3：`pg_trgm` 词面通道 + RRF 融合）。**重排（rerank）仍未做**——需先有"编号类问题占多数"的评测集（DECISIONS 六·六） |
 > | **加分 2 的另一半 · Docker 全栈化** | ✅ 已完成（阶段 1：四容器 + CI） |
 >
-> **建议顺序（更新）**：Prompt 版本化 + A/B → rerank（先扩评测集）→ 其余按 NOW.md 的阶段 6/7。
+> **建议顺序（更新）**：Prompt 版本化 + A/B → **阶段 7 rerank**（先扩 identifier 评测集，再规则重排；模型重排是 7.3 决策门）→ 其余按 NOW.md 的阶段 8。
 > 方法与全部实测数字见 [AI 评测 baseline](../AI-评测baseline.md) 与
 > [PROGRESS.md](../../PROGRESS.md) 的「M11+」一节。
 
