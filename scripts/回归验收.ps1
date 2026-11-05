@@ -14,7 +14,7 @@
       9) 知识库实测（M11）      —— scripts\m11-知识库实测.mjs（自起 Edge:9333，6 项）
      10) 窄屏自检（375×812）    —— scripts\窄屏自检.mjs（自起 Edge:9222，与浏览器自检同口，20 项）
      11) 知识库评测质量门禁     —— backend\scripts\knowledge_eval.py --gate
-                                   （67 条 Golden QA = 旧 47 + 20 identifier；MRR 门禁只看旧 47，
+                                   （101 条 Golden QA = 旧 47 + 20 identifier + 34 复杂；MRR 门禁只看旧 47，
                                      比 Recall/MRR/回答率/拒答率硬门槛；
                                      embedding 走本机 Ollama，见下方说明）
      12) 清理与残留回查        —— testdata_cleanup.py --scope all（残留非 0 就失败）
@@ -276,8 +276,8 @@ Invoke-Step "窄屏自检 窄屏自检.mjs（20 项，375×812）" {
   if ($LASTEXITCODE -ne 0) { throw "窄屏自检有未通过项" }
 }
 
-# 知识库评测质量门禁（M11 增强）：跑 67 条 Golden QA（旧 47 + 20 identifier），比硬门槛。
-# MRR 门禁只看旧 47 条（identifier 是阶段 7.1 刻意加难的分桶，单独报、另行定门槛）。
+# 知识库评测质量门禁（M11 增强）：跑 101 条 Golden QA（旧 47 + 20 identifier + 34 复杂），比硬门槛。
+# MRR 门禁只看旧 47 条（identifier/复杂分桶是刻意加难的，单独报、另行定门槛）。
 #
 # **为什么这一步重要**：它是"AI 功能好不好"第一次有了**可回归的量化判据**——
 # 之前改 prompt、改切分、换 embedding 都只能凭感觉说"好像更好了"。
@@ -293,7 +293,7 @@ Invoke-Step "窄屏自检 窄屏自检.mjs（20 项，375×812）" {
 # 门槛要跟着放宽 —— 见 `docs/AI-评测baseline.md` 的两套数字对比。
 #
 # 放在"清理"之前：它造的 `EVAL-` 制度文档正好由下一步收掉。
-Invoke-Step "知识库评测质量门禁（67 条 Golden QA，embedding 走 Ollama）" {
+Invoke-Step "知识库评测质量门禁（101 条 Golden QA，embedding 走 Ollama）" {
   $env:PYTHONUTF8 = "1"
   # `--quiet`：关掉应用的每请求日志。不关的话报告会被几十行 INFO 淹掉，
   # 而失败时回归入口只打尾部输出 —— 那就看不到**到底哪个指标没过门槛**。

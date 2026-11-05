@@ -16,7 +16,8 @@
     "category 取值：fact（事实查询）/ condition（条件查询）/ cross_version（跨版本）/",
     "              colloquial（口语化问法）/ unanswerable（知识库没有答案）",
     "difficulty 取值：easy / medium / hard",
-    "4. **阶段 7.1 新增 `identifier` 类**：问句里带书名号/条款号/精确金额或制度编号。它用来量 Stage 7 重排的排序收益 —— 混合检索已让整体 Recall@5 到顶，不单独分桶就看不出去重排有没有用。这一类的期望片段同样用 `[[rN]]` 定位标记，改切分不会失效。"
+    "4. **阶段 7.1 新增 `identifier` 类**：问句里带书名号/条款号/精确金额或制度编号。它用来量 Stage 7 重排的排序收益 —— 混合检索已让整体 Recall@5 到顶，不单独分桶就看不出去重排有没有用。这一类的期望片段同样用 `[[rN]]` 定位标记，改切分不会失效。",
+    "5. **阶段 7 之后补了复杂分桶**（2026-11-05）：multi_hop / comparison / aggregation / no_identifier / follow_up / long_doc 共 34 条。`follow_up` 的 `setup` 是前置轮，用同一个 session 建立上下文，只对最后一轮计分；`must_contain` 只在真的调用对话模型时统计。"
   ],
   "documents": [
     {
@@ -88,6 +89,20 @@
       "version": 1,
       "effective_from": null,
       "text": "第一条 为规范专项支出管理，特制定本办法。[[n1]]\n\n第二条 专项支出包括场地费、资料费与服务费。[[n2]]\n\n第三条 每人每天场地费上限五百元，资料费上限一百二十元。[[n3]]\n\n第四条 报销须附通知、签到表与费用明细。[[n4]]\n\n第五条 超过十八万元的支出须经分管领导审批。[[n5]]\n"
+    },
+    {
+      "source_key": "EVALX-lab-safety-policy",
+      "title": "实验室安全管理办法",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 为加强实验室安全管理，特制定本办法。[[ls1]]\n\n第二条 实验室按危险等级分为一级、二级、三级，一级最高。[[ls2]]\n\n第三条 进入一级实验室必须经过安全培训并考核合格。[[ls3]]\n\n第四条 危险化学品应当双人双锁保管，领用须登记。[[ls4]]\n\n第五条 实验废弃物按类别收集，不得混入生活垃圾。[[ls5]]\n\n第六条 实验室每月至少开展一次安全检查，记录留存一年。[[ls6]]\n\n第七条 发现安全隐患应当立即停止实验并报告安全员。[[ls7]]\n\n第八条 发生事故应当在十分钟内报告实验室主任与保卫处。[[ls8]]\n\n第九条 大型仪器使用前须预约，操作人员须持证。[[ls9]]\n\n第十条 外来人员进入实验室须登记并由专人陪同。[[ls10]]\n\n第十一条 实验室钥匙由安全员统一管理，不得转借。[[ls11]]\n\n第十二条 违反本办法的，视情节暂停实验资格或通报批评。[[ls12]]\n\n第十三条 本办法由保卫处负责解释。[[ls13]]\n\n第十四条 本办法自发布之日起施行。[[ls14]]\n\n第十五条 实验室应当配备灭火器、洗眼器与应急喷淋装置。[[ls15]]\n\n第十六条 气瓶应当固定存放，可燃气体与助燃气体分开。[[ls16]]\n\n第十七条 夜间实验须两人以上在场，并向值班室报备。[[ls17]]\n\n第十八条 实验室不得留宿，不得存放与实验无关的物品。[[ls18]]\n\n第十九条 安全培训每年至少一次，新进人员必须先培训。[[ls19]]\n\n第二十条 本办法所称实验室包括教学与科研实验室。[[ls20]]\n\n第二十一条 实验室安全责任书每年签订一次。[[ls21]]\n\n第二十二条 本办法由实验室管理中心组织实施。[[ls22]]\n"
+    },
+    {
+      "source_key": "EVALX-archive-policy",
+      "title": "档案借阅管理办法",
+      "version": 1,
+      "effective_from": null,
+      "text": "第一条 为规范档案借阅，特制定本办法。[[ar1]]\n\n第二条 档案按密级分为公开、内部、秘密三级。[[ar2]]\n\n第三条 借阅秘密级档案须经分管领导批准。[[ar3]]\n\n第四条 借阅期限一般不超过十个工作日。[[ar4]]\n\n第五条 到期未还的，须办理续借手续。[[ar5]]\n\n第六条 档案复制须注明用途，不得整卷复制。[[ar6]]\n\n第七条 借阅人不得在档案上涂改、折页或拆卷。[[ar7]]\n\n第八条 归还时档案管理员应当面清点。[[ar8]]\n\n第九条 档案借出期间发生丢失的，应当立即报告。[[ar9]]\n\n第十条 涉密档案不得带出档案室。[[ar10]]\n\n第十一条 借阅人应当签署保密承诺书。[[ar11]]\n\n第十二条 档案室温度应保持在十四至二十四摄氏度。[[ar12]]\n\n第十三条 本办法由档案室负责解释。[[ar13]]\n\n第十四条 本办法自发布之日起施行。[[ar14]]\n\n第十五条 档案数字化副本与原件具有同等效力。[[ar15]]\n\n第十六条 电子档案借阅须通过权限审批，操作留痕。[[ar16]]\n\n第十七条 档案销毁须经鉴定小组同意并造册。[[ar17]]\n\n第十八条 节假日借阅须提前一个工作日预约。[[ar18]]\n\n第十九条 外部单位借阅须持介绍信并经主管领导批准。[[ar19]]\n\n第二十条 本办法适用于全部纸质与电子档案。[[ar20]]\n\n第二十一条 档案借阅统计每季度汇总一次。[[ar21]]\n\n第二十二条 借阅人调离单位前应当归还全部档案。[[ar22]]\n\n第二十三条 档案库房应当保持清洁、防潮、防虫。[[ar23]]\n\n第二十四条 本办法由档案室组织实施。[[ar24]]\n"
     }
   ],
   "cases": [
@@ -809,6 +824,511 @@
       ],
       "reference_answer": "须经分管领导审批。",
       "note": "金额是华南篇独有的。"
+    },
+    {
+      "id": "MH-01",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "question": "采购金额超过十万元且涉及数据出境，应当怎么处理？",
+      "markers": [
+        "c2",
+        "i3"
+      ],
+      "reference_answer": "超过十万元应当公开招标；涉及数据出境的 IT 服务一律不得采购。",
+      "must_contain": [
+        "公开招标",
+        "数据出境"
+      ]
+    },
+    {
+      "id": "MH-02",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "question": "工程类采购六十万元需要公开招标吗？需要委托监理吗？",
+      "markers": [
+        "e1",
+        "e3"
+      ],
+      "reference_answer": "超过五十万元应当公开招标；工程类采购必须委托监理。",
+      "must_contain": [
+        "公开招标",
+        "监理"
+      ]
+    },
+    {
+      "id": "MH-03",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "question": "服务类采购十万元可以采用竞争性磋商吗？验收不合格怎么扣减？",
+      "markers": [
+        "s2",
+        "s4"
+      ],
+      "reference_answer": "五万元至三十万元可以采用竞争性磋商；验收不合格按百分之五至百分之二十扣减。",
+      "must_contain": [
+        "竞争性磋商",
+        "扣减"
+      ]
+    },
+    {
+      "id": "MH-04",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "question": "合同金额一百万元需要法务会签吗？需要财务负责人会签吗？",
+      "markers": [
+        "k1",
+        "k2"
+      ],
+      "reference_answer": "超过五十万元须法务会签；超过二百万元才须财务负责人会签，一百万元不需要。",
+      "must_contain": [
+        "法务",
+        "二百万元"
+      ]
+    },
+    {
+      "id": "MH-05",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "question": "实验室危险化学品应该怎么保管？夜间实验有什么要求？",
+      "markers": [
+        "ls4",
+        "ls17"
+      ],
+      "reference_answer": "危险化学品双人双锁保管、领用登记；夜间实验须两人以上在场并向值班室报备。",
+      "must_contain": [
+        "双人双锁",
+        "两人以上"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "MH-06",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "question": "档案借阅期限是多久？外部单位借阅需要什么手续？",
+      "markers": [
+        "ar4",
+        "ar19"
+      ],
+      "reference_answer": "借阅期限一般不超过十个工作日；外部单位须持介绍信并经主管领导批准。",
+      "must_contain": [
+        "十个工作日",
+        "介绍信"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "CMP-01",
+      "category": "comparison",
+      "difficulty": "hard",
+      "question": "工程类和 IT 类的公开招标线哪个更高？",
+      "markers": [
+        "e1",
+        "i1"
+      ],
+      "reference_answer": "工程类是五十万元，IT 类是二十万元，工程类更高。",
+      "must_contain": [
+        "五十万",
+        "二十万"
+      ]
+    },
+    {
+      "id": "CMP-02",
+      "category": "comparison",
+      "difficulty": "hard",
+      "question": "服务类和工程类的公开招标线哪个更低？",
+      "markers": [
+        "s1",
+        "e1"
+      ],
+      "reference_answer": "服务类是三十万元，工程类是五十万元，服务类更低。",
+      "must_contain": [
+        "三十万",
+        "五十万"
+      ]
+    },
+    {
+      "id": "CMP-03",
+      "category": "comparison",
+      "difficulty": "hard",
+      "question": "合同会签的五十万元与二百万元两道线分别要求谁参与？",
+      "markers": [
+        "k1",
+        "k2"
+      ],
+      "reference_answer": "超过五十万元须法务会签；超过二百万元还须财务负责人会签。",
+      "must_contain": [
+        "法务",
+        "财务负责人"
+      ]
+    },
+    {
+      "id": "CMP-04",
+      "category": "comparison",
+      "difficulty": "hard",
+      "question": "固定资产入账起点与 IT 硬件最低使用年限分别是多少？",
+      "markers": [
+        "a1",
+        "i4"
+      ],
+      "reference_answer": "固定资产单价两千元以上入账；IT 硬件最低使用年限四年。",
+      "must_contain": [
+        "两千元",
+        "四年"
+      ]
+    },
+    {
+      "id": "CMP-05",
+      "category": "comparison",
+      "difficulty": "hard",
+      "question": "采购管理办法与工程细则的公开招标线相差多少？",
+      "markers": [
+        "c2",
+        "e1"
+      ],
+      "reference_answer": "采购是十万元，工程是五十万元，相差四十万元。",
+      "must_contain": [
+        "十万",
+        "五十万"
+      ]
+    },
+    {
+      "id": "AGG-01",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "question": "工程、服务、IT 三份细则的公开招标线分别是多少？",
+      "markers": [
+        "e1",
+        "s1",
+        "i1"
+      ],
+      "reference_answer": "工程五十万元、服务三十万元、IT 二十万元。",
+      "must_contain": [
+        "五十万",
+        "三十万",
+        "二十万"
+      ]
+    },
+    {
+      "id": "AGG-02",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "question": "采购、工程、服务三份制度对金额分档的阈值分别有哪些？",
+      "markers": [
+        "c2",
+        "e1",
+        "e2",
+        "s1",
+        "s2"
+      ],
+      "reference_answer": "采购十万/五万；工程五十万；服务三十万/五万。",
+      "must_contain": [
+        "十万",
+        "五十万",
+        "三十万"
+      ]
+    },
+    {
+      "id": "AGG-03",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "question": "哪些制度要求做安全评估或委托监理？",
+      "markers": [
+        "i2",
+        "e3"
+      ],
+      "reference_answer": "IT 采购要求安全评估；工程采购要求委托监理。",
+      "must_contain": [
+        "安全评估",
+        "监理"
+      ]
+    },
+    {
+      "id": "AGG-04",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "question": "专项支出管理办法（华东区）与（华南区）的场地费、资料费上限分别是多少？",
+      "markers": [
+        "m3",
+        "n3"
+      ],
+      "reference_answer": "华东区场地费四百元、资料费一百元；华南区场地费五百元、资料费一百二十元。",
+      "must_contain": [
+        "四百元",
+        "五百元"
+      ]
+    },
+    {
+      "id": "AGG-05",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "question": "实验室安全培训与档案借阅期限分别有什么要求？",
+      "markers": [
+        "ls19",
+        "ar4"
+      ],
+      "reference_answer": "安全培训每年至少一次；档案借阅期限一般不超过十个工作日。",
+      "must_contain": [
+        "每年至少一次",
+        "十个工作日"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "N-01",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "question": "超过十八万元的专项支出由谁审批？",
+      "markers": [
+        "n5"
+      ],
+      "reference_answer": "须经分管领导审批。",
+      "must_contain": [
+        "分管领导"
+      ]
+    },
+    {
+      "id": "N-02",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "question": "部门负责人住宿费每晚上限六百元的规定来自哪份制度？",
+      "markers": [
+        "t1"
+      ],
+      "reference_answer": "《差旅费管理办法》2026 版第一条规定部门负责人每晚上限六百元。",
+      "must_contain": [
+        "六百元"
+      ]
+    },
+    {
+      "id": "N-03",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "question": "数据出境一律不得采购吗？",
+      "markers": [
+        "i3"
+      ],
+      "reference_answer": "涉及数据出境的 IT 服务一律不得采购。",
+      "must_contain": [
+        "不得采购"
+      ]
+    },
+    {
+      "id": "N-04",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "question": "合同金额超过二百万元还需要谁会签？",
+      "markers": [
+        "k2"
+      ],
+      "reference_answer": "还须经财务负责人会签。",
+      "must_contain": [
+        "财务负责人"
+      ]
+    },
+    {
+      "id": "N-05",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "question": "验收不合格应当在几个工作日内通知供应商？",
+      "markers": [
+        "c4"
+      ],
+      "reference_answer": "三个工作日内通知供应商退换。",
+      "must_contain": [
+        "三个工作日"
+      ]
+    },
+    {
+      "id": "N-06",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "question": "固定资产单价多少起应当入账？",
+      "markers": [
+        "a1"
+      ],
+      "reference_answer": "单价两千元以上、使用年限超过一年的设备计入固定资产。",
+      "must_contain": [
+        "两千元"
+      ]
+    },
+    {
+      "id": "FU-01",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那第三条呢？",
+      "markers": [
+        "c3"
+      ],
+      "reference_answer": "所有采购活动必须有预算，没有预算的采购申请不得提交。",
+      "must_contain": [
+        "预算"
+      ],
+      "setup": [
+        "《采购管理办法》第二条规定的公开招标线是多少？"
+      ]
+    },
+    {
+      "id": "FU-02",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "第二条对邀请招标的家数有什么要求？",
+      "markers": [
+        "e2"
+      ],
+      "reference_answer": "受邀单位不少于五家。",
+      "must_contain": [
+        "五家"
+      ],
+      "setup": [
+        "《工程类采购管理细则》第一条的公开招标线是多少？"
+      ]
+    },
+    {
+      "id": "FU-03",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "第三条呢？",
+      "markers": [
+        "t3"
+      ],
+      "reference_answer": "出差补助每人每天一百二十元。",
+      "must_contain": [
+        "一百二十元"
+      ],
+      "setup": [
+        "《差旅费管理办法》2026 版第一条的住宿费上限是多少？"
+      ]
+    },
+    {
+      "id": "FU-04",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "第三条呢？",
+      "markers": [
+        "i3"
+      ],
+      "reference_answer": "涉及数据出境的 IT 服务一律不得采购。",
+      "must_contain": [
+        "数据出境"
+      ],
+      "setup": [
+        "《IT 类采购与安全评估细则》第二条要求什么？"
+      ]
+    },
+    {
+      "id": "FU-05",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那超过二百万元呢？",
+      "markers": [
+        "k2"
+      ],
+      "reference_answer": "超过二百万元的还须经财务负责人会签。",
+      "must_contain": [
+        "财务负责人"
+      ],
+      "setup": [
+        "合同金额超过五十万元要谁会签？"
+      ]
+    },
+    {
+      "id": "LD-01",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "《实验室安全管理办法》第十二条对违规行为怎么处理？",
+      "markers": [
+        "ls12"
+      ],
+      "reference_answer": "视情节暂停实验资格或通报批评。",
+      "must_contain": [
+        "暂停实验资格"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "LD-02",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "《实验室安全管理办法》第八条的事故报告时限是多久？",
+      "markers": [
+        "ls8"
+      ],
+      "reference_answer": "发生事故应当在十分钟内报告实验室主任与保卫处。",
+      "must_contain": [
+        "十分钟"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "LD-03",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "《档案借阅管理办法》第三条对秘密级档案借阅的要求是什么？",
+      "markers": [
+        "ar3"
+      ],
+      "reference_answer": "须经分管领导批准。",
+      "must_contain": [
+        "分管领导"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "LD-04",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "《档案借阅管理办法》第四条的借阅期限是多久？",
+      "markers": [
+        "ar4"
+      ],
+      "reference_answer": "一般不超过十个工作日。",
+      "must_contain": [
+        "十个工作日"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "LD-05",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "实验室安全培训的频率要求是什么？",
+      "markers": [
+        "ls19"
+      ],
+      "reference_answer": "每年至少一次，新进人员必须先培训。",
+      "must_contain": [
+        "每年至少一次"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "LD-06",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "《档案借阅管理办法》第十九条对外部单位借阅的要求是什么？",
+      "markers": [
+        "ar19"
+      ],
+      "reference_answer": "须持介绍信并经主管领导批准。",
+      "must_contain": [
+        "介绍信"
+      ],
+      "source_prefix": "EVALX-"
+    },
+    {
+      "id": "LD-07",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "question": "《实验室安全管理办法》第十七条对夜间实验的要求是什么？",
+      "markers": [
+        "ls17"
+      ],
+      "reference_answer": "须两人以上在场，并向值班室报备。",
+      "must_contain": [
+        "两人以上"
+      ],
+      "source_prefix": "EVALX-"
     }
   ]
 }

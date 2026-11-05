@@ -99,6 +99,24 @@ USERNAME_PREFIX = "eval-"
 #: 只给 3 与 0 两档是因为评测集里没有标"部分相关" —— **不猜没标的东西**。
 GAIN_FULL = 3
 
+#: **旧 47 条**的分类。阶段 7 之后新增 identifier 与复杂分桶，它们刻意更难；
+#: 门禁的 MRR 继续只看这一组，否则"评测集变难"会被误读成"检索退化"。
+LEGACY_CATEGORIES = ("fact", "condition", "cross_version", "colloquial", "unanswerable")
+
+#: 阶段 7 之后补的复杂分桶。它们是**能力测试**，不是新的硬门槛：
+#: 先报告，等真实问句里积累够样本、确认稳定后再决定要不要进门禁。
+COMPLEX_CATEGORIES = (
+    "multi_hop",
+    "comparison",
+    "aggregation",
+    "no_identifier",
+    "follow_up",
+    "long_doc",
+)
+
+#: 报告里的固定顺序（先看新分桶，再看旧口径）。
+REPORT_CATEGORIES = ("identifier", *COMPLEX_CATEGORIES, *LEGACY_CATEGORIES)
+
 
 # ---------------------------------------------------------------- 数据准备
 
@@ -118,7 +136,7 @@ async def purge_previous_evals() -> int:
     """
     async with SessionFactory() as session:
         doc_ids = select(KnowledgeDocRecord.id).where(
-            KnowledgeDocRecord.source_key.like(f"{SOURCE_PREFIX}%")
+            KnowledgeDocRecord.source_key.like("EVAL%")
         )
         count = len(list((await session.scalars(doc_ids)).all()))
         if count:
@@ -129,7 +147,7 @@ async def purge_previous_evals() -> int:
             )
             await session.execute(
                 delete(KnowledgeDocRecord).where(
-                    KnowledgeDocRecord.source_key.like(f"{SOURCE_PREFIX}%")
+                    KnowledgeDocRecord.source_key.like("EVAL%")
                 )
             )
             await session.commit()
@@ -158,7 +176,7 @@ async def purge(user_id: uuid.UUID) -> None:
     """清掉本脚本造的一切（**顺序由外键决定，不能调**）。"""
     async with SessionFactory() as session:
         doc_ids = select(KnowledgeDocRecord.id).where(
-            KnowledgeDocRecord.source_key.like(f"{SOURCE_PREFIX}%")
+            KnowledgeDocRecord.source_key.like("EVAL%")
         )
         session_ids = select(ChatSessionRecord.id).where(
             ChatSessionRecord.user_id == user_id
@@ -174,7 +192,7 @@ async def purge(user_id: uuid.UUID) -> None:
         )
         await session.execute(
             delete(KnowledgeDocRecord).where(
-                KnowledgeDocRecord.source_key.like(f"{SOURCE_PREFIX}%")
+                KnowledgeDocRecord.source_key.like("EVAL%")
             )
         )
         await session.execute(
@@ -219,7 +237,7 @@ async def resolve_markers() -> dict[str, str]:
             (
                 await session.scalars(
                     select(KnowledgeDocRecord.id).where(
-                        KnowledgeDocRecord.source_key.like(f"{SOURCE_PREFIX}%")
+                        KnowledgeDocRecord.source_key.like("EVAL%")
                     )
                 )
             ).all()
@@ -269,28 +287,84 @@ _RATE_LIMIT_WAIT_SECONDS = 0.45
 _rate_limited_attempts: list[str] = []
 
 
-async def evaluate_case(
-    client: AsyncClient, case: dict[str, Any], markers: dict[str, str]
-) -> dict[str, Any]:
-    """跑一条用例，返回它的原始结果（指标在汇总阶段算）。"""
-    question = case["question"]
+async def _ask(
+    client: AsyncClient,
+    *,
+    question: str,
+    case_id: str,
+    session_id: str | None,
+) -> tuple[Any, dict[str, Any] | None, str | None]:
+    """发一次提问（带 429 重试），返回 `(response, body, session_id)`。
+
+    `body` 为 `None` 表示这次失败；调用方负责把错误写进结果。
+    """
+    payload: dict[str, Any] = {"question": question}
+    if session_id is not None:
+        payload["session_id"] = session_id
     response = None
     for attempt in range(_RATE_LIMIT_RETRIES + 1):
-        response = await client.post("/api/v1/chat", json={"question": question})
+        response = await client.post("/api/v1/chat", json=payload)
         if response.status_code != 429:
             break
         if attempt < _RATE_LIMIT_RETRIES:
-            _rate_limited_attempts.append(case["id"])
+            _rate_limited_attempts.append(case_id)
             await asyncio.sleep(_RATE_LIMIT_WAIT_SECONDS)
     if response is None or response.status_code != 200:
+        return response, None, session_id
+    body = response.json()
+    return response, body, body.get("session_id")
+
+
+async def evaluate_case(
+    client: AsyncClient,
+    case: dict[str, Any],
+    markers: dict[str, str],
+    *,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """跑一条用例，返回它的原始结果（指标在汇总阶段算）。
+
+    `setup` 是**多轮用例的前置轮**：先用同一个会话问一遍（不计分），
+    再问 `question` 并只对最后一轮计分。没有 `setup` 时就是单轮。
+    """
+    question = case["question"]
+
+    # 多轮：前置轮只为建立会话与上下文；它们的回答不参与指标。
+    for setup_question in case.get("setup") or []:
+        _, setup_body, session_id = await _ask(
+            client, question=setup_question, case_id=case["id"], session_id=session_id
+        )
+        if setup_body is None:
+            return {
+                "id": case["id"],
+                "ok": False,
+                "error": f"前置轮失败：{setup_question[:40]}",
+            }
+
+    response, body, session_id = await _ask(
+        client, question=question, case_id=case["id"], session_id=session_id
+    )
+    if body is None:
         status = "无响应" if response is None else response.status_code
         text = "" if response is None else response.text[:200]
         return {"id": case["id"], "ok": False, "error": f"{status} {text}"}
-    body = response.json()
 
     # 检索层要的是**片段主键**：出参里的 `chunk_id` 就是它（见 `Source.chunk_id`）。
     # 用主键而不是 `chunk_no` 判命中 —— 后者会随切分参数变化，评测集会因此失效。
     retrieved_ids = [source.get("chunk_id") or "" for source in body["sources"]]
+
+    # 关键事实命中：`must_contain` 里的词必须都出现在回答里。
+    # 这是"答案对不对"的**粗粒度**替代口径，只报告、不进硬门槛 ——
+    # 中文同义改写会让它误伤，不适合当唯一判据；但比"只看引用"多一层。
+    required_facts = case.get("must_contain") or []
+    missing_facts = [fact for fact in required_facts if fact not in body["answer"]]
+    # **只在真的调用对话模型时才算"答案对不对"**：本地抽取式兜底只是把原文摘出来，
+    # 不是对问题的回答（它可能只摘到片段开头几行）。把它算成"答错"会冤枉检索层；
+    # 把它算成"答对"更糟。默认配置下这一项是 n/a，想看它必须加 `--use-chat-model`。
+    answer_ok = (
+        (not missing_facts) if (required_facts and body["used_model"]) else None
+    )
+
     return {
         "id": case["id"],
         "category": case["category"],
@@ -308,10 +382,14 @@ async def evaluate_case(
         "reason": body["reason"],
         "top_score": body["top_score"],
         "retrieved": retrieved_ids,
+        "session_id": session_id,
         "citation_problems": body["citation_problems"],
         "support_problems": body["support_problems"],
         "support_rate": body["support_rate"],
         "is_refusal": body["answer"].lstrip().startswith(NO_GROUNDING_ANSWER),
+        "must_contain": required_facts,
+        "missing_facts": missing_facts,
+        "answer_ok": answer_ok,
     }
 
 
@@ -351,17 +429,47 @@ def summarize(
             [recall_at_k(retrieved, relevant, k) for retrieved, relevant in identifier_pairs]
         ),
     }
-    # **门禁口径与新增分桶分开**：`identifier` 是阶段 7.1 刻意加难的一类
-    # （问句带标题/条款号，而正文不含标题），它拉低全量 MRR 是预期内的。
-    # 现有的 `mrr >= 0.90` 是在**旧 47 条**上标定的；把新分桶混进同一个分母，
-    # 门禁量的就变成"我们往评测集里塞了多少难例"，而不是"检索有没有退化"。
-    # 所以门禁继续看 `legacy`，新分桶单独报，等 7.2 有了基线再定它自己的门槛。
+    # **门禁口径与新增分桶分开**：`identifier` 与复杂分桶都是刻意加难的，
+    # 它们拉低全量 MRR 是预期内的。现有的 `mrr >= 0.90` 是在**旧 47 条**上标定的；
+    # 把新分桶混进同一个分母，门禁量的就变成"我们往评测集里塞了多少难例"，
+    # 而不是"检索有没有退化"。所以门禁继续看 `legacy`，新分桶单独报。
     legacy_pairs = [
         (row["retrieved"], row["relevant"])
         for row in scored
-        if row["category"] != "identifier"
+        if row["category"] in LEGACY_CATEGORIES
     ]
     retrieval["legacy"] = summarize_retrieval(legacy_pairs, k=k, pool_k=pool_k)
+
+    complex_pairs = [
+        (row["retrieved"], row["relevant"])
+        for row in scored
+        if row["category"] in COMPLEX_CATEGORIES
+    ]
+    retrieval["complex"] = summarize_retrieval(complex_pairs, k=k, pool_k=pool_k)
+    retrieval["complex"]["categories"] = list(COMPLEX_CATEGORIES)
+
+    # 每个分类单独一份（报告与保存的 JSON 共用）。"不适用"照旧保留为 None。
+    buckets: dict[str, dict[str, Any]] = {}
+    for category in REPORT_CATEGORIES:
+        rows = [row for row in scored if row["category"] == category]
+        if not rows:
+            continue
+        pairs = [(row["retrieved"], row["relevant"]) for row in rows]
+        fact_rows = [row for row in rows if row.get("answer_ok") is not None]
+        buckets[category] = {
+            "cases_scored": len(rows),
+            "recall": mean_or_none(
+                [recall_at_k(row["retrieved"], row["relevant"], k) for row in rows]
+            ),
+            "top1_accuracy": top1_accuracy(pairs),
+            "mrr": mean_reciprocal_rank(pairs, k=k),
+            "answer_fact_rate": (
+                sum(1 for row in fact_rows if row["answer_ok"]) / len(fact_rows)
+                if fact_rows
+                else None
+            ),
+        }
+    retrieval["buckets"] = buckets
 
     ndcgs: list[float] = []
     for row in scored:
@@ -409,6 +517,14 @@ def summarize(
     ]
     grounded = [row for row in retrieval_won if not row["is_refusal"]]
 
+    # 关键事实命中：只对带 `must_contain` 的用例算；拒答算未命中（answer 里没有词）。
+    fact_rows = [row for row in ok if row.get("answer_ok") is not None]
+    answer_fact_rate = (
+        sum(1 for row in fact_rows if row["answer_ok"]) / len(fact_rows)
+        if fact_rows
+        else None
+    )
+
     return {
         "cases_total": len(results),
         "cases_ok": len(ok),
@@ -432,6 +548,9 @@ def summarize(
                 len(grounded) / len(retrieval_won) if retrieval_won else None
             ),
             "grounded_scored": len(retrieval_won),
+            # 关键事实命中率：**粗粒度答案正确性**，只报告、不进门禁。
+            "answer_fact_rate": answer_fact_rate,
+            "answer_fact_scored": len(fact_rows),
         },
     }
 
@@ -469,6 +588,12 @@ def print_report(summary: dict[str, Any], results: list[dict[str, Any]], k: int)
               f" / MRR {fmt(identifier['mrr'])}"
               f" / Recall@{k} {fmt(identifier['recall'])}"
               f"   （{identifier['cases_scored']} 条）")
+    complex_ = retrieval.get("complex") or {}
+    if complex_.get("cases_scored"):
+        print(f"  复杂分桶合计   : Top-1 {fmt(complex_['top1_accuracy'])}"
+              f" / MRR {fmt(complex_['mrr'])}"
+              f" / Recall@{k} {fmt(complex_['recall'])}"
+              f"   （{complex_['cases_scored']} 条；多跳/比较/聚合/无标识/多轮/长文档）")
     print()
     print("【生成层】")
     print(f"  引用支撑率均值  : {fmt(generation['support_rate_mean'])}"
@@ -484,39 +609,40 @@ def print_report(summary: dict[str, Any], results: list[dict[str, Any]], k: int)
           f"   —— 阈值拦不住，要 Agent 层核对条文")
     print(f"  **实际回答成功率**: {fmt(generation['grounded_rate'])}"
           f"   （{generation['grounded_scored']} 条检索成功的问题里，真的给出了回答的比例）")
+    if generation.get("answer_fact_scored"):
+        print(f"  关键事实命中率  : {fmt(generation['answer_fact_rate'])}"
+              f"   （{generation['answer_fact_scored']} 条带 must_contain 的用例；"
+              f"粗粒度答案检查，只报告）")
+    else:
+        print("  关键事实命中率  : n/a（本地抽取式兜底不算答案；要看它请加 --use-chat-model）")
     if generation["over_refusal_on_answerable"]:
         print("     ⚠️ 检索到了却拒答 —— 多半是**阈值与 embedding 不匹配**：")
         print("        本地哈希 embedding 对口语化问法只能给出很低的相似度，")
         print("        于是阈值把它拦下了。换真 embedding（bge-m3）后这一项应当明显改善。")
     print()
     print("【分桶：按问题类型】")
-    print(f"  {'类型':<14}{'条数':>5}{'Recall':>9}{'命中率':>9}{'支撑率':>9}")
-    for category in (
-        "identifier",
-        "fact",
-        "condition",
-        "cross_version",
-        "colloquial",
-        "unanswerable",
-    ):
+    print(
+        f"  {'类型':<14}{'条数':>5}{'Recall':>8}{'Top-1':>8}{'MRR':>8}{'事实':>8}{'支撑率':>8}"
+    )
+    for category in REPORT_CATEGORIES:
         rows = [row for row in results if row.get("ok") and row["category"] == category]
         if not rows:
             continue
-        answered = [row for row in rows if row["category"] != "unanswerable"]
-        recall = mean_or_none(
-            [recall_at_k(row["retrieved"], row["relevant"], k) for row in answered]
-        )
-        hit = mean_or_none(
-            [
-                (1.0 if set(row["retrieved"][:k]) & set(row["relevant"]) else 0.0)
-                for row in answered
-                if row["relevant"]
-            ]
-        )
         support = mean_or_none(
             [row["support_rate"] for row in rows if row.get("support_rate") is not None]
         )
-        print(f"  {category:<14}{len(rows):>5}{fmt(recall):>9}{fmt(hit):>9}{fmt(support):>9}")
+        if category == "unanswerable":
+            print(
+                f"  {category:<14}{len(rows):>5}{'n/a':>8}{'n/a':>8}{'n/a':>8}{'n/a':>8}"
+                f"{fmt(support):>8}"
+            )
+            continue
+        bucket = (retrieval.get("buckets") or {}).get(category, {})
+        print(
+            f"  {category:<14}{len(rows):>5}{fmt(bucket.get('recall')):>8}"
+            f"{fmt(bucket.get('top1_accuracy')):>8}{fmt(bucket.get('mrr')):>8}"
+            f"{fmt(bucket.get('answer_fact_rate')):>8}{fmt(support):>8}"
+        )
     print()
     misses = [
         row for row in results
@@ -657,6 +783,10 @@ async def run(args: argparse.Namespace) -> int:
 
             results: list[dict[str, Any]] = []
             for case in cases:
+                # 分桶可以有自己的语料池：长文档用 `EVALX-`，与旧 47/identifier 的
+                # `EVAL-` 池隔离。否则"加两篇长制度"会改变旧题的候选池，
+                # 把"语料变难"误算成"检索退化"（实测旧 MRR 0.943 → 0.904）。
+                settings.knowledge_source_prefix = case.get("source_prefix", SOURCE_PREFIX)
                 row = await evaluate_case(client, case, marker_to_chunk)
                 if row.get("ok"):
                     row["relevant"] = [
@@ -760,6 +890,11 @@ def compare_with_baseline(path: Path, summary: dict[str, Any]) -> None:
     new_identifier = (summary["retrieval"].get("identifier") or {}).get("mrr")
     if old_identifier is not None or new_identifier is not None:
         pairs.append(("identifier MRR", old_identifier, new_identifier))
+    # 阶段 7 之后补的复杂分桶：旧基线没有这一组时跳过。
+    old_complex = (baseline["retrieval"].get("complex") or {}).get("mrr")
+    new_complex = (summary["retrieval"].get("complex") or {}).get("mrr")
+    if old_complex is not None or new_complex is not None:
+        pairs.append(("复杂分桶 MRR", old_complex, new_complex))
     print()
     print("【与基线对比】")
     for name, old, new in pairs:
@@ -782,7 +917,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--category",
-        help="只跑某一类（identifier/fact/condition/cross_version/colloquial/unanswerable）",
+        help="只跑某一类（identifier / multi_hop / comparison / aggregation / "
+        "no_identifier / follow_up / long_doc / fact / condition / cross_version / "
+        "colloquial / unanswerable）",
     )
     parser.add_argument("--id", nargs="*", help="只跑指定用例 id")
     parser.add_argument("--save", help="把结果存成 JSON（可作为下次的基线）")

@@ -423,6 +423,16 @@ async function main() {
       + "if(!save){return 'NO_SAVE';}save.click();return 'OK';",
     );
 
+    // 先等**自检品类那一行**出现，再找编辑按钮。
+    // 只等页面出现 `¥1,000.00` 不够：种子预算也可能显示这个数，
+    // 会在新行渲染出来之前就误判"列表已就绪"（2026-11-05 回归实测：C9 报 NO_ROW）。
+    await waitFor(
+      page,
+      "(function(){var rows=[].slice.call(document.querySelectorAll('tbody tr'));"
+      + "return rows.some(function(r){return r.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0;});})()",
+      "预算列表出现自检品类行",
+      15000,
+    );
     const opened = await page.evaluate(openBudgetEditExpr);
     if (opened !== "OK") {
       check("C9 预算总额可在行内修改（1000 → 1200 → 1000）", false, opened);
