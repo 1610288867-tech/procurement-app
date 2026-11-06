@@ -246,7 +246,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 pytest -m unit                # 纯函数，不连数据库，毫秒级（不带参数的默认档）
 pytest -m integration         # 需要 PostgreSQL 在跑
-pytest -m ""                  # 全量：940 passed
+pytest -m ""                  # 全量：945 passed
 ruff check app tests scripts  # scripts/ 里也有代码
 mypy app --ignore-missing-imports
 

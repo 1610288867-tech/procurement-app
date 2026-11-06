@@ -73,6 +73,10 @@ from app.domain.citation_support import (  # noqa: E402
 )
 from app.domain.grounded_answer import NO_GROUNDING_ANSWER  # noqa: E402
 from app.domain.permissions import ROLE_ADMIN  # noqa: E402
+from app.domain.prompts import (  # noqa: E402
+    select_prompt,
+    set_prompt_version_override,
+)
 from app.domain.retrieval_metrics import (  # noqa: E402
     mean_reciprocal_rank,
     ndcg_at_k,
@@ -571,6 +575,7 @@ def print_report(summary: dict[str, Any], results: list[dict[str, Any]], k: int)
     # **必须写明是哪个向量空间算的**：哈希与真模型的数字不可比，
     # 一份不注明 embedding 的报告拿去做对比就是错的。
     print(f"embedding：{summary.get('embedding_model', '(未记录)')}")
+    print(f"prompt：{summary.get('prompt_version', 'v1')}")
     print("=" * 74)
     retrieval = summary["retrieval"]
     generation = summary["generation"]
@@ -697,6 +702,15 @@ async def run(args: argparse.Namespace) -> int:
     # 改 .env 文件再跑容易忘、也说不清"这份报告是哪套配置出的"。
     # 而"这份数字是哪个向量空间算的"必须写在报告里（见 `embedding_model`）。
     settings = get_settings()
+    # 阶段 11：Prompt A/B。覆盖只影响本进程；生产默认仍由 prompts.py 的
+    # DEFAULT_PROMPT_VERSIONS 决定（当前 v1）。
+    if args.prompt_version and not args.use_chat_model:
+        print(
+            "⚠️ --prompt-version 只对真实对话模型生效；当前未加 --use-chat-model，"
+            "本地抽取式兜底不会使用 Prompt，结果不可用于 A/B。"
+        )
+    if args.prompt_version:
+        set_prompt_version_override(args.prompt_version)
     if args.embedding:
         provider = args.embedding
         settings.knowledge_embedding_provider = provider
@@ -815,6 +829,7 @@ async def run(args: argparse.Namespace) -> int:
             pool_k = args.top_k if args.top_k and args.top_k >= 20 else None
             summary = summarize(results, k=args.k, pool_k=pool_k)
             summary["embedding_model"] = embedding_model_of(results)
+            summary["prompt_version"] = select_prompt("grounded_answer").version
             print_report(summary, results, args.k)
 
             if args.save:
@@ -943,6 +958,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="关掉应用 INFO 日志（只留报告）。**回归入口会用这个** —— "
         "否则每请求一行日志会把报告淹掉，失败时看不到真实指标",
+    )
+    parser.add_argument(
+        "--prompt-version",
+        choices=["v1", "v2"],
+        help="Prompt A/B：用哪一版 system prompt（默认生产默认 v1）。"
+        "只在 --use-chat-model 时才有意义；V2 未证明更好前不要改默认",
     )
     parser.add_argument(
         "--embedding",

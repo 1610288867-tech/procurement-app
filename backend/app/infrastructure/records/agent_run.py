@@ -83,6 +83,8 @@ class AgentRunRecord(Base):
     #: 跑完的最终回答。**留成 NULL 表示"没跑完"** ——
     #: 与"跑完了但回答是空字符串"是两件不同的事（null ≠ ''，与全项目口径一致）。
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 这次运行使用的 Prompt 版本（阶段 11）。旧数据为 NULL。
+    prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

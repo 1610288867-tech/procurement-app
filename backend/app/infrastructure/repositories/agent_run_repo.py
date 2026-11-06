@@ -44,6 +44,7 @@ class AgentRunRepository:
         session_id: uuid.UUID,
         actor_id: uuid.UUID,
         question: str,
+        prompt_version: str | None = None,
     ) -> AgentRunRecord:
         """**新开**一次运行（id 由数据库默认生成）。
 
@@ -58,6 +59,7 @@ class AgentRunRepository:
             question=question,
             status=RUN_RUNNING,
             trace=[],
+            prompt_version=prompt_version,
         )
         self.session.add(record)
         await self.session.flush()

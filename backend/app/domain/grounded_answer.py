@@ -35,6 +35,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.domain.prompts import get_prompt
+
 #: 引用标记：`[1]` / `[2]`。**与拼进 Prompt 的编号格式必须是同一套** ——
 #: 这里改了、Prompt 没改，校验就会把正常回答全判成"没有引用"。
 CITATION_PATTERN = re.compile(r"\[(\d+)\]")
@@ -239,17 +241,10 @@ def build_context(sources: list[Source]) -> str:
     return "\n\n".join(blocks)
 
 
-#: 系统提示词。**四句话对应四件必须守住的事**，不是随手写的：
-#:   1. 只根据片段回答 → 防编造；
-#:   2. 标注编号 → 让答案可校验（配合 `check_citation_integrity`）；
-#:   3. 不够就说没找到 → 与规则一一致（模型这一侧也要说同一句话）；
-#:   4. 它是解释工具，不能执行操作 → 这是权限边界，不能让"聊天"变成"下单"的旁路。
-SYSTEM_PROMPT = """你是企业采购制度助手。规则：
-1. 只根据提供的制度片段回答，不得编造制度条文、金额标准或流程。
-2. 回答必须标注引用来源编号，例如「根据[1]」或「[2][3]」。
-3. 如果提供的片段不足以回答，直接说"制度中没有找到相关规定"，不要猜测。
-4. 你是解释工具，不能执行任何采购操作，也不能改变任何单据状态。
-"""
+#: 系统提示词已迁到 `domain/prompts.py` 的版本注册表（阶段 11）。
+#: 这里保留常量作为 **V1 的兼容别名**：外部测试/脚本仍可 import；
+#: 新代码应按 `select_prompt("grounded_answer")` 取当前生效版本。
+SYSTEM_PROMPT = get_prompt("grounded_answer", "v1").text
 
 
 def build_user_prompt(question: str, sources: list[Source]) -> str:

@@ -480,6 +480,7 @@ class KnowledgeRepository:
         completion_tokens: int | None = None,
         estimated_cost_micros: int | None = None,
         used_model: bool = False,
+        prompt_version: str | None = None,
     ) -> ChatMessageRecord:
         if role not in (ROLE_USER, ROLE_ASSISTANT):
             raise ValueError(f"未知的消息角色：{role}")
@@ -499,6 +500,7 @@ class KnowledgeRepository:
             completion_tokens=completion_tokens,
             estimated_cost_micros=estimated_cost_micros,
             used_model=used_model,
+            prompt_version=prompt_version,
         )
         self.session.add(record)
         await self.session.flush()

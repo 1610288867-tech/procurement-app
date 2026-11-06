@@ -1,0 +1,1085 @@
+{
+  "summary": {
+    "cases_total": 28,
+    "cases_ok": 28,
+    "cases_failed": 0,
+    "retrieval": {
+      "k": 5,
+      "cases_total": 26,
+      "cases_scored": 26,
+      "recall_skipped": 0,
+      "recall": 1.0,
+      "precision": 0.24615384615384617,
+      "hit_rate": 1.0,
+      "top1_accuracy": 0.8461538461538461,
+      "mrr": 0.9166666666666666,
+      "mrr_cases": 26,
+      "identifier": {
+        "cases_scored": 3,
+        "mrr": 1.0,
+        "top1_accuracy": 1.0,
+        "recall": 1.0
+      },
+      "legacy": {
+        "k": 5,
+        "cases_total": 8,
+        "cases_scored": 8,
+        "recall_skipped": 0,
+        "recall": 1.0,
+        "precision": 0.2,
+        "hit_rate": 1.0,
+        "top1_accuracy": 0.75,
+        "mrr": 0.8541666666666666,
+        "mrr_cases": 8
+      },
+      "complex": {
+        "k": 5,
+        "cases_total": 15,
+        "cases_scored": 15,
+        "recall_skipped": 0,
+        "recall": 1.0,
+        "precision": 0.28,
+        "hit_rate": 1.0,
+        "top1_accuracy": 0.8666666666666667,
+        "mrr": 0.9333333333333333,
+        "mrr_cases": 15,
+        "categories": [
+          "multi_hop",
+          "comparison",
+          "aggregation",
+          "no_identifier",
+          "follow_up",
+          "long_doc"
+        ]
+      },
+      "buckets": {
+        "identifier": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "multi_hop": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": 0.6666666666666666
+        },
+        "comparison": {
+          "cases_scored": 2,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": 1.0
+        },
+        "aggregation": {
+          "cases_scored": 2,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": 1.0
+        },
+        "no_identifier": {
+          "cases_scored": 2,
+          "recall": 1.0,
+          "top1_accuracy": 0.5,
+          "mrr": 0.75,
+          "answer_fact_rate": 1.0
+        },
+        "follow_up": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": 0.3333333333333333
+        },
+        "long_doc": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 0.6666666666666666,
+          "mrr": 0.8333333333333334,
+          "answer_fact_rate": 1.0
+        },
+        "fact": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "condition": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 0.6666666666666666,
+          "mrr": 0.8333333333333334,
+          "answer_fact_rate": null
+        },
+        "cross_version": {
+          "cases_scored": 1,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "colloquial": {
+          "cases_scored": 1,
+          "recall": 1.0,
+          "top1_accuracy": 0.0,
+          "mrr": 0.3333333333333333,
+          "answer_fact_rate": null
+        }
+      },
+      "ndcg": 0.9381842023351682
+    },
+    "generation": {
+      "support_rate_mean": 0.7916666666666666,
+      "support_rate_scored": 18,
+      "support_problem_counts": {
+        "CITATION_NUMBER_UNSUPPORTED": 4,
+        "CITATION_NEGATION_FLIPPED": 1,
+        "CITATION_MISPLACED": 0
+      },
+      "citation_integrity_failures": 4,
+      "refusal_on_unanswerable": "0/2",
+      "refusal_offtopic": "0/1",
+      "refusal_near_miss": "0/1",
+      "over_refusal_on_answerable": 0,
+      "grounded_rate": 1.0,
+      "grounded_scored": 26,
+      "answer_fact_rate": 0.8,
+      "answer_fact_scored": 15
+    },
+    "embedding_model": "quentinz/bge-small-zh-v1.5",
+    "prompt_version": "v2"
+  },
+  "results": [
+    {
+      "id": "F-01",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购金额超过十万元的，应当采用什么方式？",
+      "answer": "采购金额超过十万元的，应当进行公开招标。[2]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.746558963432086,
+      "retrieved": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f"
+      ],
+      "session_id": "4174a623-a214-40c9-ade5-2dea530ba93e",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "F-06",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "财务部门付款前应当核对哪三份单据？",
+      "answer": "财务部门付款前应当核对订单、验收单与发票。[5][c5]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.609318795597204,
+      "retrieved": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5"
+      ],
+      "session_id": "1f62b0be-8285-4a96-9b24-8b5031b2eb58",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[5]，但其中的数字「5」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        }
+      ],
+      "support_rate": 0.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "C-02",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "所有采购活动对预算有什么要求？",
+      "answer": "根据《采购管理办法》的规定，所有采购活动必须有预算。没有预算的采购申请，一律不得提交。具体条款如下：\n\n1. 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[[c3]]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6513739922710711,
+      "retrieved": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ],
+      "session_id": "681f491f-03a4-4234-8413-e6f8d33f9e33",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "C-04",
+      "category": "condition",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "如果采购金额刚好是十万元，应该走公开招标吗？",
+      "answer": "制度中没有找到相关规定明确十万元采购金额是否需要公开招标。根据《采购管理办法》[2] 第二条，十万元至二十万元的采购可以采用竞争性谈判或者询价方式，但没有提到十万元具体需要哪种采购方式。因此，对于十万元的采购金额，应参照相关单位的内部操作流程或向相关部门咨询确定具体的采购方式。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7387678558736058,
+      "retrieved": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f"
+      ],
+      "session_id": "7dbd1c8a-c64f-40a7-986c-e8bca8ea6911",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「200000元」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        }
+      ],
+      "support_rate": 0.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "V-01",
+      "category": "cross_version",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "员工出差住宿费的上限标准是多少？",
+      "answer": "根据制度片段 [1]，员工出差住宿费的上限标准为：普通员工每晚上限四百元，部门负责人每晚上限六百元。[[1]]",
+      "used_model": true,
+      "reason": "4 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.8156883496867164,
+      "retrieved": [
+        "012b253c-4f33-49f8-952e-c12352ab7ef7",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "4b635771-af32-4935-b4e0-e67d324887e5"
+      ],
+      "session_id": "702c360f-5dd2-4ce3-80c2-4c3ea37fc7c5",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "012b253c-4f33-49f8-952e-c12352ab7ef7"
+      ]
+    },
+    {
+      "id": "L-01",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "多少钱要招标啊？",
+      "answer": "根据提供的制度片段，不同类型的采购有不同的招标金额标准：\n\n1. 工程类采购：金额超过五十万元需要公开招标[[1][e1]]。\n2. 服务类采购：金额超过三十万元需要公开招标[[2][s1]]。\n3. 一般采购：金额超过十万元需要公开招标[[3][c2]]。\n4. IT 类采购：金额超过二十万元需要公开招标[[4][i1]]。\n\n因此，具体的招标金额标准取决于采购的类型。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7015516037160433,
+      "retrieved": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ],
+      "session_id": "2b5ad8c9-4ebc-46bc-aeab-ecc86bf8cc3c",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 4
+        }
+      ],
+      "support_rate": 0.75,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "U-01",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "refusal_kind": "offtopic",
+      "ok": true,
+      "question": "年假有多少天？",
+      "answer": "系统里没有查到关于年假具体天数的规定。\n\n我可以帮您查找相关的公司政策，请问是否需要我搜索一下相关政策？如果是关于年假天数、申请流程等具体问题，可以直接告诉我，我会尽力提供帮助。",
+      "used_model": false,
+      "reason": "检索到 5 条但全部低于相似度阈值 0.5（最高 0.434），未调用模型",
+      "top_score": 0.4338969667080712,
+      "retrieved": [
+        "012b253c-4f33-49f8-952e-c12352ab7ef7",
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ],
+      "session_id": "ca6a03a8-e090-4ba9-855e-a99a8e734152",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-05",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "refusal_kind": "near_miss",
+      "ok": true,
+      "question": "采购金额超过一亿元的，需要经过董事会审批吗？",
+      "answer": "根据《采购管理办法》的规定，文中没有明确提到采购金额超过一亿元时需要经过董事会审批。该办法中提到的审批流程主要集中在具体的金额门槛上，例如：\n\n- 采购金额超过十万元的，应当进行公开招标。[[c2]]\n- 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[[c3]]\n\n因此，文中没有直接说明采购金额超过一亿元需要经过董事会审批。如果有其他具体的制度文件或流程需要参考，请告知我，我将进行进一步查询。",
+      "used_model": true,
+      "reason": "问题问的量化要求在检索到的条文里没有（缺：董事会），未调用模型",
+      "top_score": 0.6621980675104747,
+      "retrieved": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f"
+      ],
+      "session_id": "f951b953-ee6b-48c7-bb85-70ba4b6ad6cb",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "F-13",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同金额超过多少必须法务会签？",
+      "answer": "合同金额超过五十万元的，必须经法务会签。[1]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.8357538482997932,
+      "retrieved": [
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ],
+      "session_id": "5354132d-d1af-49ae-92d2-b785ef62203e",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f"
+      ]
+    },
+    {
+      "id": "C-10",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "一百万元的合同，谁必须会签？",
+      "answer": "根据提供的制度片段，一百万元的合同必须经法务会签，并且还须经财务负责人会签。[[1][2]]\n\n依据：\n1. [1] 合同金额超过二百万元的，还须经财务负责人会签。\n2. [1] 合同金额超过五十万元的，必须经法务会签。",
+      "used_model": true,
+      "reason": "3 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7106106650215366,
+      "retrieved": [
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ],
+      "session_id": "b55373d4-a1f1-4960-be44-84760ac72ac2",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f"
+      ]
+    },
+    {
+      "id": "I-01",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第一条的制定目的是什么？",
+      "answer": "《专项支出管理办法（华东区）》第一条的制定目的是为了规范专项支出管理 [n1]。\n\n依据为：\n1. 为规范专项支出管理，特制定本办法。[[n1]]",
+      "used_model": true,
+      "reason": "4 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.67970156203453,
+      "retrieved": [
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5"
+      ],
+      "session_id": "3d45d14d-0f3e-4a97-bbed-9d65b0902780",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ]
+    },
+    {
+      "id": "I-10",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "超过八万元的专项支出由谁审批？",
+      "answer": "超过八万元的专项支出须经分管领导审批。[5]\n\n依据来自《专项支出管理办法（华东区）》第一条，具体内容如下：\n> 第五条 超过八万元的支出须经分管领导审批。[[5]]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6218742688185838,
+      "retrieved": [
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ],
+      "session_id": "8f737a4e-edfd-46c0-b6ca-b8c1df0e5052",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ]
+    },
+    {
+      "id": "I-20",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "超过十八万元的专项支出由谁审批？",
+      "answer": "超过十八万元的专项支出审批由分管领导进行。依据是《专项支出管理办法（华东区）》第五条 [5]。\n\n[5]：报销须附通知、签到表与费用明细。超过八万元的支出须经分管领导审批。",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6247216984131989,
+      "retrieved": [
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5",
+        "ddade874-2e25-48d2-837d-dc4651ced882"
+      ],
+      "session_id": "cd5c64ab-d022-47ce-9105-73a2a42edd23",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ]
+    },
+    {
+      "id": "MH-02",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程类采购六十万元需要公开招标吗？需要委托监理吗？",
+      "answer": "工程类采购六十万元需要公开招标，[1][2] 同时需要委托监理。[1][3]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.84440103902792,
+      "retrieved": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ],
+      "session_id": "2efa78fd-9aa2-47b5-95e7-b7c524599ac1",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[1, 2]，但其中的数字「600000元」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 0
+        }
+      ],
+      "support_rate": 0.5,
+      "is_refusal": false,
+      "must_contain": [
+        "公开招标",
+        "监理"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "4b635771-af32-4935-b4e0-e67d324887e5"
+      ]
+    },
+    {
+      "id": "MH-04",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同金额一百万元需要法务会签吗？需要财务负责人会签吗？",
+      "answer": "合同金额一百万元需要法务会签[1]，但不需要财务负责人会签[2]。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.8029322867869615,
+      "retrieved": [
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ],
+      "session_id": "523e8df2-7a55-4b19-93ce-2c246a0668a2",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[1, 2]，但其中的数字「1000000元」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 0
+        }
+      ],
+      "support_rate": 0.0,
+      "is_refusal": false,
+      "must_contain": [
+        "法务",
+        "二百万元"
+      ],
+      "missing_facts": [
+        "二百万元"
+      ],
+      "answer_ok": false,
+      "relevant": [
+        "5115cf15-1d18-4dfb-ae12-92e8d5c9c36f"
+      ]
+    },
+    {
+      "id": "MH-05",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室危险化学品应该怎么保管？夜间实验有什么要求？",
+      "answer": "实验室危险化学品应当双人双锁保管，领用须登记。[[1][4]]\n\n夜间实验须两人以上在场，并向值班室报备。[[1][17]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "4 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7239844901534633,
+      "retrieved": [
+        "98f4f76e-3171-4136-aa54-cfc2796aa54d",
+        "baf13796-c277-4a5d-8faa-eab2da6f478a",
+        "05f3b646-539c-43c7-a494-56e58796ad33",
+        "0581ec22-4b17-49b4-9932-1f541cb41cb9",
+        "4d407281-014a-4f83-9cca-531c3c60d509"
+      ],
+      "session_id": "e5797743-2e87-429f-9ec5-b2b14004ae4a",
+      "citation_problems": [
+        "回答引用了不存在的来源编号：[17]（可用编号 [1, 2, 3, 4, 5]）"
+      ],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "双人双锁",
+        "两人以上"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "98f4f76e-3171-4136-aa54-cfc2796aa54d",
+        "baf13796-c277-4a5d-8faa-eab2da6f478a"
+      ]
+    },
+    {
+      "id": "CMP-01",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程类和 IT 类的公开招标线哪个更高？",
+      "answer": "根据公司制度文件：\n\n1. 工程类采购金额超过五十万元的，应当公开招标。[[e1]]\n2. IT 类采购金额超过二十万元的，应当公开招标。[[i1]]\n\n因此，工程类的公开招标线高于 IT 类。\n\n1. 工程类采购金额超过五十万元的，应当公开招标。[[e1]]\n2. IT 类采购金额超过二十万元的，应当公开招标。[[i1]]\n\n[工程类 [e1], IT 类 [i1]]",
+      "used_model": true,
+      "reason": "3 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.614297885549829,
+      "retrieved": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "012b253c-4f33-49f8-952e-c12352ab7ef7",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ],
+      "session_id": "3548948b-ff8f-489f-87fc-1e25418a4b05",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [
+        "五十万",
+        "二十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ]
+    },
+    {
+      "id": "CMP-04",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "固定资产入账起点与 IT 硬件最低使用年限分别是多少？",
+      "answer": "根据公司制度：\n\n1. 固定资产入账起点是单价两千元以上、使用年限超过一年的设备。[[a1]]\n2. IT 硬件的最低使用年限是四年。[[i4]]\n\n因此，固定资产入账起点为单价两千元以上，IT 硬件的最低使用年限为四年。",
+      "used_model": true,
+      "reason": "2 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6548085017559405,
+      "retrieved": [
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ],
+      "session_id": "15a279d0-9af6-478a-bd5c-ae075c58caae",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [
+        "两千元",
+        "四年"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ]
+    },
+    {
+      "id": "AGG-01",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程、服务、IT 三份细则的公开招标线分别是多少？",
+      "answer": "1. 工程类采购金额超过五十万元的，应当公开招标。[e1]\n2. 服务类采购金额超过三十万元的，应当公开招标。[s1]\n3. IT 类采购金额超过二十万元的，应当公开招标。[i1]\n\n这些规定分别出自：\n1. [工程类采购管理细则]，编号 [e1]。\n2. [服务类采购管理细则]，编号 [s1]。\n3. [IT 类采购与安全评估细则]，编号 [i1]。",
+      "used_model": true,
+      "reason": "4 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6446603477581115,
+      "retrieved": [
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ],
+      "session_id": "4b0e2f2c-6f37-4bc5-862a-1ea36def7f67",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [
+        "五十万",
+        "三十万",
+        "二十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ]
+    },
+    {
+      "id": "AGG-04",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "专项支出管理办法（华东区）与（华南区）的场地费、资料费上限分别是多少？",
+      "answer": "根据提供的制度片段：\n\n1. 《专项支出管理办法（华东区）》中，每人每天场地费上限为四百元，资料费上限为一百元。[[m3][n3]]\n\n2. 《专项支出管理办法（华南区）》中，每人每天场地费上限为五百元，资料费上限为一百二十元。[[n3]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7826067468396782,
+      "retrieved": [
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "012b253c-4f33-49f8-952e-c12352ab7ef7",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5"
+      ],
+      "session_id": "db41db9a-1597-4fb7-93b2-95fbe074af73",
+      "citation_problems": [
+        "回答包含实质内容但没有任何引用编号",
+        "检索到了制度片段，但回答没有引用任何来源"
+      ],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [
+        "四百元",
+        "五百元"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ]
+    },
+    {
+      "id": "N-01",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "超过十八万元的专项支出由谁审批？",
+      "answer": "超过十八万元的专项支出由分管领导审批。依据是《专项支出管理办法（华东区）》第五条 [2]。\n\n相关内容如下：\n> 第五条 超过八万元的支出须经分管领导审批。[[2]]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6247216984131989,
+      "retrieved": [
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "8cc32f5b-1454-47a0-bb36-c1869fbf7ca5",
+        "ddade874-2e25-48d2-837d-dc4651ced882"
+      ],
+      "session_id": "034087bb-327d-4989-8b7d-58c915c05aef",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "分管领导"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ]
+    },
+    {
+      "id": "N-03",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "数据出境一律不得采购吗？",
+      "answer": "1. 涉及数据出境的 IT 服务，一律不得采购。[[i3]]\n\n依据来自《IT 类采购与安全评估细则》中的第三条，原文规定为“涉及数据出境的 IT 服务，一律不得采购。”",
+      "used_model": true,
+      "reason": "4 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.640657753669971,
+      "retrieved": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ],
+      "session_id": "03a03887-e08a-48f5-ac52-0dcc6e6292e6",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [
+        "不得采购"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01"
+      ]
+    },
+    {
+      "id": "FU-01",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第三条呢？",
+      "answer": "结论：第三条的规定是所有采购活动必须有预算。没有预算的采购申请，一律不得提交。\n\n依据：[1][3]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7581588068765673,
+      "retrieved": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "4b3ad849-ffa0-4cb4-ad68-1dba07ae1b01",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb"
+      ],
+      "session_id": "efff2873-2f51-4882-bd68-b70f218e29f8",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "预算"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "FU-03",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "第三条呢？",
+      "answer": "结论：制度中没有找到相关规定。\n\n依据：在提供的制度片段中，没有找到编号为“第三条”的具体规定。[1][2][3][4][5]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6702584621079225,
+      "retrieved": [
+        "012b253c-4f33-49f8-952e-c12352ab7ef7",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ],
+      "session_id": "6007f8c6-1aee-4acc-8c99-048ee156fa3e",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "一百二十元"
+      ],
+      "missing_facts": [
+        "一百二十元"
+      ],
+      "answer_ok": false,
+      "relevant": [
+        "012b253c-4f33-49f8-952e-c12352ab7ef7"
+      ]
+    },
+    {
+      "id": "LD-02",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室安全管理办法》第八条的事故报告时限是多久？",
+      "answer": "根据《实验室安全管理办法》第八条，发生事故应当在十分钟内报告实验室主任与保卫处。\n\n依据 [8]。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "4 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6815025373691231,
+      "retrieved": [
+        "98f4f76e-3171-4136-aa54-cfc2796aa54d",
+        "baf13796-c277-4a5d-8faa-eab2da6f478a",
+        "05f3b646-539c-43c7-a494-56e58796ad33",
+        "0581ec22-4b17-49b4-9932-1f541cb41cb9",
+        "4d407281-014a-4f83-9cca-531c3c60d509"
+      ],
+      "session_id": "9226a228-d998-4f77-b2d7-53d69cbcf1b9",
+      "citation_problems": [
+        "回答引用了不存在的来源编号：[8]（可用编号 [1, 2, 3, 4, 5]）"
+      ],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "十分钟"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "98f4f76e-3171-4136-aa54-cfc2796aa54d"
+      ]
+    },
+    {
+      "id": "LD-05",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室安全培训的频率要求是什么？",
+      "answer": "实验室安全培训的频率要求是每年至少一次，新进人员必须先培训。[2][3]",
+      "used_model": true,
+      "reason": "3 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.6331889311816856,
+      "retrieved": [
+        "98f4f76e-3171-4136-aa54-cfc2796aa54d",
+        "baf13796-c277-4a5d-8faa-eab2da6f478a",
+        "05f3b646-539c-43c7-a494-56e58796ad33",
+        "0581ec22-4b17-49b4-9932-1f541cb41cb9",
+        "4d407281-014a-4f83-9cca-531c3c60d509"
+      ],
+      "session_id": "e446a353-0cdc-4496-b7e3-f6936c136757",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "每年至少一次"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "baf13796-c277-4a5d-8faa-eab2da6f478a"
+      ]
+    },
+    {
+      "id": "FU-08",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第五条的付款要求呢？",
+      "answer": "结论：制度中没有找到相关规定。\n\n依据：制度片段中没有提及第五条的付款要求。[1][2][3][4][5]",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7998657822609857,
+      "retrieved": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c",
+        "4b635771-af32-4935-b4e0-e67d324887e5",
+        "f2e812b5-ba52-40d7-84dd-88a37f1440fb",
+        "ddade874-2e25-48d2-837d-dc4651ced882",
+        "770d165b-83b2-4d7a-ad53-d02983dec9cf"
+      ],
+      "session_id": "445288ee-8a32-4ddd-a370-b0f148f371a2",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "验收单"
+      ],
+      "missing_facts": [
+        "验收单"
+      ],
+      "answer_ok": false,
+      "relevant": [
+        "6b4e55e5-769a-44f4-b94c-79d4c0192b3c"
+      ]
+    },
+    {
+      "id": "LD-09",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室危险废物管理办法》第十三条转移联单保存多久？",
+      "answer": "根据《实验室危险废物管理办法》第十三条的规定，转移联单保存期限为五年。[[w13]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": true,
+      "reason": "5 条片段达到阈值 0.5，调用模型",
+      "top_score": 0.7509083300287647,
+      "retrieved": [
+        "0581ec22-4b17-49b4-9932-1f541cb41cb9",
+        "05f3b646-539c-43c7-a494-56e58796ad33",
+        "98f4f76e-3171-4136-aa54-cfc2796aa54d",
+        "4d407281-014a-4f83-9cca-531c3c60d509",
+        "baf13796-c277-4a5d-8faa-eab2da6f478a"
+      ],
+      "session_id": "d9daba65-3b33-4151-9ba4-8299e0585c2d",
+      "citation_problems": [
+        "回答包含实质内容但没有任何引用编号",
+        "检索到了制度片段，但回答没有引用任何来源"
+      ],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": false,
+      "must_contain": [
+        "五年"
+      ],
+      "missing_facts": [],
+      "answer_ok": true,
+      "relevant": [
+        "0581ec22-4b17-49b4-9932-1f541cb41cb9"
+      ]
+    }
+  ]
+}

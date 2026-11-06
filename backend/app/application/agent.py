@@ -45,6 +45,7 @@ from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
 from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
 from app.domain.agent_run import next_step_index, should_reuse
+from app.domain.prompts import get_prompt, select_prompt
 from app.domain.tooling import to_openai_tools
 
 logger = logging.getLogger("procurement")
@@ -73,21 +74,10 @@ MAX_CONSECUTIVE_FAILURES = 3
 #: 那个的职责是"只依据给定片段回答"，而这个的职责是"决定要不要调工具"。
 #: 混成一个会两头不讨好：制度问答不需要知道自己有工具，
 #: 而 Agent 需要知道"能查就查、不要凭记忆答"。
-AGENT_SYSTEM_PROMPT = """你是一个企业内部系统的助手，可以调用工具查询**当前用户有权查看**的真实数据。
-
-规则：
-1. **能查就查，不要凭记忆或猜测回答**。凡是涉及具体单号、金额、状态、待办的问题，先调工具。
-2. **制度类问题（规定、流程、时限、金额门槛、谁审批、禁止什么）用 search_policy 查原文**，
-   不要凭印象说"一般来说要……"。
-3. 一次只调一个工具；拿到结果之后再决定下一步。
-4. 如果工具返回错误（例如"没有找到"或"参数不合法"），**看错误信息改正后重试一次**。
-5. 工具返回的数据里没有的信息，就明确说"系统里没有查到"，**不要编造**。
-6. 用中文回答，简洁、直接给结论；引用数据时带上单号。
-7. **引用了制度片段就必须标出它的 [编号]**；数字、时限、金额门槛要照抄片段原文，
-   不要自己换算或概括（把"五个工作日"说成"三天"是严重错误）。
-8. 如果用户要求做写操作（例如新建申请），先准备好内容并提醒他**需要在前端确认**，
-   不要声称"已经完成"。
-"""
+#:
+#: 阶段 11 起文本迁到 `domain/prompts.py`；这里保留 **V1 兼容别名**。
+#: 真正运行时由调用方传入 `select_prompt("agent").text`（可被评测覆盖到 V2）。
+AGENT_SYSTEM_PROMPT = get_prompt("agent", "v1").text
 
 
 @dataclass
@@ -152,6 +142,7 @@ def rebuild_messages(
     recorded: list[dict[str, Any]],
     history: list[ChatMessage] | None,
     question: str,
+    system_prompt: str | None = None,
 ) -> list[ChatMessage]:
     """把**已记录的轨迹**还原成模型能接着跑的消息序列。
 
@@ -168,7 +159,10 @@ def rebuild_messages(
     当前所有工具都是只读的、重查一次也便宜，所以刻意选轻的这一头。
     """
     messages: list[ChatMessage] = [
-        ChatMessage(role="system", content=AGENT_SYSTEM_PROMPT),
+        ChatMessage(
+            role="system",
+            content=system_prompt or select_prompt("agent").text,
+        ),
         *(history or []),
         ChatMessage(role="user", content=question),
     ]
@@ -249,6 +243,7 @@ async def run_agent(
     resume_from: list[dict[str, Any]] | None = None,
     on_step: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
     search_policy: PolicySearch | None = None,
+    system_prompt: str | None = None,
 ) -> AsyncIterator[AgentStep | AgentResult]:
     """跑一轮 Agent：产出若干 `AgentStep`，最后产出**一个** `AgentResult`。
 
@@ -278,7 +273,12 @@ async def run_agent(
     tools = to_openai_tools(specs) if chat_model.supports_tools else []
     recorded = list(resume_from or [])
     # 有记录就按记录重建消息（模型的上下文要能接上），否则从头开始。
-    messages = rebuild_messages(recorded=recorded, history=history, question=question)
+    messages = rebuild_messages(
+        recorded=recorded,
+        history=history,
+        question=question,
+        system_prompt=system_prompt,
+    )
 
     started = time.perf_counter()
     #: 唯一的时间事实：后面的模型调用与工具执行都只能用到这里为止

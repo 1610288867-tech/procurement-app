@@ -711,3 +711,41 @@ cd backend
 .venv\Scripts\python.exe scripts\knowledge_eval.py --category long_doc
 .venv\Scripts\python.exe scripts\knowledge_eval.py --save scripts\eval\baseline-2026-11-06-stage9.json
 ```
+
+## 阶段 11：Prompt 版本化 / A-B（2026-11-06）
+
+> 数据文件：`baseline-2026-11-06-prompt-v1.json` / `-v2.json`。
+> 28 条分层子集，`--use-chat-model`，同模型同温度；只比生成层，检索不变。
+
+### 做了什么
+
+- `domain/prompts.py`：`PromptSpec(id, version, text, sha256)`，`grounded_answer` / `agent` 各 V1/V2；
+  V1 与改前逐字一致，V2 收紧“只写 `[n]`、不写文件名/`M11PAGE`、先结论后依据”；
+- `chat_messages.prompt_version` / `agent_runs.prompt_version`（迁移 `c1f2a3b4d5e6`），旧数据 NULL；
+- `knowledge_eval.py --prompt-version v1/v2`（仅 `--use-chat-model` 有意义）。
+
+### A/B 结果
+
+| 指标 | V1 | V2 | 判断 |
+| --- | --- | --- | --- |
+| 引用支撑率 | **0.934** | 0.792 | V2 更差 |
+| 引用完整性问题 | **3** | 4 | V2 更差 |
+| 关键事实命中率 | 0.800 | 0.800 | 持平 |
+| 实际回答成功率 | 1.000 | 1.000 | 持平 |
+| 拒答（无答案 2 条） | 0/2 | 0/2 | 未改善 |
+
+**结论**：V2 的“强制编号 + 分点”没有解决引用问题，反而让模型把编号贴到不支持的句子上。
+**拒绝 V2，默认仍 V1**。28 条只是分层子集：足以否决，不足以证明 V2 一定更差；
+要置信区间就扩样本重跑，不因“写了新版”就切默认。
+
+### 复跑
+
+```powershell
+cd backend
+.venv\Scripts\python.exe scripts\knowledge_eval.py --use-chat-model --prompt-version v1 `
+  --id F-01 F-06 C-02 C-04 I-01 I-10 MH-02 MH-04 FU-01 FU-03 LD-02 LD-05 U-01 U-05
+.venv\Scripts\python.exe scripts\knowledge_eval.py --use-chat-model --prompt-version v2 `
+  --compare scripts\eval\baseline-2026-11-06-prompt-v1.json
+```
+
+> 默认不接模型时 `--prompt-version` 不会生效（本地抽取式兜底不使用 Prompt），脚本会打印警告。

@@ -262,6 +262,8 @@ class ChatMessageRecord(Base):
     #: 本地模型不产生费用，所以它是 `0` 而不是 `NULL`（"确实是 0 元"与"不知道多少钱"不同）。
     estimated_cost_micros: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     used_model: Mapped[bool] = mapped_column(nullable=False, default=False)
+    #: 生成这条回答使用的 Prompt 版本（阶段 11）。用户消息为 NULL。
+    prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

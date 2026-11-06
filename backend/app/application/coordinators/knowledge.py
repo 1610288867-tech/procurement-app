@@ -75,7 +75,6 @@ from app.domain.grounded_answer import (
     AGENT_IRRELEVANT_PROBLEMS,
     CITATION_WARNING,
     NO_GROUNDING_ANSWER,
-    SYSTEM_PROMPT,
     GroundingDecision,
     Source,
     build_user_prompt,
@@ -86,6 +85,7 @@ from app.domain.grounded_answer import (
 from app.domain.model_pricing import parse_model_prices
 from app.domain.model_resilience import CircuitOpenError
 from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
+from app.domain.prompts import select_prompt
 from app.domain.query_rewrite import (
     ConversationContext,
     rewrite_retrieval_query,
@@ -233,6 +233,7 @@ class KnowledgeCoordinator:
         actor_id: uuid.UUID,
         question: str,
         run_id: uuid.UUID | None,
+        prompt_version: str,
     ) -> AsyncIterator[tuple[uuid.UUID, list[dict[str, Any]], Any]]:
         """一次 Agent 运行的**生命周期**：开 → （跑）→ 结束或标中断。
 
@@ -304,6 +305,7 @@ class KnowledgeCoordinator:
                 session_id=session_id,
                 actor_id=actor_id,
                 question=question,
+                prompt_version=prompt_version,
             )
             # **一开始就提交**：后面若在第一步之前就被杀掉，这次运行至少是可见的
             # （否则它连"存在过"都没留下，续跑无从谈起）。
@@ -844,7 +846,7 @@ class KnowledgeCoordinator:
         else:
             chunks: list[str] = []
             async for piece in self._chat.stream(
-                system_prompt=SYSTEM_PROMPT,
+                system_prompt=prepared["system_prompt"],
                 user_prompt=prepared["user_prompt"],
                 sources=prepared["sources"],
                 on_usage=captured.append,
@@ -878,7 +880,7 @@ class KnowledgeCoordinator:
         （拒答至少是明确的一句话）。同一个逻辑写两遍，就一定会有一遍是错的。
         """
         async for piece in self._chat.stream(
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=prepared["system_prompt"],
             user_prompt=prepared["user_prompt"],
             sources=prepared["sources"],
             on_usage=on_usage,
@@ -1063,7 +1065,7 @@ class KnowledgeCoordinator:
         else:
             try:
                 async for piece in self._chat.stream(
-                    system_prompt=SYSTEM_PROMPT,
+                    system_prompt=prepared["system_prompt"],
                     user_prompt=prepared["user_prompt"],
                     sources=sources,
                     on_usage=capture_usage,
@@ -1121,6 +1123,8 @@ class KnowledgeCoordinator:
                 "问题过长（上限 500 字）", status_code=422, code="CHAT_QUESTION_TOO_LONG"
             )
 
+        # 阶段 11：每次请求按当前生效版本取 Prompt（评测可覆盖到 V2）。
+        grounded_prompt = select_prompt("grounded_answer")
         session = await self._ensure_session(
             user_id=user_id, session_id=session_id, question=question
         )
@@ -1242,6 +1246,9 @@ class KnowledgeCoordinator:
             # **不放进 API 响应**：用户看到的是自己的原话；改写只是内部检索细节。
             "retrieval_query": retrieval_question,
             "rewrite_reason": rewritten.reason,
+            # 阶段 11：这一轮实际用的 Prompt 文本与版本；最终落库到消息。
+            "system_prompt": grounded_prompt.text,
+            "prompt_version": grounded_prompt.version,
             "user_prompt": build_user_prompt(question, sources) if sources else "",
         }
 
@@ -1524,11 +1531,14 @@ class KnowledgeCoordinator:
         #: `search_policy` 产出、还没并进 `prepared["sources"]` 的制度片段
         agent_sources: list[dict[str, Any]] = []
 
+        agent_prompt = select_prompt("agent")
+        prepared["prompt_version"] = agent_prompt.version
         async with self._agent_run(
             session_id=session.id,
             actor_id=actor.id,
             question=question,
             run_id=run_id,
+            prompt_version=agent_prompt.version,
         ) as (this_run_id, resume_from, checkpoint):
             actual_run_id = this_run_id
             # 短期记忆：同一会话里最近几轮（见 `_recent_history` 的说明）
@@ -1549,6 +1559,7 @@ class KnowledgeCoordinator:
                 resume_from=resume_from,
                 on_step=checkpoint,
                 search_policy=searcher,
+                system_prompt=agent_prompt.text,
             ):
                 if isinstance(item, AgentStep):
                     steps.append(
@@ -1799,11 +1810,14 @@ class KnowledgeCoordinator:
         reused_steps = 0
         agent_sources: list[dict[str, Any]] = []
 
+        agent_prompt = select_prompt("agent")
+        prepared["prompt_version"] = agent_prompt.version
         async with self._agent_run(
             session_id=session.id,
             actor_id=actor.id,
             question=question,
             run_id=run_id,
+            prompt_version=agent_prompt.version,
         ) as (this_run_id, resume_from, checkpoint):
             actual_run_id = this_run_id
             history = await self._recent_history(session_id=session.id)
@@ -1821,6 +1835,7 @@ class KnowledgeCoordinator:
                 resume_from=resume_from,
                 on_step=checkpoint,
                 search_policy=searcher,
+                system_prompt=agent_prompt.text,
             ):
                 if isinstance(item, AgentStep):
                     steps.append(
@@ -2055,6 +2070,7 @@ class KnowledgeCoordinator:
             seq=seq,
             sources=[self._source_payload(source) for source in sources],
             citation_problems=problems or None,
+            prompt_version=prepared.get("prompt_version"),
             support_details=_merge_details(
                 [self._support_payload(problem) for problem in support_problems],
                 agent_steps=agent_steps,
@@ -2158,6 +2174,7 @@ class KnowledgeCoordinator:
             sources=[self._source_payload(source) for source in prepared["sources"]],
             citation_problems=[reason],
             used_model=self._used_remote(prepared["decision"]),
+            prompt_version=prepared.get("prompt_version"),
         )
         await self._uow.commit()
 

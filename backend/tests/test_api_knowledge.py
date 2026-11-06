@@ -1165,6 +1165,25 @@ async def test_follow_up_question_reuses_the_session(world: World) -> None:
     rows = messages.json()
     assert [row["seq"] for row in rows] == [1, 2, 3, 4], [row["seq"] for row in rows]
 
+    # 阶段 11：assistant 消息必须记录实际使用的 Prompt 版本（默认 V1）。
+    async with SessionFactory() as session:
+        recorded = list(
+            (
+                await session.scalars(
+                    select(ChatMessageRecord)
+                    .where(
+                        ChatMessageRecord.session_id == uuid.UUID(session_id),
+                        ChatMessageRecord.role == "ASSISTANT",
+                    )
+                    .order_by(ChatMessageRecord.seq)
+                )
+            ).all()
+        )
+    assert recorded, "两次提问都应有 assistant 消息"
+    assert all(row.prompt_version == "v1" for row in recorded), [
+        row.prompt_version for row in recorded
+    ]
+
 
 async def test_unknown_session_is_404(world: World) -> None:
     response = await world.asker.post(
