@@ -86,6 +86,10 @@ from app.domain.grounded_answer import (
 from app.domain.model_pricing import parse_model_prices
 from app.domain.model_resilience import CircuitOpenError
 from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
+from app.domain.query_rewrite import (
+    ConversationContext,
+    rewrite_retrieval_query,
+)
 from app.domain.rerank import RerankCandidate, rerank
 from app.domain.retrieval_fusion import (
     CANDIDATE_MULTIPLIER,
@@ -348,6 +352,40 @@ class KnowledgeCoordinator:
             stop_reason=stop_reason,
         )
         await self._uow.commit()
+
+    async def _rewrite_context(
+        self, *, session_id: uuid.UUID
+    ) -> ConversationContext | None:
+        """取“改写检索 query”所需的最小上下文：上一轮问题 + 上一轮来源标题。
+
+        只取**一条**上一轮：追问通常紧挨着上一轮；再往前的上下文对规则改写没有帮助，
+        反而会把更早的话题混进来。来源标题来自 `chat_messages.sources` 的不可变快照 ——
+        它记录的是**回答当时**引用了哪份制度，不受后来文档改动影响。
+        """
+        rows = await self._knowledge.list_messages(session_id)
+        if not rows:
+            return None
+        previous_question = ""
+        for record in reversed(rows):
+            if record.role == "USER":
+                previous_question = (record.content or "").strip()
+                break
+        titles: list[str] = []
+        for record in reversed(rows):
+            if record.role != "ASSISTANT" or not record.sources:
+                continue
+            for source in record.sources:
+                title = (source or {}).get("doc_title")
+                if isinstance(title, str) and title.strip() and title not in titles:
+                    titles.append(title.strip())
+            if titles:
+                break
+        if not previous_question or not titles:
+            return None
+        return ConversationContext(
+            previous_question=previous_question,
+            doc_titles=tuple(titles[:3]),
+        )
 
     async def _recent_history(self, *, session_id: uuid.UUID, limit: int = 6) -> list[ChatMessage]:
         """取同一会话里最近几条消息，当作**短期记忆**喂给 Agent。
@@ -1086,6 +1124,18 @@ class KnowledgeCoordinator:
         session = await self._ensure_session(
             user_id=user_id, session_id=session_id, question=question
         )
+        # **先取上下文，再写当前问题**：改写要的是“上一轮”，不是这一轮。
+        rewritten = rewrite_retrieval_query(
+            question, await self._rewrite_context(session_id=session.id)
+        )
+        retrieval_question = rewritten.query
+        if rewritten.used_context:
+            logger.info(
+                "检索 query 已按上一轮改写 reason=%s query=%s",
+                rewritten.reason,
+                retrieval_question,
+            )
+
         seq = await self._knowledge.next_seq(session.id)
         await self._knowledge.append_message(
             session_id=session.id, role="USER", content=question, seq=seq
@@ -1095,7 +1145,7 @@ class KnowledgeCoordinator:
         # （一次 HTTP 往返 + 一次前向），不算进去的话
         # `retrieval_ms` 会显示成"1 毫秒"，让人以为检索很快、问题在别处。
         retrieval_started = time.perf_counter()
-        query_embedding = (await self._embedder.embed([question]))[0]
+        query_embedding = (await self._embedder.embed([retrieval_question]))[0]
         if not any(query_embedding):
             # 全零向量：**只有哈希实现在"问题里一个词都没有"时会给出**（例如全是标点）。
             # 此时不检索 —— 全零向量与任何向量的余弦距离没有意义（NULL 或 1），
@@ -1104,7 +1154,7 @@ class KnowledgeCoordinator:
             # 保留它是因为"哈希 + 离线"仍是支持的配置（见 `LocalHashEmbedding`）。
             sources: list[Source] = []
         else:
-            if has_lexical_signal(question):
+            if has_lexical_signal(retrieval_question):
                 # **混合检索**：语义通道找"意思像"的，词面通道（pg_trgm）找
                 # "编号/专名/条款号对得上"的；两路名次用 RRF 相加（纯函数在
                 # `domain/retrieval_fusion`）。为什么不是"先稠密再重排"：
@@ -1112,7 +1162,7 @@ class KnowledgeCoordinator:
                 # 召回集里 —— 补不回来。
                 dense_rows, lexical_rows = await self._knowledge.candidates_hybrid(
                     query_embedding=query_embedding,
-                    query_text=normalize_query(question),
+                    query_text=normalize_query(retrieval_question),
                     top_k=self._top_k,
                     embedding_model=self._embedder.name,
                     source_key_prefix=self._source_prefix or None,
@@ -1151,7 +1201,7 @@ class KnowledgeCoordinator:
                     )
                     for rank, (chunk_id, _score) in enumerate(pool, start=1)
                 ]
-                ordered = rerank(question, candidates)
+                ordered = rerank(retrieval_question, candidates)
                 rows = [by_id[item.chunk_id] for item in ordered[: self._top_k]]
             else:
                 rows = [
@@ -1188,6 +1238,10 @@ class KnowledgeCoordinator:
             "retrieval_ms": retrieval_ms,
             "sources": sources,
             "decision": decision,
+            # 排障/评测用：这次检索实际用了哪句 query、为什么改写。
+            # **不放进 API 响应**：用户看到的是自己的原话；改写只是内部检索细节。
+            "retrieval_query": retrieval_question,
+            "rewrite_reason": rewritten.reason,
             "user_prompt": build_user_prompt(question, sources) if sources else "",
         }
 

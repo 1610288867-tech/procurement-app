@@ -1329,6 +1329,86 @@
         "两人以上"
       ],
       "source_prefix": "EVALX-"
+    },
+    {
+      "id": "FU-06",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那第二条呢？",
+      "markers": [
+        "s2"
+      ],
+      "reference_answer": "五万元至三十万元的服务可以采用竞争性磋商。",
+      "must_contain": [
+        "竞争性磋商"
+      ],
+      "setup": [
+        "《服务类采购管理细则》第一条的公开招标线是多少？"
+      ]
+    },
+    {
+      "id": "FU-07",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那第三条呢？",
+      "markers": [
+        "i3"
+      ],
+      "reference_answer": "涉及数据出境的 IT 服务一律不得采购。",
+      "must_contain": [
+        "数据出境"
+      ],
+      "setup": [
+        "《IT 类采购与安全评估细则》第一条的公开招标线是多少？"
+      ]
+    },
+    {
+      "id": "FU-08",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那第五条的付款要求呢？",
+      "markers": [
+        "c5"
+      ],
+      "reference_answer": "付款前核对订单、验收单与发票，三者金额一致。",
+      "must_contain": [
+        "验收单"
+      ],
+      "setup": [
+        "《采购管理办法》第四条验收不合格几个工作日内通知？"
+      ]
+    },
+    {
+      "id": "FU-09",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那第三条报废呢？",
+      "markers": [
+        "a3"
+      ],
+      "reference_answer": "报废由资产管理部审批，单价十万元以上报总经理批准。",
+      "must_contain": [
+        "总经理"
+      ],
+      "setup": [
+        "《固定资产管理办法》第一条单价多少起入账？"
+      ]
+    },
+    {
+      "id": "FU-10",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "question": "那住宿费呢？",
+      "markers": [
+        "t1"
+      ],
+      "reference_answer": "普通员工每晚上限四百元，部门负责人每晚上限六百元。",
+      "must_contain": [
+        "四百元"
+      ],
+      "setup": [
+        "《差旅费管理办法》2026 版第二条市内交通费上限是多少？"
+      ]
     }
   ]
 }

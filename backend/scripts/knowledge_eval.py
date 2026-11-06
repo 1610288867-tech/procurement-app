@@ -1011,6 +1011,10 @@ GATES: dict[str, float] = {
     # 加 4 条 near_miss 就从 0.600 掉到 0.333，而系统一处没改。
     # `near_miss` 的数字仍然照报（`refusal_near_miss`），只是**不作为门禁**。
     "refusal_rate": 0.60,
+    # 阶段 8：追问的检索 query 改写后，`follow_up` 的 Top-1。
+    # 改写前实测 0.200；改写后 10 条全中（1.000）。门槛留 0.70 的余量：
+    # 它量的是“上下文有没有接上”，不是要求每个追问都排第一。
+    "follow_up_top1": 0.70,
 }
 
 
@@ -1026,6 +1030,9 @@ def check_gates(summary: dict[str, Any]) -> list[str]:
         "mrr": (retrieval.get("legacy") or retrieval)["mrr"],
         "grounded_rate": generation["grounded_rate"],
         "refusal_rate": parse_fraction(generation["refusal_offtopic"]),
+        "follow_up_top1": (
+            (retrieval.get("buckets") or {}).get("follow_up") or {}
+        ).get("top1_accuracy"),
     }
     failures: list[str] = []
     for name, threshold in GATES.items():
