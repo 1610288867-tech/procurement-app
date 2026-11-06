@@ -224,14 +224,19 @@ async def upload_documents(client: AsyncClient, documents: list[dict[str, Any]])
             )
 
 
-async def resolve_markers() -> dict[str, str]:
-    """把制度文本里的 `[[cN]]` 标记映射成真实的 chunk id。
+async def resolve_markers() -> dict[str, list[str]]:
+    """把制度文本里的 `[[cN]]` 标记映射成**所有**包含它的 chunk id。
 
     做法：查所有评测文档的片段，按标记出现的位置认领。
     **标记会留在片段内容里**（切分不会把它切掉，因为它是纯文本），
     所以这一步是确定性的 —— 不依赖 chunk 编号，只依赖标记本身。
+
+    ⚠️ **一个 marker 可能出现在多片里**：`CHUNK_OVERLAP=100`，长制度切分时
+    相邻片会重叠；标记落在重叠区就会同时出现在两片。阶段 9 之前这里用
+    `setdefault` 只记第一片，于是“另一片含同一标记却被判错”——LD-06 就是
+    这样被误判的。现在返回列表，评测的相关集合取并集。
     """
-    mapping: dict[str, str] = {}
+    mapping: dict[str, list[str]] = {}
     async with SessionFactory() as session:
         doc_ids = list(
             (
@@ -262,8 +267,11 @@ async def resolve_markers() -> dict[str, str]:
             if end < 0:
                 break
             marker = content[start + 2 : end]
-            # 一个标记只认一次（同一片里出现两次的情况不存在，但防御一下）
-            mapping.setdefault(marker, str(chunk.id))
+            # 同一片里重复出现只记一次；跨片则都要记（重叠区）。
+            ids = mapping.setdefault(marker, [])
+            chunk_id = str(chunk.id)
+            if chunk_id not in ids:
+                ids.append(chunk_id)
             cursor = end + 2
     return mapping
 
@@ -789,11 +797,12 @@ async def run(args: argparse.Namespace) -> int:
                 settings.knowledge_source_prefix = case.get("source_prefix", SOURCE_PREFIX)
                 row = await evaluate_case(client, case, marker_to_chunk)
                 if row.get("ok"):
-                    row["relevant"] = [
-                        marker_to_chunk[marker]
-                        for marker in case.get("markers", [])
-                        if marker in marker_to_chunk
-                    ]
+                    relevant: list[str] = []
+                    for marker in case.get("markers", []):
+                        for chunk_id in marker_to_chunk.get(marker, []):
+                            if chunk_id not in relevant:
+                                relevant.append(chunk_id)
+                    row["relevant"] = relevant
                     missing = [m for m in case.get("markers", []) if m not in marker_to_chunk]
                     if missing:
                         print(f"⚠️ 用例 {case['id']} 的标记没解析到：{missing}")
@@ -1015,6 +1024,9 @@ GATES: dict[str, float] = {
     # 改写前实测 0.200；改写后 10 条全中（1.000）。门槛留 0.70 的余量：
     # 它量的是“上下文有没有接上”，不是要求每个追问都排第一。
     "follow_up_top1": 0.70,
+    # 阶段 9：长文档的片段级 Top-1。修完“marker 可跨重叠片”的口径、
+    # 补到 11 条后实测 0.909；门槛留 0.70 的余量，避免单条样本把门禁拖红。
+    "long_doc_top1": 0.70,
 }
 
 
@@ -1032,6 +1044,9 @@ def check_gates(summary: dict[str, Any]) -> list[str]:
         "refusal_rate": parse_fraction(generation["refusal_offtopic"]),
         "follow_up_top1": (
             (retrieval.get("buckets") or {}).get("follow_up") or {}
+        ).get("top1_accuracy"),
+        "long_doc_top1": (
+            (retrieval.get("buckets") or {}).get("long_doc") or {}
         ).get("top1_accuracy"),
     }
     failures: list[str] = []

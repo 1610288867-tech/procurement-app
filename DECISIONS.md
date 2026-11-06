@@ -217,6 +217,19 @@
 **证据**：`backend/app/domain/query_rewrite.py`；`backend/tests/test_query_rewrite.py`（11 条）；
 `backend/scripts/eval/baseline-2026-11-06-stage8.json`；[AI baseline](docs/AI-评测baseline.md) 阶段 8。
 
+## 六·十二、长文档的片段级排序（阶段 9，2026-11-06）
+
+| 决定 | 为什么 | 代价 / 何时回头 |
+| --- | --- | --- |
+| **先修“marker 可跨重叠片”的评测口径，再谈排序** | `CHUNK_OVERLAP=100` 会让同一 marker 落在两片；旧映射只记第一片，LD-06 是**假失败**。不修口径就调权重 = 对着错误目标优化 | 代价是 `relevant` 变成多片集合；Top-1 只要命中任一合法片就算对 |
+| **补 1 篇长制度 + 4 条用例，而不是只修 7 条** | 修完口径只剩 1 条真失败；用 7 条/2 篇去调权重会过拟合 | 当前 3 篇 / 11 条；真实语料更多长文档时继续扩 |
+| **不为 LD-05 一条改 rerank 权重** | 错误片是“进入实验室须安全培训”的泛化条款，正确片才是“每年至少一次”；没有通用特征能只修它而不误伤别的用例 | 留作观察项；等真实问句出现同类批量样本，再加条款区间/相邻片 |
+| **门禁 `long_doc_top1 ≥ 0.70`** | 实测 0.909，留余量；门槛量“片段级排序有没有整体退化”，不要求每条第一 | 若后续扩到 20+ 条，先重跑三次再决定是否提高 |
+| **带 `source_key_prefix` 的检索走精确扫描** | HNSW 的 `doc_id` 过滤在 ANN top-k 之后；EVALX 片段会挤占 EVAL- 候选，实测旧 47 MRR 0.943→0.873。评测要固定分母，不能受别的语料池影响 | 前缀检索会慢一些；生产正常检索不带前缀，仍走 HNSW。若将来多租户依赖前缀做隔离，需要改成“按分区建索引”，而不是全局 HNSW |
+
+**证据**：`backend/scripts/knowledge_eval.py` 的 `resolve_markers`；`baseline-2026-11-06-stage9.json`；
+[AI baseline](docs/AI-评测baseline.md) 阶段 9。
+
 ## 七、范围决定（明确**不做**什么）
 
 | 决定 | 理由 | 何时可以回头 |

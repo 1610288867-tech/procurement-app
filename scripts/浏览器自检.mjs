@@ -238,7 +238,7 @@ async function clickLogout(page) {
 // M4 起外壳是「左侧边栏 + 右侧内容区」：账号与退出在侧边栏底部，
 // 而菜单在同一侧的 <nav data-testid="app-nav"> 里 —— 所以分开取，别混成一个字符串。
 const sidebarTextExpr =
-  "(document.querySelector('aside')||document.body).innerText.replace(/\\s+/g,' ')";
+  "((document.querySelector('aside')||document.body||{}).innerText||'').replace(/\\s+/g,' ')";
 const menuItemsExpr =
   "[].slice.call(document.querySelectorAll('[data-testid=app-nav] a'))"
   + ".map(function(a){return a.textContent.trim()})";
@@ -664,7 +664,7 @@ async function main() {
       "return new Promise(function(resolve){"
       + "  var n=0;"
       + "  (function tick(){"
-      + "    var t=document.body.innerText;"
+      + "    var t=(document.body?document.body.innerText:'');"
       + "    if(t.indexOf('履约工作台')>=0 && t.indexOf('待询价')>=0){"
       + "      return resolve({ok:true, text:t.slice(0,200)}); }"
       + "    if(++n>50) return resolve({ok:false, text:t.slice(0,200)});"

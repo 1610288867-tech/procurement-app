@@ -37,8 +37,9 @@
 `backend/scripts/eval/knowledge_eval_cases.json`：**27 条用例 + 3 份制度文档**
 （这是 2026-10-14 的原始口径；阶段 3 已扩到 **8 篇 / 47 条**，阶段 7.1 扩到
 **10 篇 / 67 条**（+20 条 `identifier`），2026-11-05 再补 **2 篇长制度 + 34 条复杂用例**
-到 **12 篇 / 101 条**；阶段 8 把 `follow_up` 从 5 条扩到 10 条，总计 **106 条**。
-每次扩集都是因为上一版数字**到顶了、测不出差异**，见文末「阶段 3」「阶段 7」「阶段 8」）。
+到 **12 篇 / 101 条**；阶段 8 把 `follow_up` 从 5 条扩到 10 条（106 条）；阶段 9 再补
+1 篇长制度 + 4 条长文档用例，总计 **13 篇 / 110 条**。
+每次扩集都是因为上一版数字**到顶了、测不出差异**，见文末「阶段 3」「阶段 7」「阶段 8」「阶段 9」）。
 
 | 类别 | 条数 | 考什么 |
 | --- | --- | --- |
@@ -658,4 +659,55 @@ cd backend
 cd backend
 .venv\Scripts\python.exe scripts\knowledge_eval.py --category follow_up
 .venv\Scripts\python.exe scripts\knowledge_eval.py --save scripts\eval\baseline-2026-11-06-stage8.json
+```
+
+## 阶段 9：长文档片段级排序（2026-11-06）
+
+> 数据文件：`baseline-2026-11-06-stage9.json`（110 条，`long_doc` 11 条）。
+
+### 先发现“0.714 里混了假失败”
+
+`CHUNK_OVERLAP=100`，长制度相邻片会重叠；同一个 marker 可能同时落在两片里。
+旧 `resolve_markers` 用 `setdefault` 只记第一片，于是 **LD-06** 的 Top-1 命中另一片
+（同样含该条）却被判错。
+
+修法：`resolve_markers` 返回 `marker → 所有含它的 chunk`；评测的 `relevant` 取并集。
+修完 7 条 **0.714 → 0.857**（6/7），只剩 **LD-05** 真排错。
+
+### 再补样本，避免为 1 条调权重
+
+新增 1 篇 763 字《实验室危险废物管理办法》+ 4 条 `long_doc`（3 篇 / 11 条）：
+
+| 指标 | 旧 7 条（旧口径） | 修口径后 7 条 | 补到 11 条 |
+| --- | --- | --- | --- |
+| Top-1 | 0.714 | **0.857** | **0.909** |
+| MRR | 0.857 | 0.929 | **0.955** |
+| Recall@5 | 1.000 | 1.000 | **1.000** |
+
+**LD-05 残留**：问“实验室安全培训的频率要求”，错误片是“进入实验室须安全培训”的泛化条款，
+正确片才是“每年至少一次”。这是真实的片段级语义差距，但只有 1 条；没有能同时不误伤其他用例的
+通用特征，所以**没有改 rerank 权重**。等真实语料出现同类批量样本，再考虑条款区间/相邻片特征。
+
+### 全量（110 条）
+
+| 指标 | 结果 |
+| --- | --- |
+| 旧 47 条 MRR（门禁） | **0.943** |
+| identifier Top-1 | 0.950 |
+| follow_up Top-1 | 1.000 |
+| 复杂分桶 Top-1 / MRR | 0.953 / 0.977 |
+| 全量 MRR / Top-1 | **0.964 / 0.931** |
+| 门禁 | 新增 `long_doc_top1 ≥ 0.70`（实测 0.909） |
+
+**另一个评测坑**：用 `source_key_prefix` 隔离语料时，HNSW 的 `doc_id` 过滤发生在 ANN 取
+top-k **之后**；EVALX 的长文档片段会挤占 EVAL- 的候选。实测旧 47 MRR 从 **0.943 掉到 0.873**
+（`VACUUM` 后仍不恢复）。修法：**带前缀的检索强制精确扫描**（`enable_indexscan=off`），
+不带前缀的生产检索仍走 HNSW；修后旧 47 恢复 **0.943**。
+
+复跑：
+
+```powershell
+cd backend
+.venv\Scripts\python.exe scripts\knowledge_eval.py --category long_doc
+.venv\Scripts\python.exe scripts\knowledge_eval.py --save scripts\eval\baseline-2026-11-06-stage9.json
 ```

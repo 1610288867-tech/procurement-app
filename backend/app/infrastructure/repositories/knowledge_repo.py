@@ -35,7 +35,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.embedding import VECTOR_DIM
@@ -290,6 +290,16 @@ class KnowledgeRepository:
             # 一条文档都没有时**不要**走到 SQL：`= ANY('{}')` 虽然能跑，
             # 但提前返回能让上层日志里出现"没有可用文档"而不是"检索到 0 条"
             return []
+
+        # **带 source_key 前缀时强制精确扫描**：
+        # HNSW 是近似索引，`doc_id IN (...)` 的过滤在 ANN 取 top-k 之后才生效；
+        # 别的语料池（例如评测的 EVALX- 长文档）会挤占候选，表现为"同一份 EVAL- 语料
+        # 多灌几篇后旧题 MRR 从 0.943 掉到 0.873"——不是检索退化，是过滤+近似召回不足。
+        # 评测要的是可复现的分母，不是 ANN 的吞吐；这里关掉索引扫描走精确排序。
+        # 生产正常检索不带前缀，仍走 HNSW。
+        if source_key_prefix is not None:
+            await self.session.execute(text("SET LOCAL enable_indexscan = off"))
+            await self.session.execute(text("SET LOCAL enable_bitmapscan = off"))
 
         statement = (
             select(
