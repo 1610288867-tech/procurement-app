@@ -81,6 +81,7 @@ from app.domain.grounded_answer import (
     check_citation_integrity,
     decide_grounding,
     has_confident_grounding,
+    normalize_citation_markers,
 )
 from app.domain.model_pricing import parse_model_prices
 from app.domain.model_resilience import CircuitOpenError
@@ -1982,6 +1983,12 @@ class KnowledgeCoordinator:
         ② 的 `support_rate` 还是**评测指标的数据来源**（见 `support_rate` 的口径说明）。
         """
         sources: list[Source] = prepared["sources"]
+        # 模型偶尔把“本文件编号：M11PAGE-…”整串抄进引用位置；能唯一映射到
+        # 某条来源时先归一成 `[n]`，再做引用完整性校验与落库。流式已发出的
+        # 原文由前端 `AnswerBody` 用同一规则做显示层归一。
+        answer, repaired = normalize_citation_markers(answer, sources)
+        if repaired:
+            logger.info("引用标记已归一：%s", repaired)
         problems = check_citation_integrity(answer, sources)
         support_problems = check_citation_support(answer, sources)
         rate = support_rate(answer, sources)

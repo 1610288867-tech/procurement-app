@@ -1472,6 +1472,48 @@
       "must_contain": [
         "暂停实验资格"
       ]
+    },
+    {
+      "id": "LD-12",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "source_prefix": "EVALX-",
+      "question": "实验室安全检查的频率要求是什么？",
+      "markers": [
+        "ls6"
+      ],
+      "reference_answer": "实验室每月至少开展一次安全检查，记录留存一年。",
+      "must_contain": [
+        "每月"
+      ]
+    },
+    {
+      "id": "LD-13",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "source_prefix": "EVALX-",
+      "question": "危险废物台账多久检查一次？",
+      "markers": [
+        "w11"
+      ],
+      "reference_answer": "实验室每月检查废物台账，记录保存三年。",
+      "must_contain": [
+        "每月"
+      ]
+    },
+    {
+      "id": "LD-14",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "source_prefix": "EVALX-",
+      "question": "档案借阅统计多久汇总一次？",
+      "markers": [
+        "ar21"
+      ],
+      "reference_answer": "档案借阅统计每季度汇总一次。",
+      "must_contain": [
+        "每季度"
+      ]
     }
   ]
 }

@@ -41,6 +41,10 @@ from app.domain.prompts import get_prompt
 #: 这里改了、Prompt 没改，校验就会把正常回答全判成"没有引用"。
 CITATION_PATTERN = re.compile(r"\[(\d+)\]")
 
+#: 任意方括号 token（非数字）。用于把模型误写的“文件编号”归一成 `[n]`。
+#: 限制长度，避免把正文里的普通方括号段落当引用。
+_ANY_BRACKET_TOKEN = re.compile(r"\[([^\]\n]{1,120})\]")
+
 #: 相似度阈值。低于它就算"没有依据"（见规则一）。
 #:
 #: ⚠️ 这个数**取决于 embedding 模型**，不是普适常量：
@@ -245,6 +249,37 @@ def build_context(sources: list[Source]) -> str:
 #: 这里保留常量作为 **V1 的兼容别名**：外部测试/脚本仍可 import；
 #: 新代码应按 `select_prompt("grounded_answer")` 取当前生效版本。
 SYSTEM_PROMPT = get_prompt("grounded_answer", "v1").text
+
+
+def normalize_citation_markers(
+    answer: str, sources: list[Source]
+) -> tuple[str, list[str]]:
+    """把“能唯一映射到来源的文件编号”归一成 `[n]`。
+
+    典型形态：制度正文里写着“（本文件编号：M11PAGE-XXXX）”，模型把整串抄进
+    引用位置，写成 `[M11PAGE-XXXX]`。它不是编造出处，但也不是合法编号，
+    会让 `check_citation_integrity` 判成“零引用”，前端也点不开。
+
+    规则刻意保守：
+    - 只处理**非数字**的方括号 token；
+    - 只有该 token 在**恰好一条**来源的原文里出现时才替换；
+    - 多条来源都包含（例如同一制度两个版本）时原样保留，不猜。
+
+    返回 `(归一后的文本, 被替换的 token 列表)`，后者用于日志/测试。
+    """
+    repaired: list[str] = []
+
+    def _replace(match: re.Match[str]) -> str:
+        token = match.group(1).strip()
+        if not token or token.isdigit():
+            return match.group(0)
+        hits = [source for source in sources if token in source.content]
+        if len(hits) != 1:
+            return match.group(0)
+        repaired.append(token)
+        return f"[{hits[0].number}]"
+
+    return _ANY_BRACKET_TOKEN.sub(_replace, answer), repaired
 
 
 def build_user_prompt(question: str, sources: list[Source]) -> str:

@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from app.domain.grounded_answer import (
@@ -32,6 +34,7 @@ from app.domain.grounded_answer import (
     check_citation_integrity,
     decide_grounding,
     has_confident_grounding,
+    normalize_citation_markers,
 )
 
 pytestmark = pytest.mark.unit
@@ -261,6 +264,34 @@ def test_strong_threshold_boundary_is_inclusive() -> None:
     """
     assert has_confident_grounding([source(score=0.70)], strong_score=0.70) is True
     assert has_confident_grounding([source(score=0.6999)], strong_score=0.70) is False
+
+
+def test_document_key_citation_is_normalized_to_source_number() -> None:
+    """模型把“本文件编号：M11PAGE-…”抄进引用位置 → 唯一映射时归一成 [1]。"""
+    docs = [
+        replace(source(1), content="（本文件编号：M11PAGE-ABC）第一条"),
+        source(2),
+    ]
+    answer, repaired = normalize_citation_markers("根据[M11PAGE-ABC]，…", docs)
+    assert answer == "根据[1]，…"
+    assert repaired == ["M11PAGE-ABC"]
+
+
+def test_document_key_is_left_alone_when_mapping_is_ambiguous() -> None:
+    """多条来源都包含同一 token（例如同制度两个版本）时不猜。"""
+    docs = [
+        replace(source(1), content=source(1).content + "（本文件编号：M11PAGE-ABC）"),
+        replace(source(2), content=source(2).content + "（本文件编号：M11PAGE-ABC）"),
+    ]
+    answer, repaired = normalize_citation_markers("根据[M11PAGE-ABC]，…", docs)
+    assert answer == "根据[M11PAGE-ABC]，…"
+    assert repaired == []
+
+
+def test_numeric_citations_are_not_touched() -> None:
+    answer, repaired = normalize_citation_markers("根据[1]与[2]，…", [source(1), source(2)])
+    assert answer == "根据[1]与[2]，…"
+    assert repaired == []
 
 
 def test_degenerate_strong_score_is_documented_not_guarded() -> None:

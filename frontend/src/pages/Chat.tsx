@@ -63,6 +63,7 @@ import {
   type SseFrame,
 } from "../lib/sse";
 import { formatDateTime } from "../lib/datetime";
+import { normalizeCitationText } from "../lib/citationText";
 
 // ================================================================ 类型（与后端形状一一对应）
 
@@ -940,14 +941,17 @@ function AnswerBody({
 }) {
   const known = new Map(sources.map((source) => [source.number, source]));
   const parts: ReactNode[] = [];
+  // 阶段 12：流式 delta 里可能是 `[M11PAGE-…]`；后端落库前会归一，但已经
+  // 发出去的 delta 不会回改，所以显示层用同一规则再归一一次。
+  const normalized = normalizeCitationText(text, sources);
   // 每次渲染新建正则：带 `g` 的正则是有状态的（`lastIndex`），复用会漏掉匹配
   const pattern = /\[(\d+)\]/g;
   let cursor = 0;
 
-  for (const match of text.matchAll(pattern)) {
+  for (const match of normalized.matchAll(pattern)) {
     const at = match.index ?? 0;
     const digits = match[1] ?? "";
-    if (at > cursor) parts.push(text.slice(cursor, at));
+    if (at > cursor) parts.push(normalized.slice(cursor, at));
     const source = known.get(Number(digits));
     parts.push(
       <span
@@ -965,7 +969,7 @@ function AnswerBody({
     );
     cursor = at + (match[0]?.length ?? 0);
   }
-  if (cursor < text.length) parts.push(text.slice(cursor));
+  if (cursor < normalized.length) parts.push(normalized.slice(cursor));
 
   return (
     <p data-testid={testId} className="inline whitespace-pre-wrap">

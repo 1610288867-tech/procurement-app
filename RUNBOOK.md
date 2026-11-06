@@ -222,7 +222,7 @@ cd D:\procurement-app
 [10] 浏览器自检 浏览器自检.mjs（23 项，无窗口 Edge）
 [11] 知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）
 [12] 窄屏自检 窄屏自检.mjs（20 项，375×812）
-[13] 知识库评测质量门禁（110 条 Golden QA = 旧 47 + 20 identifier + 43 复杂用例；MRR 门禁只看旧 47，另加 follow_up_top1 / long_doc_top1）
+[13] 知识库评测质量门禁（113 条 Golden QA = 旧 47 + 20 identifier + 46 复杂用例；MRR 门禁只看旧 47，另加 follow_up_top1 / long_doc_top1）
 [14] 测试数据清理与残留回查
 ```
 
@@ -246,7 +246,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 pytest -m unit                # 纯函数，不连数据库，毫秒级（不带参数的默认档）
 pytest -m integration         # 需要 PostgreSQL 在跑
-pytest -m ""                  # 全量：945 passed
+pytest -m ""                  # 全量：948 passed
 ruff check app tests scripts  # scripts/ 里也有代码
 mypy app --ignore-missing-imports
 
@@ -473,7 +473,7 @@ docker compose stop        # 停库但保留数据
 | `backend\scripts\regression_probes.py` | 22 项静默失败与接缝探针 |
 | `backend\scripts\shutdown_probe.py` | 优雅停机验证：独立 8021 起服务，`CTRL_BREAK` 后回查"非 DRAFT 必有审批链、有链必有任务" |
 | `backend\scripts\concurrent_stress.py` | 并发压测：抢预算 / 同键重放 / 并发撤回 / 读风暴 + QPS·P50·P95·P99·错误率（8 项断言，自清理） |
-| `backend\scripts\knowledge_eval.py` | 110 条 Golden QA 评测（`--gate` = 只跑门禁；`--category` 可分桶；`--top-k 20` = 候选池审计） |
+| `backend\scripts\knowledge_eval.py` | 113 条 Golden QA 评测（`--gate` = 只跑门禁；`--category` 可分桶；`--top-k 20` = 候选池审计） |
 | `backend\scripts\mcp_probe.py` | MCP 只读工具探针：`initialize` / `tools/list` / `tools/call`；断言写工具不在列表里、未登记工具被拒 |
 | `backend\scripts\testdata_cleanup.py` | 清测试前缀数据（`--dry-run` 可选） |
 
