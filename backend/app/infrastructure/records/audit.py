@@ -31,9 +31,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, Integer, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, Index, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.records.base import Base
@@ -64,3 +65,48 @@ class DeniedAttemptRecord(Base):
     # 后者是排障时唯一能一眼看懂"他到底想干什么"的字段
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class AuditLogRecord(Base):
+    """成功的管理动作留痕（批次 A2）。
+
+    ============================ 它和另外两张表的分工 ============================
+    `request_events` 记"某张申请怎么变的"，`denied_attempts` 记"谁被拒了"，
+    本表只记**管理员对配置/主数据的成功修改**：预算、审批策略、供应商、
+    品类、部门、账号。三张表各回答一个问题，不互相替代。
+
+    ============================ 三条硬约束 ============================
+    1. **只追加**：代码里没有 update / delete 入口；发现写错只能再写一条修正记录。
+    2. **`actor_id` 不建外键**：删账号不该抹掉"他当时改过什么"。
+    3. **`before` / `after` 由调用方给**：本表只负责存，不负责推导。
+       调用方必须传**白名单字段**，尤其不能把口令/令牌写进来。
+    """
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_time", "occurred_at"),
+        Index("ix_audit_logs_actor_time", "actor_id", "occurred_at"),
+        Index("ix_audit_logs_action_time", "action", "occurred_at"),
+        Index("ix_audit_logs_target", "target_type", "target_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    #: 与访问日志/错误体一致，靠这 12 个字符把三方对上
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    actor_role: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: 动作词表（如 `BUDGET_UPDATE`）。不设 CHECK：新动作随批次增加，
+    #: 而"忘了改 CHECK"的代价是把一次真实修改变成 500。
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    #: 目标标识：UUID 或业务编码。用字符串是为了同时容纳两者。
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

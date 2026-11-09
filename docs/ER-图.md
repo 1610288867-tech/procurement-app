@@ -1,8 +1,9 @@
 # ER 图与数据模型（22 张表，按阶段分组）
 
 > ⚠️ **M0 基线，未随实现更新（2026-10-31 标注）**：本图停在 22 张业务表的规划口径。
-> **当前共 32 张表，逐表清单以 [MAP.md 第八节](../MAP.md) 为唯一权威**；
-> 本图里 `audit_logs` 一张**从未实现**（代码里没有这张表），`invoices.matched` 与
+> **当前共 33 张表，逐表清单以 [MAP.md 第八节](../MAP.md) 为唯一权威**；
+> 本图里 `audit_logs` 已于批次 A2（2026-11-09）实现，字段以
+> `backend/app/infrastructure/records/audit.py` 为准；`invoices.matched` 与
 > `goods_receipt_lines.received_quantity` 两列**实现时决定不加**。
 > 下面第一、二节保留为"当初怎么规划的"，画关系链的第三节仍然有效。
 
@@ -43,8 +44,8 @@
 > **建表进度（2026-10-04，M7 收尾）**：已建 **13 张** —— `suppliers`、`departments`、
 > `purchase_categories`、`budgets`、`users`、`user_roles`、`purchase_requests`、`purchase_items`、
 > `request_events`、`idempotency_records`、`approval_flows`、`approval_tasks`、`budget_transactions`
-> （7 条迁移，`alembic history` 可核）。**还差 9 张**：`attachments`（M9）、`audit_logs`
-> （随 M9/M10 一起补）与 M10 的 7 张。
+> （7 条迁移，`alembic history` 可核）。当时还差的 9 张里，`attachments`（M9）与
+> M10 的 7 张后来已补齐，`audit_logs` 于批次 A2 补齐。
 
 ## 二、关键字段与取值（写迁移时的依据）
 

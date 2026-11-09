@@ -25,6 +25,7 @@ from sqlalchemy import delete, select
 
 from app.database import SessionFactory
 from app.domain.permissions import ROLE_ADMIN
+from app.infrastructure.records.audit import AuditLogRecord
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
 from app.infrastructure.records.purchase import (
     IdempotencyRecord,
@@ -131,6 +132,11 @@ async def user_factory() -> AsyncIterator[UserFactory]:
                     delete(IdempotencyRecord).where(
                         IdempotencyRecord.actor_id.in_(created)
                     )
+                )
+                # 审计的 actor_id 刻意不建外键（删账号不抹痕迹），所以清理测试账号时
+                # 必须显式删掉它们留下的审计行；否则每跑一次测试就多一批噪声。
+                await session.execute(
+                    delete(AuditLogRecord).where(AuditLogRecord.actor_id.in_(created))
                 )
                 await session.execute(
                     delete(UserRoleRecord).where(UserRoleRecord.user_id.in_(created))

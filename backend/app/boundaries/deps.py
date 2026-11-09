@@ -15,6 +15,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.coordinators.audit import AuditTrail
 from app.application.coordinators.auth import AuthCoordinator, Principal
 from app.config import get_settings
 from app.database import get_session
@@ -29,13 +30,19 @@ REFRESH_COOKIE = "refresh_token"
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
-def auth_coordinator(session: AsyncSession) -> AuthCoordinator:
-    """装配依赖。仓库与会话在结构上满足 application/ports.py 里的协议。"""
+def auth_coordinator(
+    session: AsyncSession, *, audit: AuditTrail | None = None
+) -> AuthCoordinator:
+    """装配依赖。仓库与会话在结构上满足 application/ports.py 里的协议。
+
+    `audit` 只有管理员建号会传；登录/刷新不写审计。
+    """
     return AuthCoordinator(
         users=UserRepository(session),
         uow=session,
         secret=get_settings().jwt_secret,
         throttle=login_throttle,
+        audit=audit,
     )
 
 

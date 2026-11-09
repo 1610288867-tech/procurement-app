@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from app.application.coordinators.audit import AuditTrail
 from app.application.ports import (
     BudgetLedgerPort,
     BudgetTransactionView,
@@ -36,12 +37,35 @@ class CatalogCoordinator:
         catalog: CatalogRepositoryPort,
         uow: UnitOfWork,
         ledger: BudgetLedgerPort | None = None,
+        audit: AuditTrail | None = None,
     ) -> None:
         self._catalog = catalog
         self._uow = uow
         # 预算账本（M7）。看板要按"部门 × 品类"直接读预算与流水，
         # 那是钱的数据，纪律与"管理员维护主数据"不同（见 ports.BudgetLedgerPort）。
         self._ledger = ledger
+        # 审计（批次 A2）：**可选**。只有管理员边界会注入；MCP、内部调用不写审计。
+        # 注入后每个写方法在 commit 前落一行，写失败则整个事务回滚。
+        self._audit = audit
+
+    async def _record_audit(
+        self,
+        *,
+        action: str,
+        target_type: str,
+        target_id: str | None,
+        before: Mapping[str, Any] | None,
+        after: Mapping[str, Any] | None,
+    ) -> None:
+        if self._audit is None:
+            return
+        await self._audit.record(
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            before=before,
+            after=after,
+        )
 
     # ------------------------------------------------------------------ 供应商
 
@@ -66,16 +90,36 @@ class CatalogCoordinator:
         record = await self._catalog.create_supplier(
             name=name, code=code, qualification_expires_at=qualification_expires_at
         )
+        await self._record_audit(
+            action="SUPPLIER_CREATE",
+            target_type="supplier",
+            target_id=str(record.id),
+            before=None,
+            after=_supplier_snapshot(record),
+        )
         await self._uow.commit()
         return record
 
     async def disable_supplier(self, *, supplier_id: uuid.UUID, reason: str) -> None:
+        before = await self._catalog.get_supplier(supplier_id)
+        before_snapshot = _supplier_snapshot(before) if before is not None else None
         disabled = await self._catalog.disable_supplier(
             supplier_id=supplier_id, reason=reason
         )
         if not disabled:
             # 条件更新没命中 = 要么不存在，要么已经停用
             raise NotFoundError("供应商不存在，或已经停用")
+        after = dict(before_snapshot) if before_snapshot is not None else None
+        if after is not None:
+            after["active"] = False
+            after["disabled_reason"] = reason
+        await self._record_audit(
+            action="SUPPLIER_DISABLE",
+            target_type="supplier",
+            target_id=str(supplier_id),
+            before=before_snapshot,
+            after=after,
+        )
         await self._uow.commit()
 
     # -------------------------------------------------------------------- 部门
@@ -88,6 +132,13 @@ class CatalogCoordinator:
     ) -> DepartmentView:
         record = await self._catalog.create_department(
             name=name, code=code, parent_id=parent_id
+        )
+        await self._record_audit(
+            action="DEPARTMENT_CREATE",
+            target_type="department",
+            target_id=str(record.id),
+            before=None,
+            after=_department_snapshot(record),
         )
         await self._uow.commit()
         return record
@@ -131,6 +182,13 @@ class CatalogCoordinator:
             form_schema=form_schema,
             approval_policy=approval_policy,
         )
+        await self._record_audit(
+            action="CATEGORY_CREATE",
+            target_type="category",
+            target_id=str(record.id),
+            before=None,
+            after=_category_snapshot(record),
+        )
         await self._uow.commit()
         return record
 
@@ -138,11 +196,22 @@ class CatalogCoordinator:
         self, *, category_id: uuid.UUID, approval_policy: Mapping[str, Any]
     ) -> CategoryView:
         _assert_policy_valid(approval_policy)
+        before = await self._catalog.get_category(category_id)
+        # ⚠️ **先快照再更新**：`get_category` 与 `update_approval_policy` 拿到的
+        # 很可能是同一个身份映射对象；更新会就地改它，晚一步快照就得到"改后值"。
+        before_snapshot = _category_snapshot(before) if before is not None else None
         record = await self._catalog.update_approval_policy(
             category_id=category_id, approval_policy=approval_policy
         )
         if record is None:
             raise NotFoundError(f"品类不存在：{category_id}")
+        await self._record_audit(
+            action="CATEGORY_POLICY_UPDATE",
+            target_type="category",
+            target_id=str(category_id),
+            before=before_snapshot,
+            after=_category_snapshot(record),
+        )
         await self._uow.commit()
         return record
 
@@ -162,6 +231,13 @@ class CatalogCoordinator:
             year=year,
             amount_fen=amount_fen,
         )
+        await self._record_audit(
+            action="BUDGET_CREATE",
+            target_type="budget",
+            target_id=str(record.id),
+            before=None,
+            after=_budget_snapshot(record),
+        )
         await self._uow.commit()
         return record
 
@@ -173,12 +249,22 @@ class CatalogCoordinator:
         条件更新一次判三件事：存在性、版本、以及"不低于已预留 + 已花"。
         失败后**再读一行**才翻译成 404 / 409 / 422 —— 让判定只有一处。
         """
+        before = await self._catalog.get_budget(budget_id)
+        # 同 `update_approval_policy`：先快照，避免身份映射被更新后就地改掉旧值。
+        before_snapshot = _budget_snapshot(before) if before is not None else None
         record = await self._catalog.update_budget_total(
             budget_id=budget_id,
             amount_fen=amount_fen,
             expected_version=expected_version,
         )
         if record is not None:
+            await self._record_audit(
+                action="BUDGET_UPDATE",
+                target_type="budget",
+                target_id=str(budget_id),
+                before=before_snapshot,
+                after=_budget_snapshot(record),
+            )
             await self._uow.commit()
             return record
 
@@ -247,6 +333,60 @@ def _assert_policy_valid(policy: Mapping[str, Any]) -> None:
             status_code=422,
             code="INVALID_APPROVAL_POLICY",
         )
+
+
+def _iso(value: Any) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _supplier_snapshot(record: Any) -> dict[str, Any]:
+    """审计用白名单。**不放任何无关字段**：审计不是数据库转储。"""
+    return {
+        "id": str(record.id),
+        "code": record.code,
+        "name": record.name,
+        "active": bool(record.active),
+        "qualification_expires_at": _iso(record.qualification_expires_at),
+    }
+
+
+def _department_snapshot(record: Any) -> dict[str, Any]:
+    return {
+        "id": str(record.id),
+        "code": record.code,
+        "name": record.name,
+        "parent_id": str(record.parent_id) if record.parent_id else None,
+        "active": bool(record.active),
+    }
+
+
+def _category_snapshot(record: Any) -> dict[str, Any]:
+    """审批策略也进审计 —— 它决定"谁审批"，比改一条数据更危险。
+
+    `form_schema` 可能很大且与审批链无关，这里刻意只留它的键名，不留整份 schema。
+    """
+    return {
+        "id": str(record.id),
+        "code": record.code,
+        "name": record.name,
+        "version": int(record.version),
+        "active": bool(record.active),
+        "approval_policy": record.approval_policy,
+        "form_schema_keys": sorted((record.form_schema or {}).keys()),
+    }
+
+
+def _budget_snapshot(record: Any) -> dict[str, Any]:
+    return {
+        "id": str(record.id),
+        "department_id": str(record.department_id),
+        "category_id": str(record.category_id),
+        "year": int(record.year),
+        "amount_total_fen": int(record.amount_total),
+        "amount_reserved_fen": int(record.amount_reserved),
+        "amount_spent_fen": int(record.amount_spent),
+        "version": int(record.version),
+    }
 
 
 def _clause_key_problems(policy: Mapping[str, Any]) -> list[str]:

@@ -66,7 +66,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 sys.path.insert(0, ".")
 
-from sqlalchemy import delete, func, or_, select  # noqa: E402
+from sqlalchemy import String, cast, delete, func, or_, select  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
@@ -78,7 +78,10 @@ from app.infrastructure.records.approval import (  # noqa: E402
     ApprovalTaskRecord,
 )
 from app.infrastructure.records.attachment import AttachmentRecord  # noqa: E402
-from app.infrastructure.records.audit import DeniedAttemptRecord  # noqa: E402
+from app.infrastructure.records.audit import (  # noqa: E402
+    AuditLogRecord,
+    DeniedAttemptRecord,
+)
 from app.infrastructure.records.auth import UserRecord  # noqa: E402
 from app.infrastructure.records.catalog import (  # noqa: E402
     BudgetRecord,
@@ -262,6 +265,40 @@ async def _cleanup_knowledge_prefix(prefix: str, dry_run: bool) -> int:
         return 0
 
 
+async def _cleanup_test_audit(session: AsyncSession, *, dry_run: bool) -> int:
+    """清掉"目标明显是测试数据"的审计行。
+
+    审计是**只追加**的，正常业务不该删。这里删的只是测试/自检造出来的动作：
+    品类 `TCAT-` / `SELFCHECK-`、部门 `TDEP-`、供应商 `TSUP-`、账号 `t-`。
+    演示数据 `DEMO-` 与真实管理动作一条不动。
+    """
+    filters = [
+        AuditLogRecord.after["code"].astext.like("TCAT-%"),
+        AuditLogRecord.after["code"].astext.like("SELFCHECK-%"),
+        AuditLogRecord.after["code"].astext.like("TDEP-%"),
+        AuditLogRecord.after["code"].astext.like("TSUP-%"),
+        AuditLogRecord.after["username"].astext.like("t-%"),
+        # 预算审计的 target 是 UUID，没有 code 可认；用"目标预算已不存在"判孤儿。
+        # 演示预算还在 → 它的审计保留。
+        (
+            (AuditLogRecord.target_type == "budget")
+            & AuditLogRecord.target_id.not_in(
+                select(cast(BudgetRecord.id, String))
+            )
+        ),
+    ]
+    count = int(
+        (
+            await session.scalars(
+                select(func.count()).select_from(AuditLogRecord).where(or_(*filters))
+            )
+        ).one()
+    )
+    if count and not dry_run:
+        await session.execute(delete(AuditLogRecord).where(or_(*filters)))
+    return count
+
+
 async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -> int:
     if knowledge_prefix:
         return await _cleanup_knowledge_prefix(knowledge_prefix, dry_run)
@@ -409,6 +446,8 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                 more = "" if len(department_ids) <= 5 else f" …（共 {len(department_ids)} 个）"
                 print(f"    会删部门：{', '.join(doomed_codes)}{more}")
             print(f"    会删 Agent 运行：{agent_run_count} 条")
+            audit_removed = await _cleanup_test_audit(session, dry_run=True)
+            print(f"    会删测试审计：{audit_removed} 条")
             dry_orphans = _list_orphan_files(await _registered_keys(session))
             print(f"    会删孤儿附件文件：{len(dry_orphans)} 个")
             return 0
@@ -632,6 +671,16 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                 DeniedAttemptRecord.actor_id.not_in(select(UserRecord.id)),
             )
         )
+
+        # ---- 审计日志（批次 A2）：只清"目标明显是测试数据"的行 ----
+        audit_removed = await _cleanup_test_audit(session, dry_run=dry_run)
+        if dry_run:
+            print(f"  会删测试审计：{audit_removed} 条")
+        else:
+            # 这一步没有单独的 commit：它必须与前面的清理一起提交，
+            # 否则"输出说删了、库里还在"——正是审计最不该有的假象。
+            await session.commit()
+            print(f"  已删测试审计：{audit_removed} 条")
 
         # ---- 回查：残留必须为 0 ----
         leftover = {

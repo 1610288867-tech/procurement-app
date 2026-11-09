@@ -200,9 +200,9 @@ $PSVersionTable.PSVersion                                            # 确认是
 curl.exe -s http://127.0.0.1:11434/api/tags                          # 暴露"Ollama 没起"
 ```
 
-## 八、数据表清单（当前 32 张，唯一权威）
+## 八、数据表清单（当前 33 张，唯一权威）
 
-`Get-ChildItem backend\app\infrastructure\records -Recurse -Filter *.py | Select-String "__tablename__"`（2026-10-31 实测 32 命中）：
+`Get-ChildItem backend\app\infrastructure\records -Recurse -Filter *.py | Select-String "__tablename__"`（2026-11-09 实测 33 命中）：
 
 | 组 | 表 |
 | --- | --- |
@@ -212,12 +212,12 @@ curl.exe -s http://127.0.0.1:11434/api/tags                          # 暴露"Ol
 | 审批 | `approval_flows` `approval_tasks` `clauses` |
 | 履约与结算 | `quotations` `purchase_orders` `purchase_order_lines` `goods_receipts` `goods_receipt_lines` `invoices` `payments` `payment_refunds` |
 | 知识库与 Agent | `knowledge_docs` `knowledge_chunks` `chat_sessions` `chat_messages` `agent_runs` |
-| 内控与运行时 | `denied_attempts` `rate_limit_events` `rate_limit_leases` `circuit_breaker_state` |
+| 内控与运行时 | `audit_logs` `denied_attempts` `rate_limit_events` `rate_limit_leases` `circuit_breaker_state` |
 
-> ⚠️ **`audit_logs` 从未实现**。它只出现在 M0 的两份基线（领域设计 6.1、ER-图）里，
-> 代码与迁移中都没有这张表；实际承担"审计"职责的是 `request_events`（业务动作，只追加）
-> 与 `denied_attempts`（授权失败，M14.1）。讲项目或写文档时别说"22 张业务表 + 审计表"。
-> `chat_sources` 也不存在 —— 引用来源随消息存 JSONB（DECISIONS 第七节）。
+> **`audit_logs` 已于批次 A2（2026-11-09）实现**：只追加的管理动作审计，
+> 记录预算/审批策略/供应商/品类/部门/账号等成功变更的 `before`/`after`。
+> 它不替代 `request_events`（申请状态）与 `denied_attempts`（授权失败）：三张表各答一个问题。
+> `chat_sources` 仍不存在 —— 引用来源随消息存 JSONB（DECISIONS 第七节）。
 
 ## 九、这份映射的维护规则
 

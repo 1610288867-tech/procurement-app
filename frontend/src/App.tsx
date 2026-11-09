@@ -230,6 +230,10 @@ function Sidebar() {
             <NavItem to="/admin/agent-runs" icon="pulse">
               Agent 轨迹
             </NavItem>
+            {/* 批次 A2：管理动作审计。只给管理员 —— 里面是"谁改了预算/策略"。 */}
+            <NavItem to="/admin/audit" icon="shield">
+              审计日志
+            </NavItem>
           </>
         )}
       </nav>
@@ -299,6 +303,11 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   {
     match: /^\/admin\/agent-runs$/,
     label: "Agent 轨迹",
+    parent: { label: "管理员", to: "/" },
+  },
+  {
+    match: /^\/admin\/audit$/,
+    label: "审计日志",
     parent: { label: "管理员", to: "/" },
   },
   {

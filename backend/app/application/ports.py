@@ -132,6 +132,51 @@ class UnitOfWork(Protocol):
     async def rollback(self) -> None: ...
 
 
+# ---------------------------------------------------------------- 审计日志（批次 A2）
+
+class AuditLogView(Protocol):
+    """一条成功的管理动作审计。ORM 记录在结构上满足它。"""
+
+    id: Any
+    occurred_at: datetime
+    request_id: str | None
+    actor_id: Any
+    actor_role: str | None
+    action: str
+    target_type: str
+    target_id: str | None
+    before: dict[str, Any] | None
+    after: dict[str, Any] | None
+
+
+class AuditLogRepositoryPort(Protocol):
+    """审计只追加。**没有 update / delete**，这是它的全部意义。"""
+
+    async def append(
+        self,
+        *,
+        request_id: str | None,
+        actor_id: Any,
+        actor_role: str | None,
+        action: str,
+        target_type: str,
+        target_id: str | None,
+        before: Mapping[str, Any] | None,
+        after: Mapping[str, Any] | None,
+    ) -> AuditLogView: ...
+
+    async def list_logs(
+        self,
+        *,
+        action: str | None = None,
+        actor_id: Any | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[Sequence[AuditLogView], int]: ...
+
+
 class UserView(Protocol):
     """账号记录在结构上满足它。**注意有 password_hash** ——
     这一层要拿它校验口令，但**绝不能把它传到响应模型里**。"""

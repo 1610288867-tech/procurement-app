@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.infrastructure.records import agent_run as _agent_run  # noqa: F401  autogenerate
 from app.infrastructure.records import approval as _approval  # noqa: F401  autogenerate
 from app.infrastructure.records import attachment as _attachment  # noqa: F401  autogenerate
+from app.infrastructure.records import audit as _audit  # noqa: F401  autogenerate
 from app.infrastructure.records import auth as _auth  # noqa: F401  autogenerate
 from app.infrastructure.records import catalog  # noqa: F401  autogenerate
 from app.infrastructure.records import (

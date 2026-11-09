@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.application.coordinators.audit import AuditTrail
 from app.application.ports import UnitOfWork, UserRepositoryPort, UserView
 from app.domain.permissions import ALL_ROLES, Visibility, resolve_visibility
 from app.errors import BusinessError, TooManyAttemptsError, UnauthorizedError
@@ -78,11 +79,14 @@ class AuthCoordinator:
         uow: UnitOfWork,
         secret: str,
         throttle: LoginThrottle,
+        audit: AuditTrail | None = None,
     ) -> None:
         self._users = users
         self._uow = uow
         self._secret = secret
         self._throttle = throttle
+        # 审计（批次 A2）：只有管理员建号接口会注入。登录/刷新不写。
+        self._audit = audit
 
     # ---------------------------------------------------------------- 登录
 
@@ -169,6 +173,24 @@ class AuthCoordinator:
         )
         for role in cleaned:
             await self._users.add_role(user_id=user.id, role=role)
+        if self._audit is not None:
+            await self._audit.record(
+                action="USER_CREATE",
+                target_type="user",
+                target_id=str(user.id),
+                before=None,
+                # **绝不写口令或哈希**：审计会被管理员看到，也会长期保留。
+                after={
+                    "id": str(user.id),
+                    "username": user.username,
+                    "full_name": user.full_name,
+                    "department_id": (
+                        str(user.department_id) if user.department_id else None
+                    ),
+                    "roles": list(cleaned),
+                    "active": bool(user.active),
+                },
+            )
         await self._uow.commit()
         return user, cleaned
 

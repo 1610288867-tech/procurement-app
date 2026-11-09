@@ -15,10 +15,11 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.coordinators.audit import AuditTrail
 from app.boundaries.deps import CurrentUser, auth_coordinator, require_roles
 from app.boundaries.http.catalog import (
     BudgetOut,
@@ -30,6 +31,7 @@ from app.boundaries.http.catalog import (
 from app.database import get_session
 from app.domain.permissions import ROLE_ADMIN
 from app.errors import BusinessError
+from app.infrastructure.repositories.audit_repo import AuditLogRepository
 
 # 整组要求管理员：主数据是"配置"，不是日常业务动作。
 # 挂在 router 上而不是逐个路由上 —— 少写 9 次，也就少 9 次漏写的机会。
@@ -40,6 +42,24 @@ router = APIRouter(
 )
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def _audit_trail(
+    request: Request, session: AsyncSession, user: Any
+) -> AuditTrail:
+    """一次管理员请求的审计上下文。
+
+    审计与业务**共用同一个会话**：协调者在 commit 前调用 `record()`，
+    因此不会出现"预算改了、审计没写"的窗口。`request_id` 从中间件写入的
+    `request.state` 取，与访问日志/错误体是同一个 12 字符。
+    """
+    return AuditTrail(
+        logs=AuditLogRepository(session),
+        actor_id=user.id,
+        actor_role=",".join(sorted(user.roles)) or None,
+        request_id=getattr(request.state, "request_id", None),
+    )
+
 
 ApprovalRole = Literal["DEPT_MANAGER", "DEPT_HEAD", "PROCUREMENT", "FINANCE", "GM"]
 ApprovalMode = Literal["SINGLE", "ALL"]
@@ -152,9 +172,13 @@ async def admin_list_suppliers(session: SessionDep) -> list[SupplierOut]:
     summary="新增供应商",
     responses={409: {"description": "供应商编码已存在"}},
 )
-async def admin_create_supplier(payload: SupplierIn, session: SessionDep) -> SupplierOut:
+async def admin_create_supplier(
+    payload: SupplierIn, user: CurrentUser, request: Request, session: SessionDep
+) -> SupplierOut:
     expiry = _parse_optional_datetime(payload.qualification_expires_at)
-    record = await catalog_coordinator(session).create_supplier(
+    record = await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).create_supplier(
         name=payload.name, code=payload.code, qualification_expires_at=expiry
     )
     return SupplierOut.model_validate(record)
@@ -167,11 +191,15 @@ async def admin_create_supplier(payload: SupplierIn, session: SessionDep) -> Sup
     responses={404: {"description": "供应商不存在或已停用"}},
 )
 async def admin_disable_supplier(
-    supplier_id: uuid.UUID, payload: SupplierDisableIn, session: SessionDep
+    supplier_id: uuid.UUID,
+    payload: SupplierDisableIn,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
 ) -> OkOut:
-    await catalog_coordinator(session).disable_supplier(
-        supplier_id=supplier_id, reason=payload.reason
-    )
+    await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).disable_supplier(supplier_id=supplier_id, reason=payload.reason)
     return OkOut()
 
 
@@ -186,9 +214,11 @@ async def admin_disable_supplier(
     responses={409: {"description": "部门编码已存在"}, 422: {"description": "上级部门不存在"}},
 )
 async def admin_create_department(
-    payload: DepartmentIn, session: SessionDep
+    payload: DepartmentIn, user: CurrentUser, request: Request, session: SessionDep
 ) -> DepartmentOut:
-    record = await catalog_coordinator(session).create_department(
+    record = await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).create_department(
         name=payload.name, code=payload.code, parent_id=payload.parent_id
     )
     return DepartmentOut.model_validate(record)
@@ -217,8 +247,12 @@ async def admin_list_categories(session: SessionDep) -> list[CategoryOut]:
         422: {"description": "审批策略结构或语义不合法"},
     },
 )
-async def admin_create_category(payload: CategoryIn, session: SessionDep) -> CategoryOut:
-    record = await catalog_coordinator(session).create_category(
+async def admin_create_category(
+    payload: CategoryIn, user: CurrentUser, request: Request, session: SessionDep
+) -> CategoryOut:
+    record = await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).create_category(
         name=payload.name,
         code=payload.code,
         form_schema=payload.form_schema,
@@ -235,9 +269,15 @@ async def admin_create_category(payload: CategoryIn, session: SessionDep) -> Cat
     responses={404: {"description": "品类不存在"}, 422: {"description": "策略不合法"}},
 )
 async def admin_update_approval_policy(
-    category_id: uuid.UUID, payload: ApprovalPolicyPatch, session: SessionDep
+    category_id: uuid.UUID,
+    payload: ApprovalPolicyPatch,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
 ) -> CategoryOut:
-    record = await catalog_coordinator(session).update_approval_policy(
+    record = await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).update_approval_policy(
         category_id=category_id, approval_policy=payload.approval_policy.model_dump()
     )
     return CategoryOut.model_validate(record)
@@ -265,8 +305,12 @@ async def admin_list_budgets(
     summary="新增预算（部门 × 年度 × 品类）",
     responses={409: {"description": "该组合的预算已存在"}, 422: {"description": "部门或品类不存在"}},
 )
-async def admin_create_budget(payload: BudgetIn, session: SessionDep) -> BudgetOut:
-    record = await catalog_coordinator(session).create_budget(
+async def admin_create_budget(
+    payload: BudgetIn, user: CurrentUser, request: Request, session: SessionDep
+) -> BudgetOut:
+    record = await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).create_budget(
         department_id=payload.department_id,
         category_id=payload.category_id,
         year=payload.year,
@@ -286,9 +330,15 @@ async def admin_create_budget(payload: BudgetIn, session: SessionDep) -> BudgetO
     },
 )
 async def admin_update_budget(
-    budget_id: uuid.UUID, payload: BudgetPatchIn, session: SessionDep
+    budget_id: uuid.UUID,
+    payload: BudgetPatchIn,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
 ) -> BudgetOut:
-    record = await catalog_coordinator(session).update_budget_total(
+    record = await catalog_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).update_budget_total(
         budget_id=budget_id,
         amount_fen=payload.amount_fen,
         expected_version=payload.expected_version,
@@ -350,18 +400,20 @@ class UserOut(BaseModel):
     },
 )
 async def admin_create_user(
-    payload: UserIn, user: CurrentUser, session: SessionDep
+    payload: UserIn, user: CurrentUser, request: Request, session: SessionDep
 ) -> UserOut:
     """建一个能登录的账号。
 
-    `user` 参数没有直接用到，但它让"谁建的号"留在请求上下文里
-    （当前没有建号审计表，只有被拒留痕 `denied_attempts`；这一步只做存在性校验）。
+    `user` 参数让"谁建的号"进入审计（批次 A2）；建号动作本身由
+    `AuthCoordinator.create_account` 落库，审计与它在同一个事务里。
     部门先查一次：外键违约会表现为 500，而这里该是 422 + 一句人话。
     """
     if payload.department_id is not None:
         await catalog_coordinator(session).require_department(payload.department_id)
 
-    record, roles = await auth_coordinator(session).create_account(
+    record, roles = await auth_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).create_account(
         username=payload.username,
         password=payload.password,
         full_name=payload.full_name,

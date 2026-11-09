@@ -29,6 +29,7 @@ import AdminCategories from "./pages/admin/Categories";
 import AdminKnowledge from "./pages/admin/Knowledge";
 import AdminPolicyCoverage from "./pages/admin/PolicyCoverage";
 import AdminAgentRuns from "./pages/admin/AgentRuns";
+import AdminAuditLog from "./pages/admin/AuditLog";
 import AdminSuppliers from "./pages/admin/Suppliers";
 import AdminSupplierPerformance from "./pages/admin/SupplierPerformance";
 import BudgetBoard from "./pages/finance/BudgetBoard";
@@ -187,6 +188,16 @@ export default function AppRoutes() {
         element={
           <RequireAuth roles={["ADMIN"]}>
             <AdminAgentRuns />
+          </RequireAuth>
+        }
+      />
+      {/* 审计日志（批次 A2）：仅管理员。这里记的是"谁改了预算/策略/账号"，
+          属于内控证据，不是个人操作历史。 */}
+      <Route
+        path="/admin/audit"
+        element={
+          <RequireAuth roles={["ADMIN"]}>
+            <AdminAuditLog />
           </RequireAuth>
         }
       />

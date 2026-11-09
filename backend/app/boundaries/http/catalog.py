@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.coordinators.audit import AuditTrail
 from app.application.coordinators.catalog import CatalogCoordinator
 from app.application.coordinators.supplier_performance import (
     supplier_performance_coordinator,
@@ -37,12 +38,18 @@ router = APIRouter(tags=["主数据"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
-def catalog_coordinator(session: AsyncSession) -> CatalogCoordinator:
-    """装配依赖。仓库与会话在结构上满足 application/ports.py 里的协议。"""
+def catalog_coordinator(
+    session: AsyncSession, *, audit: AuditTrail | None = None
+) -> CatalogCoordinator:
+    """装配依赖。仓库与会话在结构上满足 application/ports.py 里的协议。
+
+    `audit` 只有管理员写接口会传：MCP / AI 工具读主数据时不写审计。
+    """
     return CatalogCoordinator(
         catalog=CatalogRepository(session),
         uow=session,
         ledger=BudgetRepository(session),
+        audit=audit,
     )
 
 

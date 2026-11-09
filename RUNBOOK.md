@@ -8,7 +8,7 @@
 > **`⚠️ 未执行`** = 命令写法有依据（脚本自身或官方文档），但本次未跑，第一次用请留意输出。
 > **文档里的步骤不构成执行授权** —— 删数据、改环境这类操作仍按 [AGENTS.md](AGENTS.md) 第三章 3.2 节。
 >
-> 最后核实：2026-11-06（2.1 的 14 步清单、浏览器脚本项数、2.6 head、`.env` 键数均按实测核对）
+> 最后核实：2026-11-09（2.1 的 14 步清单、浏览器 24 项、2.6 head、`.env` 键数均按实测核对）
 
 ## 一、初始化与启动
 
@@ -19,7 +19,8 @@ cd D:\procurement-app
 .\scripts\dev-up.ps1 -WithApi -WithFrontend     # Docker + 数据库 + 后端 + 前端
 ```
 
-**不包含**演示数据；需要时（新库第一次）单独跑 `.\scripts\seed.ps1`。
+**不包含**演示数据；需要时（新库第一次）先跑 `.\scripts\seed.ps1`，
+再按需跑 `.\scripts\seed-demo.ps1`（12 条覆盖全状态的 `DEMO-` 采购单）。
 
 **只想双击**（`.bat` 只是转发给同名 `.ps1`，启动逻辑只有一份）：
 
@@ -37,7 +38,8 @@ cd D:\procurement-app
 cd D:\procurement-app
 
 .\scripts\dev-up.ps1        # ① Docker 引擎 + PostgreSQL 容器，等 healthy 才返回
-.\scripts\seed.ps1          # ② 演示数据（幂等，反复跑安全；新库建议跑一次）
+.\scripts\seed.ps1          # ② 基础主数据（幂等，反复跑安全；新库建议跑一次）
+.\scripts\seed-demo.ps1     #    端到端演示数据（12 条 DEMO-；重复跑跳过，-Reset 重建）
 .\scripts\start.ps1         # ③ 前后端各开一个新窗口；端口已有服务就跳过
                             #    地址：前端 5173 / 后端 8000
 ```
@@ -219,7 +221,7 @@ cd D:\procurement-app
 [7]  确保前后端在跑（不在就起，最多等 90 秒）
 [8]  真实服务冒烟 m6_smoke.py（19 项，跑完自清理）
 [9]  静默失败与接缝探针 regression_probes.py（22 项，跑完自清理）
-[10] 浏览器自检 浏览器自检.mjs（23 项，无窗口 Edge）
+[10] 浏览器自检 浏览器自检.mjs（24 项，无窗口 Edge）
 [11] 知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）
 [12] 窄屏自检 窄屏自检.mjs（20 项，375×812）
 [13] 知识库评测质量门禁（113 条 Golden QA = 旧 47 + 20 identifier + 46 复杂用例；MRR 门禁只看旧 47，另加 follow_up_top1 / long_doc_top1）
@@ -246,7 +248,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 pytest -m unit                # 纯函数，不连数据库，毫秒级（不带参数的默认档）
 pytest -m integration         # 需要 PostgreSQL 在跑
-pytest -m ""                  # 全量：948 passed
+pytest -m ""                  # 全量：951 passed
 ruff check app tests scripts  # scripts/ 里也有代码
 mypy app --ignore-missing-imports
 
@@ -293,7 +295,7 @@ Get-ChildItem "$appDir\infrastructure\repositories" -Recurse -Filter *.py |
 
 ```powershell
 cd D:\procurement-app
-node scripts\浏览器自检.mjs          # 23 项；自起无窗口 Edge（9222），不碰你自己的 Edge
+node scripts\浏览器自检.mjs          # 24 项；自起无窗口 Edge（9222），不碰你自己的 Edge
 node scripts\m11-知识库实测.mjs      # 6 项；自起 Edge（9333）
 node scripts\窄屏自检.mjs            # 20 项；自设视口 375×812（9222，**别与浏览器自检同时跑**）
 node scripts\m6-页面实测.mjs         # 51 项 + 截图；⚠️ 需外部已开好 9222 端口的 Edge
@@ -334,7 +336,7 @@ cd backend
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：f4b2c9d17e60
+.\.venv\Scripts\python.exe -m alembic upgrade head     # 当前 head：a7c1d9e4b2f0
 .\.venv\Scripts\python.exe -m alembic heads            # 应只有一个 head
 ```
 
@@ -460,12 +462,13 @@ docker compose stop        # 停库但保留数据
 | `scripts\dev-up.ps1` | Docker 引擎 + 数据库（可加 `-WithApi -WithFrontend`） |
 | `scripts\start.ps1` | 前后端（`-ApiOnly` / `-WebOnly`） |
 | `scripts\run-api.ps1` / `run-web.ps1` | 只起后端 / 只起前端 |
-| `scripts\seed.ps1` | 演示数据（幂等） |
+| `scripts\seed.ps1` | 基础主数据（幂等） |
+| `scripts\seed-demo.ps1` | 12 条 `DEMO-` 全状态演示数据（`-Reset` / `-Purge`） |
 | `scripts\ollama.ps1` | 本地模型启停与拉取（`-Serve` / `-Pull` / `-Status`） |
 | `scripts\回归验收.ps1` | **★ 一条命令 14 步回归，无开关，退出码 0 = 全过** |
 | `scripts\备份数据库.ps1` | `pg_dump` 全量 + gzip + 三重校验（落仓库外，默认留 14 份） |
 | `scripts\恢复演练.ps1` | 真恢复进临时库 + 逐表核对行数 + 自动 DROP（**备份没恢复过等于没有备份**）；`-Pitr` = 按时间点恢复演练（见 2.8） |
-| `scripts\浏览器自检.mjs` | 23 项浏览器验收（自起 Edge） |
+| `scripts\浏览器自检.mjs` | 24 项浏览器验收（自起 Edge） |
 | `scripts\m6-页面实测.mjs` | 51 项 + 截图（需外部 9222 Edge） |
 | `scripts\m11-知识库实测.mjs` | 6 项知识库全链路 |
 | `scripts\窄屏自检.mjs` | 20 项，375×812 |

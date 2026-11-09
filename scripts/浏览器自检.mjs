@@ -27,7 +27,7 @@ const CAT_CODE = "SELFCHECK-" + stamp;
 
 const results = [];
 //: 未通过项的名字。**为什么单独留一份**：回归入口里这一步失败时只报
-//: 「浏览器自检有未通过项」—— 而它上面那 17 行 PASS 已经把真正失败的那一条挤出屏幕了，
+//: 「浏览器自检有未通过项」—— 而它上面那 24 行 PASS 已经把真正失败的那一条挤出屏幕了，
 //: 排查只能靠重跑（实测为一条偶发失败重跑过两次）。收在这里，结尾统一再列一遍。
 const failures = [];
 function check(name, ok, detail) {
@@ -504,6 +504,25 @@ async function main() {
       adminMenuWithRuns.indexOf("Agent 轨迹") >= 0,
       "菜单=" + adminMenuWithRuns.join("/"));
 
+    // ---------- C10/批次 A2：审计日志页 ----------
+    // 这一页的价值是"管理动作看得见"：接口有集成测试，浏览器这层只确认
+    // 点得到、渲染出来了、菜单入口在。空状态也算就绪（新库还没有管理动作）。
+    await page.send("Page.navigate", { url: APP + "/admin/audit" });
+    await waitFor(page, "!!document.querySelector('[data-testid=admin-audit]')",
+      "审计日志页渲染");
+    await waitFor(
+      page,
+      "document.body.innerText.indexOf('管理动作')>=0"
+      + " && (!!document.querySelector('[data-testid=admin-audit] table')"
+      + " || document.body.innerText.indexOf('还没有审计记录')>=0)",
+      "审计表或空状态就绪",
+      15000,
+    );
+    const adminMenuWithAudit = await page.evaluate(menuItemsExpr);
+    check("C10 审计日志页可打开（列表或空状态），且管理员菜单里有入口",
+      adminMenuWithAudit.indexOf("审计日志") >= 0,
+      "菜单=" + adminMenuWithAudit.join("/"));
+
     // ---------- C8/阶段 6.2：供应商绩效页 ----------
     // 这张页面的数来自三张表（订单/收货/报价）的聚合，接口有集成测试兜着；
     // 浏览器这一层只确认"点得到、渲染出来了、口径文案没丢" —— 交付天数是
@@ -805,7 +824,7 @@ async function main() {
 
 // 只在**直接运行**时跑：这样文件可以被 import 进来单测它的纯逻辑
 // （`waitFor` 的重试语义是"容错不能放松断言"，必须能对着假页面验）。
-// ⚠️ 没有这行守卫的话，任何 import 都会启动一整个无窗口 Edge 跑完 18 项检查。
+// ⚠️ 没有这行守卫的话，任何 import 都会启动一整个无窗口 Edge 跑完 24 项检查。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
     .then((code) => process.exit(code))
