@@ -57,6 +57,8 @@ const ACTION_LABEL: Record<string, string> = {
   BUDGET_CREATE: "新增预算",
   BUDGET_UPDATE: "修改预算总额",
   USER_CREATE: "新建账号",
+  KNOWLEDGE_DOC_ARCHIVE: "停用制度",
+  KNOWLEDGE_DOC_RESTORE: "恢复制度",
 };
 
 const TARGET_LABEL: Record<string, string> = {
@@ -65,6 +67,7 @@ const TARGET_LABEL: Record<string, string> = {
   category: "品类",
   budget: "预算",
   user: "账号",
+  knowledge_doc: "制度文档",
 };
 
 function actionLabel(value: string): string {

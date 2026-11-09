@@ -43,6 +43,7 @@ from app.database import SessionFactory
 from app.domain.embedding import VECTOR_DIM
 from app.domain.grounded_answer import NO_GROUNDING_ANSWER, check_citation_integrity
 from app.domain.permissions import ROLE_ADMIN, ROLE_REQUESTER
+from app.infrastructure.records.audit import AuditLogRecord
 from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.catalog import DepartmentRecord
 from app.infrastructure.records.knowledge import (
@@ -56,6 +57,7 @@ from app.infrastructure.records.purchase import (
     PurchaseRequestRecord,
     RequestEventRecord,
 )
+from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 from app.main import app
 from tests.conftest import Account, UserFactory, login_as
 
@@ -131,6 +133,12 @@ class World:
             await session.execute(
                 delete(ChatSessionRecord).where(
                     ChatSessionRecord.user_id.in_(self.actors)
+                )
+            )
+            # 审计只追加、actor 是共享 admin，不能靠账号清理；按 source_key 快照删。
+            await session.execute(
+                delete(AuditLogRecord).where(
+                    AuditLogRecord.after["source_key"].astext.in_(scoped_keys)
                 )
             )
             await session.execute(
@@ -802,6 +810,64 @@ async def test_a_future_version_is_not_retrieved_yet(world: World) -> None:
     assert body["sources"], "应当检索到来源"
     versions = {source["doc_version"] for source in body["sources"]}
     assert versions == {1}, f"未来版本不该出现，实际命中：{versions}"
+
+
+async def test_archived_version_leaves_retrieval_and_restore_brings_it_back(
+    world: World,
+) -> None:
+    """停用/归档只退出检索，不删原文；恢复后重新参与检索，并留下审计。"""
+    uploaded = await upload(
+        world, version=1, text="第二条 采购金额超过十万元的，应当公开招标。"
+    )
+    assert uploaded.status_code == 201
+    doc_id = uuid.UUID(uploaded.json()["id"])
+
+    archived = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{doc_id}/archive",
+        json={"reason": "这一版金额门槛写错了"},
+    )
+    assert archived.status_code == 200, archived.text
+    archived_body = archived.json()
+    assert archived_body["active"] is False
+    assert archived_body["archive_reason"] == "这一版金额门槛写错了"
+
+    async with SessionFactory() as session:
+        ids = await KnowledgeRepository(session).current_doc_ids()
+    assert doc_id not in ids, "停用的文档不该出现在检索范围里"
+
+    listed = (await world.admin_client.get("/api/v1/admin/knowledge-docs")).json()
+    row = next(item for item in listed if item["id"] == str(doc_id))
+    assert row["active"] is False
+
+    audit = (
+        await world.admin_client.get(
+            "/api/v1/admin/audit",
+            params={
+                "action": "KNOWLEDGE_DOC_ARCHIVE",
+                "target_id": str(doc_id),
+            },
+        )
+    ).json()
+    assert audit["total"] == 1
+    assert audit["items"][0]["after"]["active"] is False
+
+    # 已停用的再停一次是 409，不是悄悄成功
+    again = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{doc_id}/archive",
+        json={"reason": "重复停用"},
+    )
+    assert again.status_code == 409
+
+    restored = await world.admin_client.post(
+        f"/api/v1/admin/knowledge-docs/{doc_id}/restore"
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["active"] is True
+    assert restored.json()["archive_reason"] is None
+
+    async with SessionFactory() as session:
+        ids = await KnowledgeRepository(session).current_doc_ids()
+    assert doc_id in ids, "恢复后应重新参与检索"
 
 
 # ================================================================ 4. 流式

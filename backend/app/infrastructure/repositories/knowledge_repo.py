@@ -103,8 +103,23 @@ class KnowledgeRepository:
         await self.session.flush()
         return record
 
-    async def get_doc(self, doc_id: uuid.UUID) -> KnowledgeDocRecord | None:
-        return await self.session.get(KnowledgeDocRecord, doc_id)
+    async def get_doc(
+        self, doc_id: uuid.UUID, *, populate_existing: bool = False
+    ) -> KnowledgeDocRecord | None:
+        """按 id 取文档。
+
+        `populate_existing=True` 用于**条件更新之后回读**：批量 UPDATE
+        (`synchronize_session=False`) 不会刷新会话里已有的对象，直接 `get`
+        可能拿到旧值（“停用成功了，页面还显示 active=True”）。
+        """
+        if not populate_existing:
+            return await self.session.get(KnowledgeDocRecord, doc_id)
+        statement = (
+            select(KnowledgeDocRecord)
+            .where(KnowledgeDocRecord.id == doc_id)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(statement)).one_or_none()
 
     async def latest_version_of(self, source_key: str) -> int:
         """这份制度现有的最大版本号（没有就是 0）。用例层据此算下一版。"""
@@ -159,6 +174,42 @@ class KnowledgeRepository:
         if record is not None:
             record.status = DOC_FAILED
             record.failure_reason = reason[:500]
+
+    async def archive_doc(self, doc_id: uuid.UUID, *, reason: str) -> bool:
+        """停用/归档：条件更新，已经停用的再停一次返回 False。
+
+        只改 `active` 与归档字段，**不动 `status` / 原文 / 片段**：
+        停用是“不再参与检索”，不是“处理失败”，回滚（恢复）也不需要重算向量。
+        """
+        statement = (
+            update(KnowledgeDocRecord)
+            .where(
+                KnowledgeDocRecord.id == doc_id,
+                KnowledgeDocRecord.active.is_(True),
+            )
+            .values(
+                active=False,
+                archive_reason=reason[:200],
+                archived_at=func.now(),
+            )
+            .returning(KnowledgeDocRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self.session.execute(statement)).scalar_one_or_none() is not None
+
+    async def restore_doc(self, doc_id: uuid.UUID) -> bool:
+        """恢复：把停用的文档重新放回检索范围；原因与时间清空（历史在审计里）。"""
+        statement = (
+            update(KnowledgeDocRecord)
+            .where(
+                KnowledgeDocRecord.id == doc_id,
+                KnowledgeDocRecord.active.is_(False),
+            )
+            .values(active=True, archive_reason=None, archived_at=None)
+            .returning(KnowledgeDocRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self.session.execute(statement)).scalar_one_or_none() is not None
 
     async def claim_failed_doc(self, doc_id: uuid.UUID) -> bool:
         """把 `FAILED` 原子地认领成 `PENDING`（重试入口的并发守卫）。
@@ -238,8 +289,8 @@ class KnowledgeRepository:
     ) -> list[uuid.UUID]:
         """**当前生效版本**的文档 id 列表（每个 `source_key` 取版本最大的那一版）。
 
-        只算 `status = READY` 的：还在切分中的文档没有片段，把它算进来
-        会让"检索范围"包含一个空文档（无影响但没意义）；失败的更不该算。
+        只算 `status = READY` **且 `active = true`** 的：还在切分中的文档没有片段，
+        算进来会让"检索范围"包含一个空文档（无影响但没意义）；失败的、被停用的更不该算。
 
         `source_key_prefix` 给了就只算这批来源键（评测用，见 `search_chunks`）。
         """
@@ -248,6 +299,8 @@ class KnowledgeRepository:
             select(KnowledgeDocRecord.id)
             .where(
                 KnowledgeDocRecord.status == DOC_READY,
+                # 停用/归档的版本不参与检索；恢复后自动回到当前生效版本里
+                KnowledgeDocRecord.active.is_(True),
                 KnowledgeDocRecord.effective_from <= moment,
             )
             # DISTINCT ON 要求 ORDER BY 以它开头，第二列才是"每组取哪一条"

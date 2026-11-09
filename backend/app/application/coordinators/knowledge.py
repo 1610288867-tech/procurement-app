@@ -51,6 +51,7 @@ if TYPE_CHECKING:  # 只在类型检查时导入：运行时不希望 applicatio
 
 from app.application.agent import AgentStep, run_agent
 from app.application.coordinators.approval import ApprovalCoordinator
+from app.application.coordinators.audit import AuditTrail
 from app.application.coordinators.auth import Principal
 from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import (
@@ -435,6 +436,7 @@ class KnowledgeCoordinator:
         purchase: PurchaseCoordinator | None = None,
         approval: ApprovalCoordinator | None = None,
         session: AsyncSession | None = None,
+        audit: AuditTrail | None = None,
     ) -> None:
         self._knowledge = knowledge
         self._store = object_store
@@ -462,6 +464,9 @@ class KnowledgeCoordinator:
         #: 这个默认值让"加了 Agent"这件事可以被逐层接上，而不是一次性改完所有装配点。
         self._purchase = purchase
         self._approval = approval
+        #: 知识库文档审计（批次 A3）：只有管理员入口会注入。
+        #: 上传/重试目前**不写**审计；停用/恢复写（它们改变“哪些制度参与检索”）。
+        self._audit = audit
         #: Agent 运行记录（M12++）。**用请求那个会话** —— `agent_runs.session_id`
         #: 外键指向 `chat_sessions`，而那个会话行是 `_prepare` 在同一次请求里
         #: 刚建、还没提交的；独立会话看不到它，插入会直接外键违约（实测撞到过，
@@ -623,6 +628,8 @@ class KnowledgeCoordinator:
         doc = await self._knowledge.get_doc(doc_id)
         if doc is None:
             raise NotFoundError(f"制度文档不存在：{doc_id}")
+        if not doc.active:
+            raise ConflictError("这份文档已停用；先恢复，再重新处理")
         if doc.status != DOC_FAILED:
             raise ConflictError(f"只有失败的文档可以重新处理；这份当前是 {doc.status}")
         if not await self._knowledge.claim_failed_doc(doc_id):
@@ -646,6 +653,63 @@ class KnowledgeCoordinator:
 
         fresh = await self._knowledge.get_doc(doc_id)
         if fresh is None:  # pragma: no cover - 刚提交过的行不会在两步之间消失
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        return await self._doc_payload(fresh)
+
+    async def archive_doc(
+        self, *, doc_id: uuid.UUID, reason: str
+    ) -> dict[str, Any]:
+        """停用/归档一份文档：**不删原文与片段，只退出检索**。
+
+        与供应商停用同一个模式：条件更新 `active=True -> False`，两个管理员
+        同时点时只有一个成功；原因存进文档，也写进审计。
+        """
+        reason = reason.strip()
+        if not reason:
+            raise BusinessError("停用原因不能为空", status_code=422, code="KNOWLEDGE_ARCHIVE_REASON_REQUIRED")
+        doc = await self._knowledge.get_doc(doc_id)
+        if doc is None:
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        if not doc.active:
+            raise ConflictError("这份文档已经停用了")
+        before = _doc_snapshot(doc)
+        if not await self._knowledge.archive_doc(doc_id, reason=reason):
+            raise ConflictError("这份文档刚刚被其他人停用了，请刷新后再看")
+        if self._audit is not None:
+            await self._audit.record(
+                action="KNOWLEDGE_DOC_ARCHIVE",
+                target_type="knowledge_doc",
+                target_id=str(doc_id),
+                before=before,
+                after={**before, "active": False, "archive_reason": reason},
+            )
+        await self._uow.commit()
+        fresh = await self._knowledge.get_doc(doc_id, populate_existing=True)
+        if fresh is None:  # pragma: no cover
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        return await self._doc_payload(fresh)
+
+    async def restore_doc(self, *, doc_id: uuid.UUID) -> dict[str, Any]:
+        """恢复一份已停用文档：重新参与检索（不重算向量）。"""
+        doc = await self._knowledge.get_doc(doc_id)
+        if doc is None:
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        if doc.active:
+            raise ConflictError("这份文档没有停用，不需要恢复")
+        before = _doc_snapshot(doc)
+        if not await self._knowledge.restore_doc(doc_id):
+            raise ConflictError("这份文档刚刚被其他人恢复了，请刷新后再看")
+        if self._audit is not None:
+            await self._audit.record(
+                action="KNOWLEDGE_DOC_RESTORE",
+                target_type="knowledge_doc",
+                target_id=str(doc_id),
+                before=before,
+                after={**before, "active": True, "archive_reason": None},
+            )
+        await self._uow.commit()
+        fresh = await self._knowledge.get_doc(doc_id, populate_existing=True)
+        if fresh is None:  # pragma: no cover
             raise NotFoundError(f"制度文档不存在：{doc_id}")
         return await self._doc_payload(fresh)
 
@@ -675,6 +739,9 @@ class KnowledgeCoordinator:
             "effective_from": doc.effective_from.isoformat(),
             "filename": doc.filename,
             "status": doc.status,
+            "active": bool(doc.active),
+            "archive_reason": doc.archive_reason,
+            "archived_at": doc.archived_at.isoformat() if doc.archived_at else None,
             "embedding_model": doc.embedding_model,
             "chunk_count": await self._knowledge.chunk_count_of(doc.id),
             "content_chars": len(doc.content),
@@ -2186,6 +2253,20 @@ class KnowledgeCoordinator:
         await self._uow.commit()
 
 
+def _doc_snapshot(doc: Any) -> dict[str, Any]:
+    """审计用白名单：只记“哪一版、什么状态、用不用”，不记全文。"""
+    return {
+        "id": str(doc.id),
+        "source_key": doc.source_key,
+        "title": doc.title,
+        "version": int(doc.version),
+        "status": doc.status,
+        "active": bool(doc.active),
+        "effective_from": doc.effective_from.isoformat(),
+        "embedding_model": doc.embedding_model,
+    }
+
+
 def _seeded_sources(checkpoint: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """从续跑记录里捞出**已经分配过引用编号**的制度片段（保持原顺序、按 `chunk_id` 去重）。
 
@@ -2229,6 +2310,7 @@ def build_knowledge_coordinator(
     price_config: str = "",
     purchase: PurchaseCoordinator | None = None,
     approval: ApprovalCoordinator | None = None,
+    audit: AuditTrail | None = None,
 ) -> KnowledgeCoordinator:
     """按一次请求的会话装配知识库用例的依赖。
 
@@ -2275,6 +2357,7 @@ def build_knowledge_coordinator(
         approval=approval,
         # 请求会话一路传下去：Agent 运行记录要用它（见 `_agent_run` 的说明）
         session=session,
+        audit=audit,
     )
 
 

@@ -43,6 +43,7 @@ from typing import Any
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -115,6 +116,18 @@ class KnowledgeDocRecord(Base):
     #: 归一化后的全文。留着它有三个用处：重新切分、人工核对切分结果、按 offset 回查
     content: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: **是否参与检索**（批次 A3）。停用/归档 = `False`：
+    #: 原文、片段、切分记录都保留，只是 `current_doc_ids` 不再选它。
+    #: 与 `status` 分开：`status` 描述“处理到哪一步”，`active` 描述“现在用不用”。
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    #: 停用原因（给人看，也是审计 before/after 的一部分）
+    archive_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: 停用时间；恢复时清空（历史仍可在 `audit_logs` 里查）
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     #: 失败原因（`status = FAILED` 时给人和运维看）
     failure_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     #: 这份文档的向量是哪个模型算的（**含维度**，如 `local-hash-256`）

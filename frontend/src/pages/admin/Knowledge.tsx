@@ -65,6 +65,10 @@ type KnowledgeDoc = {
   effective_from: string;
   filename: string | null;
   status: string;
+  /** 是否参与检索；停用/归档 = false（批次 A3） */
+  active: boolean;
+  archive_reason: string | null;
+  archived_at: string | null;
   embedding_model: string;
   chunk_count: number;
   content_chars: number;
@@ -152,6 +156,20 @@ function retryDoc(docId: string): Promise<KnowledgeDoc> {
   });
 }
 
+/** 停用/归档：只退出检索，不删原文与片段。原因必填（审计要能解释为什么）。 */
+function archiveDoc(docId: string, reason: string): Promise<KnowledgeDoc> {
+  return request<KnowledgeDoc>(`/api/v1/admin/knowledge-docs/${docId}/archive`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+function restoreDoc(docId: string): Promise<KnowledgeDoc> {
+  return request<KnowledgeDoc>(`/api/v1/admin/knowledge-docs/${docId}/restore`, {
+    method: "POST",
+  });
+}
+
 // ================================================================ 数据 hooks
 // 这两个接口目前只有这一页用，所以就近放着；等第二个页面也要用时再抽到 `api/hooks/`。
 
@@ -195,12 +213,31 @@ function useRetryDoc() {
   });
 }
 
+function useArchiveDoc() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      archiveDoc(id, reason),
+    onSuccess: () => client.invalidateQueries({ queryKey: DOCS_KEY }),
+  });
+}
+
+function useRestoreDoc() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: restoreDoc,
+    onSuccess: () => client.invalidateQueries({ queryKey: DOCS_KEY }),
+  });
+}
+
 // ================================================================ 页面
 
 export default function AdminKnowledge() {
   const docs = useKnowledgeDocs();
   const upload = useUploadDoc();
   const retry = useRetryDoc();
+  const archive = useArchiveDoc();
+  const restore = useRestoreDoc();
   const toast = useToast();
 
   const [file, setFile] = useState<File | null>(null);
@@ -210,6 +247,8 @@ export default function AdminKnowledge() {
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<string | null>(null);
+  const [archiveReason, setArchiveReason] = useState("");
   // 文件选择框是**非受控**的：把 state 清成 null 并不会清掉它显示的文件名，
   // 换一个 key 让它重新挂载才算真的清空（否则用户会看到"传完了但文件名还挂着"）。
   const [fileKey, setFileKey] = useState(0);
@@ -267,6 +306,27 @@ export default function AdminKnowledge() {
       },
       { onSuccess: resetForm },
     );
+  }
+
+  function handleArchive(doc: KnowledgeDoc) {
+    archive.mutate(
+      { id: doc.id, reason: archiveReason.trim() },
+      {
+        onSuccess: () => {
+          setArchiveTarget(null);
+          setArchiveReason("");
+          toast.success("已停用：这一版不再参与检索");
+        },
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
+  }
+
+  function handleRestore(doc: KnowledgeDoc) {
+    restore.mutate(doc.id, {
+      onSuccess: () => toast.success("已恢复：这一版重新参与检索"),
+      onError: (error) => toast.error((error as Error).message),
+    });
   }
 
   return (
@@ -421,8 +481,9 @@ export default function AdminKnowledge() {
                           {expanded === doc.id ? "收起" : "看切分"}
                         </Button>
                         {/* 只有 FAILED 才给重试：READY 的"重新处理"没有语义，
-                            PENDING 是"正在处理/被别人认领"，点它只会得到 409。 */}
-                        {doc.status === "FAILED" && (
+                            PENDING 是"正在处理/被别人认领"，点它只会得到 409。
+                            已停用的先恢复，再重试。 */}
+                        {doc.active && doc.status === "FAILED" && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -440,6 +501,67 @@ export default function AdminKnowledge() {
                               ? "处理中…"
                               : "重新处理"}
                           </Button>
+                        )}
+                        {!doc.active && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            data-testid="knowledge-restore"
+                            disabled={restore.isPending}
+                            onClick={() => handleRestore(doc)}
+                          >
+                            {restore.isPending && restore.variables === doc.id
+                              ? "恢复中…"
+                              : "恢复"}
+                          </Button>
+                        )}
+                        {doc.active && archiveTarget !== doc.id && (
+                          <button
+                            type="button"
+                            data-testid="knowledge-archive"
+                            className="text-xs text-danger hover:underline"
+                            onClick={() => {
+                              setArchiveTarget(doc.id);
+                              setArchiveReason("");
+                            }}
+                          >
+                            停用
+                          </button>
+                        )}
+                        {doc.active && archiveTarget === doc.id && (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              autoFocus
+                              aria-label={`停用「${doc.title}」第 ${doc.version} 版的原因`}
+                              value={archiveReason}
+                              onChange={(event) => setArchiveReason(event.target.value)}
+                              placeholder="停用原因（必填）"
+                              maxLength={200}
+                              className="w-40"
+                            />
+                            <Button
+                              variant="danger"
+                              className="px-2 py-1 text-xs"
+                              data-testid="knowledge-archive-confirm"
+                              disabled={
+                                archiveReason.trim() === "" ||
+                                (archive.isPending && archive.variables?.id === doc.id)
+                              }
+                              onClick={() => handleArchive(doc)}
+                            >
+                              确认停用
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setArchiveTarget(null);
+                                setArchiveReason("");
+                              }}
+                              className="text-xs text-muted hover:underline"
+                            >
+                              取消
+                            </button>
+                          </div>
                         )}
                       </div>
                     </Cell>
@@ -460,9 +582,13 @@ export default function AdminKnowledge() {
           </div>
         )}
 
+        <ErrorNote error={archive.error ?? restore.error} />
+
         <p className="mt-3 text-xs text-faint">
           检索只取每份 <span className="font-mono">source_key</span> 里「已生效 + 版本最高」的那一版：
           所以同一份制度传第 2 版时，第 1 版留在库里（可追溯），但不会被引用。
+          <strong className="text-body">停用/归档的版本不参与检索</strong>；
+          停用的若是最高版本，同一 <span className="font-mono">source_key</span> 下仍生效的较低版本会自动回到检索范围。
         </p>
       </Card>
     </>
@@ -478,6 +604,18 @@ export default function AdminKnowledge() {
  */
 function StatusCell({ doc }: { doc: KnowledgeDoc }) {
   const style = DOC_STATUS_STYLE[doc.status] ?? { label: doc.status, tone: "neutral" as const };
+  if (!doc.active) {
+    return (
+      <>
+        <Badge tone="warning">已停用</Badge>
+        <p className="mt-1 max-w-xs whitespace-pre-wrap text-xs text-muted">
+          {doc.archive_reason ?? "没有填写停用原因"}
+          {doc.archived_at ? `（${formatDateTime(doc.archived_at)}）` : ""}
+        </p>
+        <p className="mt-1 max-w-xs text-xs text-faint">原文与片段仍保留，恢复后重新参与检索。</p>
+      </>
+    );
+  }
   return (
     <>
       <Badge tone={style.tone}>{style.label}</Badge>

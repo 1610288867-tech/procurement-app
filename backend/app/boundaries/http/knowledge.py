@@ -45,10 +45,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.application.coordinators.audit import AuditTrail
 from app.application.coordinators.knowledge import (
     ALLOWED_CONTENT_TYPES,
     KnowledgeCoordinator,
@@ -66,6 +67,7 @@ from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatible
 from app.infrastructure.circuit_breaker_store import shared_breaker
 from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
 from app.infrastructure.object_store import LocalObjectStore
+from app.infrastructure.repositories.audit_repo import AuditLogRepository
 from app.infrastructure.resilient_chat import wrap_if_remote
 from app.infrastructure.token_quota import estimate_tokens, token_quota
 
@@ -140,8 +142,13 @@ def _embedder() -> EmbeddingPort:
     )
 
 
-def knowledge_coordinator(session: SessionDep) -> KnowledgeCoordinator:
-    """组装知识库用例的依赖（装配本身在 `coordinators/knowledge`）。"""
+def knowledge_coordinator(
+    session: SessionDep, *, audit: AuditTrail | None = None
+) -> KnowledgeCoordinator:
+    """组装知识库用例的依赖（装配本身在 `coordinators/knowledge`）。
+
+    `audit` 只有管理员停用/恢复文档时会传；问答与 MCP 读路径不写审计。
+    """
     settings = get_settings()
     return build_knowledge_coordinator(
         session,
@@ -165,6 +172,19 @@ def knowledge_coordinator(session: SessionDep) -> KnowledgeCoordinator:
         # 与接口不一样"这种事，而它不会报错、只会让副作用不一致。
         purchase=purchase_coordinator(session),
         approval=approval_coordinator(session),
+        audit=audit,
+    )
+
+
+def _audit_trail(
+    request: Request, session: SessionDep, user: CurrentUser
+) -> AuditTrail:
+    """知识库管理动作的审计上下文；与业务共用同一个会话。"""
+    return AuditTrail(
+        logs=AuditLogRepository(session),
+        actor_id=user.id,
+        actor_role=",".join(sorted(user.roles)) or None,
+        request_id=getattr(request.state, "request_id", None),
     )
 
 
@@ -286,6 +306,10 @@ class DocOut(BaseModel):
     effective_from: str
     filename: str | None
     status: str
+    #: 是否参与检索（批次 A3）：停用/归档 = False
+    active: bool
+    archive_reason: str | None = None
+    archived_at: str | None = None
     embedding_model: str
     chunk_count: int
     content_chars: int
@@ -299,6 +323,12 @@ class ChunkOut(BaseModel):
     start_offset: int
     end_offset: int
     length: int
+
+
+class ArchiveDocIn(BaseModel):
+    """停用/归档一份制度文档。原因必填：它是审计里唯一能解释“为什么下架”的字段。"""
+
+    reason: str = Field(min_length=1, max_length=200)
 
 
 # ------------------------------------------------------------------ 问答
@@ -697,6 +727,58 @@ async def retry_doc(doc_id: uuid.UUID, session: SessionDep) -> DocOut:
     管理页刷新后仍然看得到"为什么还是不行"。
     """
     body = await knowledge_coordinator(session).retry_doc(doc_id=doc_id)
+    return DocOut.model_validate(body)
+
+
+@router.post(
+    "/api/v1/admin/knowledge-docs/{doc_id}/archive",
+    response_model=DocOut,
+    summary="停用/归档制度文档（不再参与检索，保留原文与片段）",
+    dependencies=[Depends(require_roles(ROLE_ADMIN))],
+    responses={
+        404: {"description": "文档不存在"},
+        409: {"description": "已经停用，或刚被别人停用"},
+        422: {"description": "没有填停用原因"},
+    },
+)
+async def archive_doc(
+    doc_id: uuid.UUID,
+    payload: ArchiveDocIn,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> DocOut:
+    """停用一份制度文档。
+
+    **不是删除**：原文、片段、切分记录都保留，只是 `active=False`，
+    `current_doc_ids` 不再选它。如果停用的是最高版本，同一 `source_key`
+    下面仍生效的较低版本会自动回到检索范围。
+    """
+    body = await knowledge_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).archive_doc(doc_id=doc_id, reason=payload.reason)
+    return DocOut.model_validate(body)
+
+
+@router.post(
+    "/api/v1/admin/knowledge-docs/{doc_id}/restore",
+    response_model=DocOut,
+    summary="恢复已停用的制度文档（重新参与检索）",
+    dependencies=[Depends(require_roles(ROLE_ADMIN))],
+    responses={
+        404: {"description": "文档不存在"},
+        409: {"description": "文档本来就没有停用"},
+    },
+)
+async def restore_doc(
+    doc_id: uuid.UUID,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> DocOut:
+    body = await knowledge_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).restore_doc(doc_id=doc_id)
     return DocOut.model_validate(body)
 
 

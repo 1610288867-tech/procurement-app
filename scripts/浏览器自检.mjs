@@ -27,7 +27,7 @@ const CAT_CODE = "SELFCHECK-" + stamp;
 
 const results = [];
 //: 未通过项的名字。**为什么单独留一份**：回归入口里这一步失败时只报
-//: 「浏览器自检有未通过项」—— 而它上面那 24 行 PASS 已经把真正失败的那一条挤出屏幕了，
+//: 「浏览器自检有未通过项」—— 而它上面那 25 行 PASS 已经把真正失败的那一条挤出屏幕了，
 //: 排查只能靠重跑（实测为一条偶发失败重跑过两次）。收在这里，结尾统一再列一遍。
 const failures = [];
 function check(name, ok, detail) {
@@ -523,6 +523,20 @@ async function main() {
       adminMenuWithAudit.indexOf("审计日志") >= 0,
       "菜单=" + adminMenuWithAudit.join("/"));
 
+    // ---------- C11/批次 A3：知识库停用/恢复入口 ----------
+    // 只确认“有文档时能看到停用按钮”或“空库时看到空状态”；
+    // 真正的停用/恢复语义由集成测试守（current_doc_ids 不再包含它）。
+    await page.send("Page.navigate", { url: APP + "/admin/knowledge" });
+    await waitFor(page, "!!document.querySelector('[data-testid=knowledge-list]')"
+      + " || document.body.innerText.indexOf('知识库是空的')>=0", "知识库页就绪");
+    const knowledgeState = await page.evaluate(expr(
+      "return {archive: !!document.querySelector('[data-testid=knowledge-archive]'),"
+      + " empty: document.body.innerText.indexOf('知识库是空的')>=0};",
+    ));
+    check("C11 知识库列表有停用/归档入口（空库时显示空状态）",
+      knowledgeState.archive === true || knowledgeState.empty === true,
+      "停用按钮=" + knowledgeState.archive + " 空库=" + knowledgeState.empty);
+
     // ---------- C8/阶段 6.2：供应商绩效页 ----------
     // 这张页面的数来自三张表（订单/收货/报价）的聚合，接口有集成测试兜着；
     // 浏览器这一层只确认"点得到、渲染出来了、口径文案没丢" —— 交付天数是
@@ -824,7 +838,7 @@ async function main() {
 
 // 只在**直接运行**时跑：这样文件可以被 import 进来单测它的纯逻辑
 // （`waitFor` 的重试语义是"容错不能放松断言"，必须能对着假页面验）。
-// ⚠️ 没有这行守卫的话，任何 import 都会启动一整个无窗口 Edge 跑完 24 项检查。
+// ⚠️ 没有这行守卫的话，任何 import 都会启动一整个无窗口 Edge 跑完 25 项检查。
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
     .then((code) => process.exit(code))

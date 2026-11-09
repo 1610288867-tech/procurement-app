@@ -107,6 +107,7 @@
 
 | 缺陷 | 形态（为什么难发现） | 修法 |
 | --- | --- | --- |
+| **知识库文档不能停用/归档** | 传错一版高版本制度后没有入口把它移出检索；删原文又会丢掉复核依据 | 批次 A3：`active` 布尔 + `archive_reason/archived_at`；停用只退出检索、保留原文/片段；`/archive` + `/restore` 且写审计 |
 | **管理动作没有审计（`audit_logs` 长期只有规划）** | 申请状态有 `request_events`、被拒有 `denied_attempts`，唯独“预算/审批策略/供应商/账号被谁改过”查不到；而改审批策略会改变**谁审批**，改预算会改变**能花多少** | 批次 A2：只追加 `audit_logs` + `AuditTrail` 在协调者 commit 前写入；管理员 `/admin/audit` 查看；建号不记口令 |
 | **自查长期假通过** | `Select-String -Path app\**\*.py` 在 PowerShell 里**不递归**，深度 3 的文件从没被扫过，而自查一直报"0 命中" | 改 `Get-ChildItem -Recurse` + 口径收窄 + **自证探针** |
 | **跨部门越权（真实越权面）** | `DEPT_MANAGER`/`DEPT_HEAD` 建链时按部门挑人，**办事时只校验角色名** → 财务部的负责人能批行政部的单子。**可见性依赖数据巧合**（开发库恰好没有另一部门停在同一级的单子） | `list_todo` 与 `_assert_can_act` 补部门范围，复用 `resolve_request_scope`；会签那支刻意不加 |

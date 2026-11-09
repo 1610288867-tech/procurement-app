@@ -5,9 +5,9 @@
 >
 > 交互式文档：后端跑起来后 <http://127.0.0.1:8000/docs>（OpenAPI 自动生成）
 >
-> **实测规模**：**71 条路径 / 82 个操作**（`app.openapi()["paths"]`，2026-11-09 实测）
+> **实测规模**：**73 条路径 / 84 个操作**（`app.openapi()["paths"]`，2026-11-09 实测）
 >
-> 最后核实：2026-11-09（补审计日志入口；批次 A2）
+> 最后核实：2026-11-09（补审计日志、知识库停用/恢复入口；批次 A2/A3）
 
 ## 一、通用约定
 
@@ -95,6 +95,8 @@
 | `GET /api/v1/chat/sessions`、`/sessions/{id}/messages` | 我的会话与历史消息（**只列自己的**） | 登录 | ✅ M11 |
 | `POST` / `GET /api/v1/admin/knowledge-docs`、`/{id}/chunks` | 上传制度（切分 + 向量化）、列表、**看切分结果**（排障入口） | **`ADMIN`** | ✅ M11 |
 | `POST /api/v1/admin/knowledge-docs/{id}/retry` | **重新处理失败的文档**（用已存原文重跑切分 + 向量化；非 `FAILED` → 409） | **`ADMIN`** | ✅ 阶段 6.7 |
+| `POST /api/v1/admin/knowledge-docs/{id}/archive` | **停用/归档**（原因必填；退出检索，保留原文/片段；已停用 → 409） | **`ADMIN`** | ✅ 批次 A3 |
+| `POST /api/v1/admin/knowledge-docs/{id}/restore` | **恢复停用文档**（重新参与检索，不重算向量；未停用 → 409） | **`ADMIN`** | ✅ 批次 A3 |
 
 ## 七之二、内控对账与 Agent 轨迹（M15 / 阶段 4）
 
