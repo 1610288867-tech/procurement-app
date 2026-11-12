@@ -641,7 +641,7 @@ function TurnView({
   const limited = isRateLimited(turn.error);
 
   return (
-    <li className="space-y-2" data-testid="chat-turn">
+    <li className="space-y-2" data-testid="chat-turn" data-status={turn.status}>
       <div className="rounded-md bg-section px-3 py-2">
         <p className="text-xs text-muted">我问</p>
         <p className="mt-0.5 whitespace-pre-wrap text-sm text-ink">{turn.question}</p>

@@ -557,13 +557,14 @@ async function main() {
      * 判据按验收口径写（采样到 ≥2 个**不同的正文长度**即算"逐段出现"），
      * 证据里把整条序列原样打出来，读者自己能看出它是几步。
      *
-     * ⚠️ 判定"这一轮结束了"用的是**提问按钮的文案**（`回答中…` → `提问`），
-     * 不是页面上那句「正在回答…」。理由是一条实测出来的事实（截图见 03-chat-answer.png）：
-     * `Chat.tsx` 的 `emit()` 在 `done` 分支里只置了 `closed`，**没有调用 `handlers.onDone()`**，
-     * 于是 `turn.status` 永远不会变成 `"done"` —— 回答早就写完了，那句「正在回答…」
-     * 与光标 ▍ 还一直挂着（第一版拿它当"答完了"的判据，结果每题都白等满 30 秒超时）。
-     * 按钮文案由**组件级**的 `streaming` 决定，而它在 `finally` 里一定会复位，所以可靠。
-     * （那条 `onDone` 没被调用是前端的 bug，不在本脚本的改动范围内，已写进报告。）
+     * ⚠️ 采样只负责“看到流式长出来”；“这一轮结束了”另有**权威判据**：
+     * 最新 `chat-turn` 的 `data-status === "done"`（`Chat.tsx` 在 done 回调里把
+     * `turn.status` 置成 `"done"`）。
+     *
+     * **不能再用按钮文案当判据**：按钮在 `finally` 里复位，流正常结束、报错、
+     * 被 abort 都会复位 —— 它区分不了“已落库”与“只渲染了半截”。
+     * （历史：`onDone` 曾在 `emit()` 的 done 分支里漏调，当时被迫用按钮文案；
+     *  该 bug 已修，验收 6 于 2026-11-12 改回状态属性 + 有界轮询。）
      */
     const askAndSample = (question) => evaluate(`(async () => {
       const input = document.querySelector('[data-testid=chat-input]');
@@ -737,16 +738,63 @@ async function main() {
 
     const missed = await askAndSample(QUESTION_MISS);
     if (missed?.error) throw new Error(`提问失败（页面侧）：${JSON.stringify(missed)}`);
-    const missedAnswer = missed.answer ?? "";
     const missedSources = await evaluate(
       "(document.querySelector('[data-testid=chat-sources]') || {}).innerText || ''",
     );
+
+    // 【验收 5 的 A】断言**结构化事实**，不锁模型措辞：
+    //   · `used_model=false`（离线/回落）→ 正文必须是固定话术（后端常量，不是模型输出）；
+    //   · `used_model=true`（Agent）→ 正文必须含拒答语义，且引用的编号都真实存在。
+    // 先等本轮 `data-status=done`（落库在 done 之前），再读那条消息的落库记录。
+    await waitFor(
+      "(() => { const turns = document.querySelectorAll('[data-testid=chat-turn]');"
+        + " const last = turns[turns.length - 1];"
+        + " return !!last && last.getAttribute('data-status') === 'done'; })()",
+      "无依据问题这一轮的 data-status 变成 done（服务端已落库）",
+      15000,
+    );
+    const REFUSAL_WORDS = ["没有找到", "未找到", "没有相关规定", "未提及", "没有关于"];
+    let missLog = null;
+    const missDeadline = Date.now() + 10000;
+    while (!missLog && Date.now() < missDeadline) {
+      missLog = await evaluate(`(async () => {
+        const sessions = await (await fetch('/api/v1/chat/sessions')).json();
+        const mine = sessions.filter((row) => String(row.title || '').indexOf('年假') >= 0)[0]
+          || sessions[0];
+        if (!mine) return { error: 'no-session' };
+        const rows = await (await fetch('/api/v1/chat/sessions/' + mine.id + '/messages')).json();
+        const answers = rows.filter((row) => row.role === 'ASSISTANT');
+        const last = answers[answers.length - 1];
+        if (!last) return null;
+        return {
+          session_id: mine.id,
+          used_model: last.used_model,
+          content: last.content,
+          sources: (last.sources || []).length,
+          citation_problems: last.citation_problems || [],
+        };
+      })()`);
+      if (!missLog) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const missFacts = missLog && !missLog.error ? missLog : null;
+    const missRefused = !!missFacts && (
+      missFacts.used_model === false
+        ? missFacts.content.includes("制度中没有找到相关规定")
+        : REFUSAL_WORDS.some((word) => missFacts.content.includes(word))
+    );
+    const citedNumbers = missFacts
+      ? [...missFacts.content.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]))
+      : [];
+    const missCitationsReal = citedNumbers.every(
+      (n) => n >= 1 && n <= (missFacts?.sources ?? 0),
+    );
     check(
-      newSessionClicked === "clicked" && missedAnswer.includes("制度中没有找到相关规定"),
-      "【验收 5】问一个制度里没有的问题 → 回答「制度中没有找到相关规定」（检索没命中就不调用模型）",
+      newSessionClicked === "clicked" && missRefused && missCitationsReal,
+      "【验收 5】问一个制度里没有的问题 → 拒答（离线=固定话术；在线=语义拒答且引用编号真实）",
       `新会话=${newSessionClicked}；${sampleEvidence(missed.samples)}；`
-        + `正文=「${flat(missedAnswer, 80)}」；`
-        + `引用卡片=${missedSources ? `「${flat(missedSources, 60)}」（检索到了但都低于阈值）` : "无（检索结果为空）"}`,
+        + `used_model=${missFacts?.used_model}；落库正文=「${flat(missFacts?.content ?? "", 80)}」；`
+        + `引用编号=${JSON.stringify(citedNumbers)} / 来源数=${missFacts?.sources ?? 0}；`
+        + `页面引用卡片=${missedSources ? `「${flat(missedSources, 60)}」` : "无"}`,
     );
     const missShot = await shot("04-chat-no-grounding");
 
@@ -791,6 +839,17 @@ async function main() {
     const followed = await askAndSample(QUESTION_FOLLOW_UP);
     if (followed?.error) throw new Error(`提问失败（页面侧）：${JSON.stringify(followed)}`);
 
+    // 【验收 6 的 A】等**协议事实**：最新一轮的 `data-status` 变成 done。
+    // 后端是“先 `_finish()` 落库、再 `yield done`”，所以这个状态一到，
+    // 会话里的 ASSISTANT 行就是确定的 —— 不用再猜按钮文案。
+    await waitFor(
+      "(() => { const turns = document.querySelectorAll('[data-testid=chat-turn]');"
+        + " const last = turns[turns.length - 1];"
+        + " return !!last && last.getAttribute('data-status') === 'done'; })()",
+      "追问这一轮的 data-status 变成 done（服务端已落库）",
+      15000,
+    );
+
     // 页面上：逐条核对三轮问答（第 1 轮必须还在，且正文非空）
     const turns = await evaluate(`[].slice
       .call(document.querySelectorAll('[data-testid=chat-turn]'))
@@ -802,8 +861,11 @@ async function main() {
           answer: answer ? answer.textContent : '',
         };
       })`);
-    // 服务端：这个会话里的消息（用户问题与助手回答都要在）
-    const messages = await evaluate(`(async () => {
+    // 服务端：这个会话里的消息（用户问题与助手回答都要在）。
+    // **B：有界轮询**。`data-status=done` 已保证本轮结束，但读库仍可能撞上
+    // 代理/连接层的短暂延迟；这里等到“两问两答”齐全或 15s 超时，再取最终快照。
+    // 不用 sleep 碰运气，也不靠单次请求。
+    const readMessages = () => evaluate(`(async () => {
       const response = await fetch('/api/v1/chat/sessions/${sessionId}/messages');
       if (!response.ok) return { error: 'HTTP ' + response.status };
       const rows = await response.json();
@@ -816,6 +878,16 @@ async function main() {
                            head: row.content.slice(0, 24) })),
       };
     })()`);
+    let messages = await readMessages();
+    const messagesDeadline = Date.now() + 15000;
+    while (
+      !messages?.error
+      && (messages?.answers?.length ?? 0) < 2
+      && Date.now() < messagesDeadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      messages = await readMessages();
+    }
 
     // 判据分三层，**都不依赖"制度还在库里"**（这一条会被并发的清理/测试影响，
     // 而它要证的是"历史没丢、追问落在同一个会话"，不是再证一次检索能不能命中）：
