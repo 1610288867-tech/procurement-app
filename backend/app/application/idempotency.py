@@ -132,6 +132,65 @@ class IdempotencyCoordinator:
         await self._record(actor_id=actor_id, scope=scope, key=key, body=dump(value))
         return IdempotentResult(value=value, replayed=False)
 
+    async def run_atomic(
+        self,
+        *,
+        actor_id: uuid.UUID,
+        scope: str,
+        key: str,
+        payload: Mapping[str, Any] | None,
+        work: Callable[[], Awaitable[T]],
+        dump: Callable[[T], Mapping[str, Any]],
+    ) -> IdempotentResult:
+        """执行幂等操作，并让业务结果与 `COMPLETED` 状态一次提交。
+
+        调用方的 `work()` **不得自行 commit**。本方法先锁住已经独立提交的占位行，
+        再执行业务 flush，随后在同一会话中回填响应并完成幂等状态，最后只提交一次。
+
+        终态提交发生异常时不删除占位：数据库可能已经提交但客户端没拿到结果。
+        保留占位可让同键重试走恢复/过期清理路径，而不是冒险再执行一次资金动作。
+        """
+        fingerprint = payload_fingerprint(payload)
+
+        async with self._claim_factory() as claim_session:
+            repo = IdempotencyRepository(claim_session)
+            await repo.purge_stale_in_progress(older_than_seconds=STALE_CLAIM_SECONDS)
+            claimed = await repo.try_claim(
+                actor_id=actor_id, scope=scope, key=key, payload_hash=fingerprint
+            )
+            await claim_session.commit()
+            if not claimed:
+                await claim_session.rollback()
+                replay = await repo.find(actor_id=actor_id, scope=scope, key=key)
+                await claim_session.commit()
+                if replay is not None:
+                    return self._decide(replay, fingerprint)
+                raise ConflictError("幂等记录正在被清理，请稍后重试")
+
+        repo = IdempotencyRepository(self._session)
+        try:
+            locked = await repo.lock_claim(actor_id=actor_id, scope=scope, key=key)
+            if locked is None or locked.payload_hash != fingerprint:
+                raise ConflictError("幂等占位记录不存在或已变化，请稍后重试")
+
+            value = await work()
+            completed = await repo.complete(
+                actor_id=actor_id,
+                scope=scope,
+                key=key,
+                response=dump(value),
+            )
+            if not completed:
+                raise ConflictError("幂等完成状态写入失败，请稍后重试")
+        except Exception:
+            await self._mark_failed(actor_id=actor_id, scope=scope, key=key)
+            raise
+
+        # 这一步是业务结果与 COMPLETED 的唯一提交点。提交结果不确定时
+        # 不删除占位，由后续重试读取数据库中的最终状态。
+        await self._session.commit()
+        return IdempotentResult(value=value, replayed=False)
+
     @staticmethod
     def _decide(record: Any, fingerprint: str) -> IdempotentResult:
         """拿到已存在的那一行之后怎么办。"""

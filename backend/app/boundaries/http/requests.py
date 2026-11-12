@@ -93,7 +93,7 @@ async def idempotency_key(
     """
     if not x_idempotency_key:
         raise BusinessError(
-            "缺少 Idempotency-Key 请求头：提交/撤回必须带一把客户端生成的唯一键",
+            "缺少 Idempotency-Key 请求头：该写操作必须带一把客户端生成的唯一键",
             status_code=422,
             code="IDEMPOTENCY_KEY_REQUIRED",
         )

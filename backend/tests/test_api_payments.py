@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from app.database import SessionFactory
 from app.domain.enums import PAYMENT_REFUNDED, TX_REFUND, TX_RELEASE, TX_SPEND, RequestStatus
@@ -54,7 +54,7 @@ from app.infrastructure.records.fulfillment import (
     PurchaseOrderRecord,
 )
 from app.infrastructure.records.invoice import InvoiceRecord
-from app.infrastructure.records.payment import PaymentRecord
+from app.infrastructure.records.payment import PaymentRecord, PaymentRefundRecord
 from app.infrastructure.records.purchase import (
     IdempotencyRecord,
     PurchaseItemRecord,
@@ -62,6 +62,7 @@ from app.infrastructure.records.purchase import (
     RequestEventRecord,
 )
 from app.infrastructure.records.sourcing import QuotationRecord
+from app.infrastructure.repositories.idempotency_repo import IdempotencyRepository
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
 
@@ -1117,12 +1118,128 @@ async def _refund(
     amount_fen: int,
     *,
     reason: str | None = "供应商退回部分货款",
+    idempotency_key: str | None = None,
+    omit_idempotency_key: bool = False,
     client: AsyncClient | None = None,
 ):
+    headers = (
+        {}
+        if omit_idempotency_key
+        else {"Idempotency-Key": idempotency_key or uuid.uuid4().hex}
+    )
     return await (client or world.finance).post(
         f"/api/v1/payments/{payment_id}/refunds",
+        headers=headers,
         json={"amount_fen": amount_fen, "reason": reason},
     )
+
+
+async def _refund_count(payment_id: str) -> int:
+    async with SessionFactory() as session:
+        return int(
+            (
+                await session.scalars(
+                    select(func.count(PaymentRefundRecord.id)).where(
+                        PaymentRefundRecord.payment_id == uuid.UUID(payment_id)
+                    )
+                )
+            ).one()
+        )
+
+
+async def test_refund_requires_idempotency_key(world: World) -> None:
+    driven = await _drive_to_paid(world)
+
+    response = await _refund(
+        world,
+        driven["payment_id"],
+        4_000,
+        omit_idempotency_key=True,
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "IDEMPOTENCY_KEY_REQUIRED"
+    detail = (await world.finance.get(f"/api/v1/payments/{driven['payment_id']}")).json()
+    assert detail["refunded_fen"] == 0
+
+
+async def test_same_refund_key_replays_without_another_refund(world: World) -> None:
+    driven = await _drive_to_paid(world)
+    key = uuid.uuid4().hex
+
+    first = await _refund(world, driven["payment_id"], 4_000, idempotency_key=key)
+    second = await _refund(world, driven["payment_id"], 4_000, idempotency_key=key)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert second.json() == first.json()
+    assert await _refund_count(driven["payment_id"]) == 1
+    assert (TX_REFUND, 4_000) in await _transactions(driven["request_id"])
+
+
+async def test_same_refund_key_with_different_payload_is_409(world: World) -> None:
+    driven = await _drive_to_paid(world)
+    key = uuid.uuid4().hex
+
+    first = await _refund(world, driven["payment_id"], 4_000, idempotency_key=key)
+    conflict = await _refund(world, driven["payment_id"], 3_000, idempotency_key=key)
+
+    assert first.status_code == 201, first.text
+    assert conflict.status_code == 409, conflict.text
+    detail = (await world.finance.get(f"/api/v1/payments/{driven['payment_id']}")).json()
+    assert detail["refunded_fen"] == 4_000
+
+
+async def test_different_refund_keys_allow_independent_partial_refunds(world: World) -> None:
+    driven = await _drive_to_paid(world)
+
+    first = await _refund(world, driven["payment_id"], 4_000)
+    second = await _refund(world, driven["payment_id"], 3_000)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert await _refund_count(driven["payment_id"]) == 2
+    detail = (await world.finance.get(f"/api/v1/payments/{driven['payment_id']}")).json()
+    assert detail["refunded_fen"] == 7_000
+
+
+async def test_concurrent_same_refund_key_executes_once(world: World) -> None:
+    driven = await _drive_to_paid(world)
+    key = uuid.uuid4().hex
+
+    responses = await asyncio.gather(
+        _refund(world, driven["payment_id"], 4_000, idempotency_key=key),
+        _refund(world, driven["payment_id"], 4_000, idempotency_key=key),
+    )
+    assert sorted(response.status_code for response in responses) == [201, 409]
+
+    replay = await _refund(world, driven["payment_id"], 4_000, idempotency_key=key)
+    assert replay.status_code == 201, replay.text
+    assert await _refund_count(driven["payment_id"]) == 1
+    detail = (await world.finance.get(f"/api/v1/payments/{driven['payment_id']}")).json()
+    assert detail["refunded_fen"] == 4_000
+
+
+async def test_refund_business_rolls_back_when_idempotency_completion_fails(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    driven = await _drive_to_paid(world)
+    _, _, spent_before = await _budget_numbers(world.budget_id)
+
+    async def fail_complete(*_args, **_kwargs) -> None:
+        raise RuntimeError("simulated idempotency completion failure")
+
+    monkeypatch.setattr(IdempotencyRepository, "complete", fail_complete)
+
+    with pytest.raises(RuntimeError, match="simulated idempotency completion failure"):
+        await _refund(world, driven["payment_id"], 4_000)
+
+    detail = (await world.finance.get(f"/api/v1/payments/{driven['payment_id']}")).json()
+    assert detail["refunded_fen"] == 0
+    assert await _refund_count(driven["payment_id"]) == 0
+    _, _, spent_after = await _budget_numbers(world.budget_id)
+    assert spent_after == spent_before
 
 
 async def test_partial_refund_keeps_paid_and_credits_the_budget(world: World) -> None:

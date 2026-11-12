@@ -81,6 +81,7 @@ SCOPE_ADD_INVOICE = "POST:/api/v1/requests/{id}/invoices"
 #: 付款请求会拿到建单的响应体（形状还不同），而看起来一切正常。
 SCOPE_CREATE_PAYMENT = "POST:/api/v1/requests/{id}/payments"
 SCOPE_PAY = "POST:/api/v1/payments/{id}/pay"
+SCOPE_REFUND = "POST:/api/v1/payments/{id}/refunds"
 
 
 def build_settlement_coordinator(
@@ -962,7 +963,7 @@ class SettlementCoordinator:
 
     # ------------------------------------------------------------------ 退款（M16 / 16.2）
 
-    async def refund(
+    async def _refund_in_transaction(
         self,
         *,
         payment_id: uuid.UUID,
@@ -983,7 +984,7 @@ class SettlementCoordinator:
             ⑤ 写一行 `payment_refunds`（账本要能回答"哪几笔、为什么"）
             ⑥ 预算冲正：`amount_spent -= 本次退款`，写 `REFUND` 流水
             ⑦ 事件 `REFUND_COMPLETED`（状态不变）
-            ⑧ commit
+            ⑧ 由原子幂等包装把业务结果与 `COMPLETED` 一次提交
 
         **为什么状态要等"退满"才进 `REFUNDED`**：部分退款之后这张单子仍是已付款，
         只是钱少了一部分。把第一次部分退款就标成 `REFUNDED`，
@@ -1063,8 +1064,6 @@ class SettlementCoordinator:
                 "reason": reason,
             },
         )
-        await self._uow.commit()
-
         reloaded = await self._payments.get(payment_id, populate_existing=True)
         assert reloaded is not None  # 刚更新过
         return {
@@ -1076,6 +1075,44 @@ class SettlementCoordinator:
             "request_status": request.status,
             "request_version": request.version,
         }
+
+    async def refund_atomic(
+        self,
+        *,
+        payment_id: uuid.UUID,
+        amount_fen: int,
+        reason: str | None,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """请求级幂等退款：业务写与 `COMPLETED` 在同一事务提交。"""
+        normalized_reason = (reason or "").strip() or None
+
+        async def work() -> dict[str, Any]:
+            return await self._refund_in_transaction(
+                payment_id=payment_id,
+                amount_fen=amount_fen,
+                reason=normalized_reason,
+                actor_id=actor_id,
+                roles=roles,
+                department_id=department_id,
+            )
+
+        result = await self._idempotency.run_atomic(
+            actor_id=actor_id,
+            scope=SCOPE_REFUND,
+            key=idempotency_key,
+            payload={
+                "payment_id": str(payment_id),
+                "amount_fen": amount_fen,
+                "reason": normalized_reason,
+            },
+            work=work,
+            dump=lambda value: value,
+        )
+        return result.value
 
     # ------------------------------------------------------------------ 归档
 
@@ -1246,6 +1283,7 @@ __all__ = [
     "SCOPE_ADD_INVOICE",
     "SCOPE_CREATE_PAYMENT",
     "SCOPE_PAY",
+    "SCOPE_REFUND",
     "SettlementCoordinator",
     "build_settlement_coordinator",
     "invoice_payload",

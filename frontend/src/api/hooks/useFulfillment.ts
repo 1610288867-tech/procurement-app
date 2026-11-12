@@ -227,16 +227,23 @@ export function useFailPayment(requestId: string) {
   });
 }
 
-/** 退款冲正。**不用幂等键**：每次退款是一条独立流水，重试一次就是真的退两次 ——
- *  所以按钮提交即禁用，并发重复由后端的 `refunded_fen` 乐观锁挡住（409）。 */
 export function useRefundPayment(requestId: string) {
   const invalidate = useFulfillmentInvalidate(requestId);
   return useMutation({
-    mutationFn: (body: { paymentId: string; amount_fen: number; reason?: string | null }) =>
-      fulfillmentApi.refund(body.paymentId, {
-        amount_fen: body.amount_fen,
-        reason: body.reason ?? null,
-      }),
+    mutationFn: (body: {
+      paymentId: string;
+      amount_fen: number;
+      reason?: string | null;
+      idempotencyKey: string;
+    }) =>
+      fulfillmentApi.refund(
+        body.paymentId,
+        {
+          amount_fen: body.amount_fen,
+          reason: body.reason ?? null,
+        },
+        body.idempotencyKey,
+      ),
     onSuccess: invalidate,
   });
 }

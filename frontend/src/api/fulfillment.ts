@@ -445,10 +445,15 @@ export const fulfillmentApi = {
   /** 退款冲正（部分退 / 全退）。只对 `PAID` 生效；退超 422、并发冲突 409。
    *
    * 金额是**这次退多少**（不是累计），分两次退就调两次。 */
-  refund: (paymentId: string, body: { amount_fen: number; reason?: string | null }) =>
+  refund: (
+    paymentId: string,
+    body: { amount_fen: number; reason?: string | null },
+    idempotencyKey: string,
+  ) =>
     request<RefundResult>(`/api/v1/payments/${paymentId}/refunds`, {
       method: "POST",
       body: JSON.stringify(body),
+      headers: { "Idempotency-Key": idempotencyKey },
     }),
 
   getPayment: (paymentId: string) => request<Payment>(`/api/v1/payments/${paymentId}`),

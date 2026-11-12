@@ -85,16 +85,10 @@ function hasAny(roles: string[], wanted: readonly string[]): boolean {
 
 /** 给"会改变结果"的动作配一把**会随动作轮换**的幂等键。
  *
- * ============================ 两件事必须同时成立 ============================
- * 1. **重试要复用同一把键** —— 网络超时后用户再点一次，服务端才认得出
- *    "这是同一件事"。所以键要在**动作发起前**生成一次，请求过程中保持不变。
- * 2. **失败之后必须换一把** —— 否则下一次点击会带着"上一次失败那条请求的键"
- *    上去，而载荷已经变了（比如用户改了金额），服务端按契约返回 **409「同键不同载荷」**。
- *    那个 409 是对的，但用户看到的是"我明明改了数字，它却说重复提交"。
- *
- * 所以"轮换"的时机是**失败之后**与**成功之后**，而不是每次渲染 ——
- * 每次渲染都新生成一把，等于没有幂等（那是最隐蔽的一种错：测试全绿，
- * 真出网络抖动时才发现重试变成了第二次提交）。
+ * 键在**动作发起前**生成一次，成功后才轮换。请求失败时保留同一把：
+ * 服务端可能已经提交但响应丢失，下一次重试必须让它认成同一件事。
+ * 如果业务本身失败，后端会清理这次占位，修正内容后用同一把键仍是安全的；
+ * 每次渲染都新生成一把则等于没有幂等（测试可能全绿，真出网络抖动时才重复执行）。
  */
 function useIdempotencyKey(): [string, () => void] {
   const [key, setKey] = useState(() => newIdempotencyKey());
@@ -1158,6 +1152,7 @@ function PaymentPanel({
   const close = useCloseRequest(requestId);
   const [createKey, rotateCreateKey] = useIdempotencyKey();
   const [payKey, rotatePayKey] = useIdempotencyKey();
+  const [refundKey, rotateRefundKey] = useIdempotencyKey();
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -1412,9 +1407,11 @@ function PaymentPanel({
                         paymentId: paidOne.id,
                         amount_fen: amount,
                         reason: refundReason.trim() || null,
+                        idempotencyKey: refundKey,
                       },
                       {
                         onSuccess: (result) => {
+                          rotateRefundKey();
                           setMode(null);
                           toast.success(`已退款 ${formatFen(result.amount_fen)}`);
                         },

@@ -68,6 +68,25 @@ class IdempotencyRepository:
             return False
         return True
 
+    async def lock_claim(
+        self, *, actor_id: uuid.UUID, scope: str, key: str
+    ) -> IdempotencyRecord | None:
+        """锁住本次请求已经抢到的幂等行。
+
+        原子执行模式会让业务写入和 `COMPLETED` 回填共用一个事务。事务执行期间
+        持有该行锁，可以阻止另一个请求把仍在处理的占位误判为过期并清理掉。
+        """
+        statement = (
+            select(IdempotencyRecord)
+            .where(
+                IdempotencyRecord.actor_id == actor_id,
+                IdempotencyRecord.scope == scope,
+                IdempotencyRecord.key == key,
+            )
+            .with_for_update()
+        )
+        return (await self.session.scalars(statement)).one_or_none()
+
     async def complete(
         self,
         *,
@@ -75,8 +94,8 @@ class IdempotencyRepository:
         scope: str,
         key: str,
         response: Mapping[str, Any],
-    ) -> None:
-        """回填响应并标记完成。**不 commit** —— 与业务写在同一个事务里。"""
+    ) -> bool:
+        """回填响应并标记完成。**不 commit**，返回是否真的更新到了占位行。"""
         statement = (
             update(IdempotencyRecord)
             .where(
@@ -85,9 +104,11 @@ class IdempotencyRepository:
                 IdempotencyRecord.key == key,
             )
             .values(status=STATUS_COMPLETED, response=dict(response))
+            .returning(IdempotencyRecord.id)
             .execution_options(synchronize_session=False)
         )
-        await self.session.execute(statement)
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
 
     async def purge_stale_in_progress(self, *, older_than_seconds: int = 120) -> int:
         """清掉卡住的占位行。

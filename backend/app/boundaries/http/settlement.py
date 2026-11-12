@@ -591,6 +591,7 @@ async def refund_payment(
     payload: RefundIn,
     user: CurrentUser,
     session: SessionDep,
+    key: Annotated[str, Depends(idempotency_key)],
 ) -> RefundOut:
     """退款冲正（M16 / 16.2）。
 
@@ -603,13 +604,14 @@ async def refund_payment(
     3. **预算同时冲正**（`amount_spent` 减、写 `REFUND` 流水）。
        只改付款单不改预算，会让"已花"永远比实际多出一笔已退的钱。
     """
-    body = await settlement_coordinator(session).refund(
+    body = await settlement_coordinator(session).refund_atomic(
         payment_id=payment_id,
         amount_fen=payload.amount_fen,
         reason=payload.reason,
         actor_id=user.id,
         roles=user.roles,
         department_id=user.department_id,
+        idempotency_key=key,
     )
     return RefundOut.model_validate(body)
 
