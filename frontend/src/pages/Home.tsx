@@ -11,8 +11,9 @@
  * 环境自检收进页面底部的一段折叠区：它对排障有用，但业务用户每天打开工作台
  * 不需要先读 uvicorn 与数据库状态（原来它占着首屏第二块）。
  *
- * 一条纪律：这一页**不新开接口**。数字与列表都来自已有的
- * `/requests`、`/approvals/tasks`、`/suppliers`。
+ * 一条纪律：业务数字与列表**不新开接口**，都来自已有的
+ * `/requests`、`/approvals/tasks`、`/suppliers`；环境自检的 `/health/ai`
+ * 只做只读探测，不在业务数据链路里。
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ import { useTodoList } from "../api/hooks/useApprovals";
 import { useMe } from "../api/hooks/useAuth";
 import { useRequests } from "../api/hooks/useRequests";
 import { useSuppliers } from "../api/hooks/useCatalog";
+import { describeDependency } from "../lib/aiStatus";
 import {
   Badge,
   Card,
@@ -282,6 +284,12 @@ function SystemStatus({ open = false }: { open?: boolean }) {
     queryFn: api.ready,
     refetchInterval: 5000,
   });
+  const ai = useQuery({
+    queryKey: ["health", "ai"],
+    queryFn: api.aiStatus,
+    // 后端探测 30s 缓存一次；前端也按 30s 刷，不用 5s 去放大探测。
+    refetchInterval: 30000,
+  });
 
   return (
     <details open={open} className="rounded-lg border border-line bg-card px-5 py-4 shadow-card">
@@ -293,7 +301,9 @@ function SystemStatus({ open = false }: { open?: boolean }) {
             : isError
               ? "后端不可达"
               : data
-                ? `后端 ${data.status} · 数据库 ${data.database}`
+                ? `后端 ${data.status} · 数据库 ${data.database}${
+                    ai.data ? ` · AI ${ai.data.status === "ok" ? "就绪" : "降级"}` : ""
+                  }`
                 : "—"}
         </span>
       </summary>
@@ -317,6 +327,42 @@ function SystemStatus({ open = false }: { open?: boolean }) {
               <dt className="text-muted">数据库</dt>
               <dd className="font-mono text-success">{data.database}</dd>
             </div>
+            {ai.data ? (
+              <>
+                <div className="flex justify-between border-b border-line/60 py-1.5">
+                  <dt className="text-muted">对话模型</dt>
+                  <dd
+                    className={
+                      "font-mono " +
+                      (ai.data.llm.reachable === false ||
+                      ai.data.llm.model_present === false
+                        ? "text-danger"
+                        : "text-body")
+                    }
+                  >
+                    {describeDependency(ai.data.llm, "llm")}
+                  </dd>
+                </div>
+                <div className="flex justify-between border-b border-line/60 py-1.5">
+                  <dt className="text-muted">Embedding</dt>
+                  <dd
+                    className={
+                      "font-mono " +
+                      (ai.data.embedding.reachable === false ||
+                      ai.data.embedding.model_present === false
+                        ? "text-danger"
+                        : "text-body")
+                    }
+                  >
+                    {describeDependency(ai.data.embedding, "embedding")}
+                  </dd>
+                </div>
+              </>
+            ) : ai.isError ? (
+              <div className="col-span-2 text-xs text-danger">
+                AI 状态读取失败：{(ai.error as Error).message}
+              </div>
+            ) : null}
           </dl>
         )}
       </div>

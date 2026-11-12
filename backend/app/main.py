@@ -9,6 +9,7 @@ M0 阶段这里只有健康检查；M1 起开始挂业务路由。
 | `/health/live` | 进程活着（总是 200） | 否 |
 | `/health/ready` | 依赖就绪（数据库能连） | 是 |
 | `/health/db` | 打印数据库版本，排查用 | 是 |
+| `/health/ai` | AI 依赖（模型配置 / 可达 / 模型是否安装），**不调用推理** | 否 |
 
 统一错误体与 request_id 也在这里定死（见 errors.py 的说明）。
 """
@@ -43,6 +44,7 @@ from app.boundaries.http import (
 )
 from app.boundaries.http import requests as requests_api
 from app.config import get_settings
+from app.infrastructure.ai_readiness import AiReadinessProbe
 from app.database import SessionFactory, engine
 from app.domain.model_resilience import CircuitOpenError
 from app.errors import BusinessError
@@ -366,6 +368,21 @@ async def db_version() -> dict[str, str]:
             )
         ).scalar_one_or_none()
     return {"postgres": str(version), "pgvector": str(vector)}
+
+
+#: AI 依赖探测（H-003）。模块级单例：缓存与单飞状态要跨请求复用。
+_ai_probe = AiReadinessProbe()
+
+
+@app.get("/health/ai", tags=["健康检查"])
+async def ai_readiness() -> dict[str, object]:
+    """AI 依赖就绪状态（H-003）。
+
+    只做可达性探测（`/api/tags`），**不调用 `/chat` 或 `/api/embed`**；
+    返回值不含 URL 与密钥 —— 这个接口是公开的，未登录的“环境自检”也要能看。
+    结果在 `AiReadinessProbe` 里缓存 30 秒，避免前端轮询放大成探测风暴。
+    """
+    return await _ai_probe.snapshot(get_settings())
 
 
 @app.get("/metrics", include_in_schema=False)

@@ -294,6 +294,26 @@ function uploadWithProgress(
 
 export type HealthReady = { status: string; database: string };
 
+/** AI 依赖状态（H-003）：公开接口只含布尔 / 模型名 / 枚举原因，不含 URL 与密钥。 */
+export type AiDependencyStatus = {
+  configured?: boolean;
+  mode?: "remote" | "local";
+  provider?: string;
+  model: string | null;
+  reachable: boolean | null;
+  model_present: boolean | null;
+  detail: string;
+  latency_ms: number | null;
+};
+
+export type AiStatus = {
+  status: "ok" | "degraded";
+  checked_at: string;
+  cached: boolean;
+  llm: AiDependencyStatus;
+  embedding: AiDependencyStatus;
+};
+
 /** 当前登录账号。**没有 password_hash** —— 后端也不该给。 */
 export type Account = {
   id: string;
@@ -587,6 +607,7 @@ export type BudgetTransaction = {
 export const api = {
   live: () => request<{ status: string }>("/health/live"),
   ready: () => request<HealthReady>("/health/ready"),
+  aiStatus: () => request<AiStatus>("/health/ai"),
 
   // 认证（M3）。令牌在 httpOnly Cookie 里，前端**读不到也不算不碰**。
   me: () => request<Account>("/api/v1/auth/me"),
