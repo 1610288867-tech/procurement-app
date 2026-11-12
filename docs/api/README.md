@@ -5,7 +5,7 @@
 >
 > 交互式文档：后端跑起来后 <http://127.0.0.1:8000/docs>（OpenAPI 自动生成）
 >
-> **实测规模**：**73 条路径 / 84 个操作**（`app.openapi()["paths"]`，2026-11-09 实测）
+> **实测规模**：**74 条路径 / 85 个操作**（`app.openapi()["paths"]`，2026-11-12 实测；H-003 加 `/health/ai`）
 >
 > 最后核实：2026-11-12（补知识库上传/重试审计；批次 A2/A3 + H-002）
 
@@ -30,7 +30,7 @@
 
 | 分组 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
-| `GET /health/live`、`/health/ready`、`/health/db` | 存活 / 就绪 / 数据库版本 | 否 | ✅ M0 |
+| `GET /health/live`、`/health/ready`、`/health/db`、`/health/ai` | 存活 / 就绪 / 数据库版本 / **AI 依赖就绪**（公开；只回布尔/模型名/枚举原因，不含 URL/密钥；30s 缓存） | 否 | ✅ M0 / H-003 |
 | `POST /api/v1/auth/login` | 登录（下发 httpOnly Cookie） | 否 | ✅ M3 |
 | `POST /api/v1/auth/refresh`、`/logout`、`GET /me` | 刷新、登出、当前账号 | 登录 | ✅ M3 |
 
