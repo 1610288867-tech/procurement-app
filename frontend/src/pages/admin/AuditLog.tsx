@@ -59,6 +59,8 @@ const ACTION_LABEL: Record<string, string> = {
   USER_CREATE: "新建账号",
   KNOWLEDGE_DOC_ARCHIVE: "停用制度",
   KNOWLEDGE_DOC_RESTORE: "恢复制度",
+  KNOWLEDGE_DOC_UPLOAD: "上传制度",
+  KNOWLEDGE_DOC_RETRY: "重新处理制度",
 };
 
 const TARGET_LABEL: Record<string, string> = {
@@ -139,7 +141,7 @@ export default function AdminAuditLog() {
     <div data-testid="admin-audit">
       <PageHeader
         title="审计日志"
-        description="谁改了预算、审批策略、供应商、账号。只追加，不提供编辑或删除。"
+        description="谁改了预算、审批策略、供应商、账号，或上传/重试/停用/恢复制度。只追加，不提供编辑或删除。"
         breadcrumb={[
           { label: "首页", to: "/" },
           { label: "管理员" },
@@ -149,7 +151,8 @@ export default function AdminAuditLog() {
 
       <HintNote>
         `request_events` 只记申请状态，`denied_attempts` 只记被拒；这里补的是
-        <strong>成功的管理动作</strong>。`before/after` 是白名单字段，建号审计不含口令。
+        <strong>成功的管理动作</strong>（制度上传/重试记的是“受理成功”，处理结果看文档自身状态）。
+        `before/after` 是白名单字段，建号审计不含口令。
       </HintNote>
 
       <Card

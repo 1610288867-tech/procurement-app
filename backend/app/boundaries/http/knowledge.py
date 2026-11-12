@@ -147,7 +147,8 @@ def knowledge_coordinator(
 ) -> KnowledgeCoordinator:
     """组装知识库用例的依赖（装配本身在 `coordinators/knowledge`）。
 
-    `audit` 只有管理员停用/恢复文档时会传；问答与 MCP 读路径不写审计。
+    `audit` 只有管理员写入口会传（上传/重试/停用/恢复）；
+    问答与 MCP 读路径不写审计。
     """
     settings = get_settings()
     return build_knowledge_coordinator(
@@ -651,6 +652,7 @@ async def session_messages(
 )
 async def upload_doc(
     user: CurrentUser,
+    request: Request,
     session: SessionDep,
     file: Annotated[UploadFile, File()],
     source_key: Annotated[str, Form()],
@@ -663,10 +665,15 @@ async def upload_doc(
     `source_key` 是"同一份制度"的稳定标识（例如 `procurement-policy`）——
     **改标题不算换制度，改它才算**。同一 `source_key` 下 `version` 不能重复，
     而检索只取"已生效里版本最大的那一版"（否则作废的条文会被一起引出来）。
+
+    审计（H-002）记的是**受理成功**：文档行已建、可重试；之后处理失败（502）
+    不会撤销这条审计，也不会再补一条“处理失败”。
     """
     raw = await file.read()
     content_type = file.content_type or "application/octet-stream"
-    body = await knowledge_coordinator(session).upload_doc(
+    body = await knowledge_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).upload_doc(
         actor_id=user.id,
         source_key=source_key,
         title=title,
@@ -720,13 +727,23 @@ async def list_chunks(doc_id: uuid.UUID, session: SessionDep) -> list[ChunkOut]:
         502: {"description": "重新处理仍然失败（原因会写回文档）"},
     },
 )
-async def retry_doc(doc_id: uuid.UUID, session: SessionDep) -> DocOut:
+async def retry_doc(
+    doc_id: uuid.UUID,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> DocOut:
     """只重跑**处理**，不重新上传：原文已经归一化存在 `knowledge_docs.content` 里。
 
     失败原因写回文档（`failure_reason`），所以即使这个请求报 502，
     管理页刷新后仍然看得到"为什么还是不行"。
+
+    审计（H-002）记的是**认领成功**（`FAILED → PENDING` 的条件更新赢了一次）：
+    两个管理员同时点，只有真正拿到工作的那个留痕。
     """
-    body = await knowledge_coordinator(session).retry_doc(doc_id=doc_id)
+    body = await knowledge_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).retry_doc(doc_id=doc_id)
     return DocOut.model_validate(body)
 
 

@@ -591,6 +591,33 @@ async def test_failed_upload_stays_visible_and_retry_makes_it_ready(
     assert "测试伪造" in row["failure_reason"]
     assert row["chunk_count"] == 0
 
+    # ⑤ 审计口径（H-002）：处理失败**不影响“受理”审计** —— 文档行已建、可重试。
+    #    `after.status` 是受理时的 PENDING（不是最终的 FAILED），这是有意的。
+    upload_logs = (
+        await world.admin_client.get(
+            "/api/v1/admin/audit",
+            params={"action": "KNOWLEDGE_DOC_UPLOAD", "target_id": row["id"]},
+        )
+    ).json()
+    assert upload_logs["total"] == 1
+    upload_log = upload_logs["items"][0]
+    assert upload_log["before"] is None
+    assert upload_log["after"]["status"] == "PENDING"
+    assert upload_log["after"]["source_key"] == world.source_key
+    assert upload_log["request_id"]
+    assert "测试伪造" not in str(upload_log["after"]), "处理失败原因不属于“受理”审计"
+
+    # 同一版再传一次：409 且**不新增**受理审计（没有建行就没有受理）
+    duplicate = await upload(world, version=1)
+    assert duplicate.status_code == 409, duplicate.text
+    upload_logs = (
+        await world.admin_client.get(
+            "/api/v1/admin/audit",
+            params={"action": "KNOWLEDGE_DOC_UPLOAD", "target_id": row["id"]},
+        )
+    ).json()
+    assert upload_logs["total"] == 1
+
     # ③ 故障还没恢复：重试仍然失败，但记录必须留着、原因要更新
     still_broken = await world.admin_client.post(
         f"/api/v1/admin/knowledge-docs/{row['id']}/retry"
@@ -603,6 +630,20 @@ async def test_failed_upload_stays_visible_and_retry_makes_it_ready(
     assert row_again["status"] == "FAILED"
     assert "测试伪造" in row_again["failure_reason"]
 
+    # 重试也留痕：`before` 保留失败原因（重试成功后会清空），`after` 是认领后的 PENDING
+    retry_logs = (
+        await world.admin_client.get(
+            "/api/v1/admin/audit",
+            params={"action": "KNOWLEDGE_DOC_RETRY", "target_id": row["id"]},
+        )
+    ).json()
+    assert retry_logs["total"] == 1
+    retry_log = retry_logs["items"][0]
+    assert retry_log["before"]["status"] == "FAILED"
+    assert "测试伪造" in retry_log["before"]["failure_reason"]
+    assert retry_log["after"]["status"] == "PENDING"
+    assert retry_log["after"]["failure_reason"] is None
+
     # ④ 恢复后重试 → READY
     monkeypatch.setattr(knowledge_boundary, "_embedder", lambda: LocalHashEmbedding())
     retried = await world.admin_client.post(
@@ -613,6 +654,15 @@ async def test_failed_upload_stays_visible_and_retry_makes_it_ready(
     assert body["status"] == "READY"
     assert body["chunk_count"] >= 1
     assert body["failure_reason"] is None
+
+    # 第二次重试也各留一条：审计记“受理”，不记“处理结果”
+    retry_logs = (
+        await world.admin_client.get(
+            "/api/v1/admin/audit",
+            params={"action": "KNOWLEDGE_DOC_RETRY", "target_id": row["id"]},
+        )
+    ).json()
+    assert retry_logs["total"] == 2
 
 
 async def test_retry_only_accepts_failed_docs_and_requires_admin(world: World) -> None:
@@ -626,6 +676,15 @@ async def test_retry_only_accepts_failed_docs_and_requires_admin(world: World) -
     )
     assert conflict.status_code == 409, conflict.text
     assert "只有失败" in conflict.json()["error"]["message"]
+
+    # 没认领成功就不该有重试审计（H-002：审计只记“受理成功”）
+    retry_logs = (
+        await world.admin_client.get(
+            "/api/v1/admin/audit",
+            params={"action": "KNOWLEDGE_DOC_RETRY", "target_id": doc_id},
+        )
+    ).json()
+    assert retry_logs["total"] == 0
 
     missing = await world.admin_client.post(
         f"/api/v1/admin/knowledge-docs/{uuid.uuid4()}/retry"

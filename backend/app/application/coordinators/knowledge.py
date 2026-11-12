@@ -102,7 +102,7 @@ from app.domain.retrieval_fusion import (
 )
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat
-from app.infrastructure.records.knowledge import DOC_FAILED
+from app.infrastructure.records.knowledge import DOC_FAILED, DOC_PENDING
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 
 #: 与 `app/main.py` 用同一个 logger 名（`procurement`）——
@@ -464,8 +464,9 @@ class KnowledgeCoordinator:
         #: 这个默认值让"加了 Agent"这件事可以被逐层接上，而不是一次性改完所有装配点。
         self._purchase = purchase
         self._approval = approval
-        #: 知识库文档审计（批次 A3）：只有管理员入口会注入。
-        #: 上传/重试目前**不写**审计；停用/恢复写（它们改变“哪些制度参与检索”）。
+        #: 知识库文档审计（批次 A3 / H-002）：只有管理员写入口会注入。
+        #: 上传/重试写“**受理成功**”审计（与建行 / 认领同一事务）；
+        #: 停用/恢复写（它们改变“哪些制度参与检索”）。
         self._audit = audit
         #: Agent 运行记录（M12++）。**用请求那个会话** —— `agent_runs.session_id`
         #: 外键指向 `chat_sessions`，而那个会话行是 `_prepare` 在同一次请求里
@@ -580,6 +581,17 @@ class KnowledgeCoordinator:
                 embedding_model=self._embedder.name,
                 uploaded_by=actor_id,
             )
+            # H-002：审计与「建行 + PENDING 提交」**同一事务**（受理成功就留痕）。
+            # 处理失败（502）时这条审计仍然成立 —— 它记的是“受理”，不是“处理结果”；
+            # `after.status` 也如实是受理时的 PENDING，不是最终 READY/FAILED。
+            if self._audit is not None:
+                await self._audit.record(
+                    action="KNOWLEDGE_DOC_UPLOAD",
+                    target_type="knowledge_doc",
+                    target_id=str(doc.id),
+                    before=None,
+                    after=_doc_snapshot(doc),
+                )
             # **先把 PENDING 提交，再去切分/算向量。** 原先两件事在同一个事务里，
             # 失败时连同文档行一起回滚 —— 管理页看到的是"上传失败"，但库里
             # 一条记录都没有，于是「显示失败原因」和「重试」都无从下手（实测：
@@ -632,8 +644,21 @@ class KnowledgeCoordinator:
             raise ConflictError("这份文档已停用；先恢复，再重新处理")
         if doc.status != DOC_FAILED:
             raise ConflictError(f"只有失败的文档可以重新处理；这份当前是 {doc.status}")
+        # 快照要在**认领之前**取：认领会把 `failure_reason` 清空
+        # （`claim_failed_doc` 的 values 里写着），之后就查不到“为什么失败”了。
+        before = _doc_snapshot(doc)
         if not await self._knowledge.claim_failed_doc(doc_id):
             raise ConflictError("这份文档刚刚被其他人重新处理了，请刷新后再看")
+        # H-002：审计与「认领（FAILED → PENDING）」同事务；没认领成功就没有这条审计。
+        # 之后处理再失败也不补记 —— 口径是“受理成功才审计”，处理结果看文档自身状态。
+        if self._audit is not None:
+            await self._audit.record(
+                action="KNOWLEDGE_DOC_RETRY",
+                target_type="knowledge_doc",
+                target_id=str(doc_id),
+                before=before,
+                after={**before, "status": DOC_PENDING, "failure_reason": None},
+            )
         await self._uow.commit()
 
         text = doc.content
@@ -2254,7 +2279,12 @@ class KnowledgeCoordinator:
 
 
 def _doc_snapshot(doc: Any) -> dict[str, Any]:
-    """审计用白名单：只记“哪一版、什么状态、用不用”，不记全文。"""
+    """审计用白名单：只记“哪一版、什么状态、用不用、为什么失败”，不记全文。
+
+    `failure_reason` 是 H-002 加的：重试成功后 `mark_ready` / `claim_failed_doc`
+    会把它清空，不留在审计里就等于“失败原因永久丢失”。它是异常消息（最多 500 字），
+    不含制度正文，也不含用户提供的文件名。
+    """
     return {
         "id": str(doc.id),
         "source_key": doc.source_key,
@@ -2264,6 +2294,7 @@ def _doc_snapshot(doc: Any) -> dict[str, Any]:
         "active": bool(doc.active),
         "effective_from": doc.effective_from.isoformat(),
         "embedding_model": doc.embedding_model,
+        "failure_reason": doc.failure_reason,
     }
 
 

@@ -229,25 +229,39 @@ async def _cleanup_knowledge_prefix(prefix: str, dry_run: bool) -> int:
         print(f"前缀={prefix}{'（空跑）' if dry_run else ''}  匹配到制度文档 {len(doc_ids)} 份")
         for row in rows:
             print(f"    {row.source_key} v{row.version} {row.status}")
-        if dry_run or not doc_ids:
+        if dry_run:
             return 0
 
         counts: dict[str, int] = {}
-        counts["片段"] = (
+        # H-002：上传/重试审计的目标是文档 UUID、没有 code 可认，按快照里的
+        # `source_key` 认同一前缀。放在 `doc_ids` 判空**之前**：文档可能已经被
+        # 上一步删掉，而审计行还在（审计只追加，不会自己消失）。
+        counts["审计"] = (
             await session.execute(
-                delete(KnowledgeChunkRecord).where(
-                    KnowledgeChunkRecord.doc_id.in_(doc_ids)
+                delete(AuditLogRecord).where(
+                    AuditLogRecord.after["source_key"].astext.like(pattern)
                 )
             )
         ).rowcount or 0
-        counts["文档"] = (
-            await session.execute(
-                delete(KnowledgeDocRecord).where(KnowledgeDocRecord.id.in_(doc_ids))
-            )
-        ).rowcount or 0
+        if doc_ids:
+            counts["片段"] = (
+                await session.execute(
+                    delete(KnowledgeChunkRecord).where(
+                        KnowledgeChunkRecord.doc_id.in_(doc_ids)
+                    )
+                )
+            ).rowcount or 0
+            counts["文档"] = (
+                await session.execute(
+                    delete(KnowledgeDocRecord).where(KnowledgeDocRecord.id.in_(doc_ids))
+                )
+            ).rowcount or 0
         # 引用这些片段的条款不会被挡住：`clauses.source_chunk_id` 是 SET NULL
         await session.commit()
-        print(f"  已删除：{{'片段': {counts['片段']}, '文档': {counts['文档']}}}")
+        print(
+            f"  已删除：{{'片段': {counts.get('片段', 0)}, "
+            f"'文档': {counts.get('文档', 0)}, '审计': {counts['审计']}}}"
+        )
 
         removed = 0
         # 落盘原文交给**对象存储的 `delete()`**，不在脚本里重算路径。
@@ -278,6 +292,13 @@ async def _cleanup_test_audit(session: AsyncSession, *, dry_run: bool) -> int:
         AuditLogRecord.after["code"].astext.like("TDEP-%"),
         AuditLogRecord.after["code"].astext.like("TSUP-%"),
         AuditLogRecord.after["username"].astext.like("t-%"),
+        # H-002：知识库上传/重试审计的目标是文档 UUID、没有 code 可认，
+        # 用快照里的 `source_key` 认测试语料（与 `KNOWLEDGE_SOURCE_PREFIXES` 同一口径）。
+        # `EVAL%` 池由 `knowledge_eval.py` 自己清，不在这里重复。
+        *[
+            AuditLogRecord.after["source_key"].astext.like(prefix)
+            for prefix in KNOWLEDGE_SOURCE_PREFIXES
+        ],
         # 预算审计的 target 是 UUID，没有 code 可认；用"目标预算已不存在"判孤儿。
         # 演示预算还在 → 它的审计保留。
         (

@@ -84,6 +84,7 @@ from app.domain.retrieval_metrics import (  # noqa: E402
     summarize_retrieval,
     top1_accuracy,
 )
+from app.infrastructure.records.audit import AuditLogRecord  # noqa: E402
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord  # noqa: E402
 from app.infrastructure.records.knowledge import (  # noqa: E402
     ChatMessageRecord,
@@ -143,6 +144,14 @@ async def purge_previous_evals() -> int:
             KnowledgeDocRecord.source_key.like("EVAL%")
         )
         count = len(list((await session.scalars(doc_ids)).all()))
+        # H-002：上传/重试现在会写 `audit_logs`。测试语料的审计行必须与文档一起清，
+        # 否则每跑一次门禁就往审计页加十几条噪声（审计只追加，不会自己消失）。
+        # 判据与文档清理一致：`source_key` 以 `EVAL` 开头。
+        await session.execute(
+            delete(AuditLogRecord).where(
+                AuditLogRecord.after["source_key"].astext.like("EVAL%")
+            )
+        )
         if count:
             await session.execute(
                 delete(KnowledgeChunkRecord).where(
@@ -154,7 +163,7 @@ async def purge_previous_evals() -> int:
                     KnowledgeDocRecord.source_key.like("EVAL%")
                 )
             )
-            await session.commit()
+        await session.commit()
         return count
 
 
@@ -190,6 +199,11 @@ async def purge(user_id: uuid.UUID) -> None:
         )
         await session.execute(
             delete(ChatSessionRecord).where(ChatSessionRecord.user_id == user_id)
+        )
+        await session.execute(
+            delete(AuditLogRecord).where(
+                AuditLogRecord.after["source_key"].astext.like("EVAL%")
+            )
         )
         await session.execute(
             delete(KnowledgeChunkRecord).where(KnowledgeChunkRecord.doc_id.in_(doc_ids))
