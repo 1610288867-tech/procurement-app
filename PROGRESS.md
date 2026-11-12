@@ -8,7 +8,7 @@
 > [docs/history/PROGRESS-M0-M11-全文-2026-10-14.md](docs/history/PROGRESS-M0-M11-全文-2026-10-14.md)。
 > 当前状态速查在 [NOW.md](NOW.md)；真债与风险在 [RISKS.md](RISKS.md)。
 >
-> 最后更新：2026-11-09（**批次 A 可演示底座完成**：A1 演示数据 + A2 审计日志 + A3 知识库停用/恢复；阶段 12 已收尾；阶段 10 等服务器/域名）
+> 最后更新：2026-11-12（**H-002 知识库上传/重试审计完成**；阶段 10 等服务器/域名）
 
 ## 进度总览
 
@@ -48,6 +48,38 @@
 | 阶段 11 | Prompt 版本化 / A-B | ✅ 完成（V1 默认、V2 负结果；逐条见下） | 2026-11-06 |
 | 阶段 12 | 小债清理 | ✅ 完成（12.3 选 B；12.4 人工暂缓、CDP 辅助已做） | 2026-11-09 |
 | **批次 A** | 可演示底座（A1 端到端演示数据 + A2 管理动作审计 + A3 知识库停用/恢复） | ✅ 完成（12 条全状态 DEMO- 数据；`audit_logs` + `/admin/audit`；知识库 `active` 停用/恢复；952 passed / 浏览器 25/25） | 2026-11-09 |
+| **H-001** | 部分退款请求级幂等 + 业务/幂等状态原子提交 | ✅ 完成（958 passed；退款专项 10/10；前端 36 passed；14 步回归退出码 0） | 2026-11-12 |
+| **H-002** | 知识库上传/重试管理审计（受理成功 + `failure_reason` 快照 + 测试语料审计清理） | ✅ 完成（958 passed；知识库/审计专项 33 passed；14 步回归退出码 0） | 2026-11-12 |
+
+## H-001 · 部分退款原子幂等 ✅
+
+| 验收项 | 证据 |
+| --- | --- |
+| 退款强制 `Idempotency-Key`，缺失 422 | `backend/tests/test_api_payments.py::test_refund_requires_idempotency_key` |
+| 同键同载荷只退一次并返回首个响应 | `test_same_refund_key_replays_without_another_refund` |
+| 同键不同载荷 409 | `test_same_refund_key_with_different_payload_is_409` |
+| 不同键允许独立部分退款 | `test_different_refund_keys_allow_independent_partial_refunds` |
+| 同键并发只执行一次 | `test_concurrent_same_refund_key_executes_once` |
+| 幂等完成失败时退款与预算回滚 | `test_refund_business_rolls_back_when_idempotency_completion_fails` |
+| 前端发送请求头 | `frontend/src/api/fulfillment.test.ts` |
+| 完整回归 | 2026-11-12：`.\scripts\回归验收.ps1` 退出码 0；958 passed；门禁 113 条 |
+
+## H-002 · 知识库上传/重试管理审计 ✅
+
+| 验收项 | 证据 |
+| --- | --- |
+| 上传受理即留痕，处理失败（502）不撤销 | `test_failed_upload_stays_visible_and_retry_makes_it_ready`：UPLOAD 审计 `before=None`、`after.status=PENDING`、`request_id` 非空 |
+| 同版本重复上传 409 不留痕 | 同上：`KNOWLEDGE_DOC_UPLOAD` 仍为 1 条 |
+| 重试认领成功才留痕 | 同上：`KNOWLEDGE_DOC_RETRY` 的 `before.status=FAILED`、`before.failure_reason` 保留、`after.status=PENDING` |
+| 非 `FAILED` 重试 409 不留痕 | `test_retry_only_accepts_failed_docs_and_requires_admin`：RETRY 审计 0 条 |
+| 审计与业务同事务 | `upload_doc` / `retry_doc` 在 commit 前调 `AuditTrail.record()`；审计写失败则动作回滚 |
+| 测试语料不污染审计 | `knowledge_eval.py` / `testdata_cleanup.py` 按 `source_key` 前缀清 UPLOAD/RETRY 审计行 |
+| 完整回归 | 2026-11-12：`.\scripts\回归验收.ps1` 退出码 0；958 passed；门禁 113 条 |
+
+> 回归期间 `m11-知识库实测` 的验收 5/6 各偶发红过一次（模型走 Agent / 回答延迟）。
+> **验收 5/6 均已修**（2026-11-12）：6 = 等 `chat-turn[data-status=done]` + 消息接口有界轮询；
+> 5 = 断言结构化事实（离线固定话术 / 在线拒答语义 + 引用编号真实）。m11 连续三轮 **6/6**。
+> 判据见 [RISKS.md](RISKS.md) 第五节。
 
 ## 工程级完成 · 阶段计划（M13–M18，2026-10-17 定）
 

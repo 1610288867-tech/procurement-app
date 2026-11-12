@@ -6,7 +6,7 @@
 > 还没做的（重排检索、MCP、任务规划等）在 [RISKS.md](RISKS.md) 与 [NOW.md](NOW.md)，
 > 不在本文件。原文出处在证据表里给出，便于追溯当时的完整上下文。
 >
-> 最后核实：2026-10-31（第一节"已知真债"、第六节 MCP 口径、配置项数已按代码更新；其余决策未变）
+> 最后核实：2026-11-12（六·十八补 H-002：知识库上传/重试也已写审计；此前 2026-10-31 的第一节/第六节 MCP 口径/配置项数更新仍有效）
 
 ## 一、架构与分层
 
@@ -292,11 +292,12 @@
 | **`active` 布尔 + `archive_reason` / `archived_at`** | `status` 描述“处理到哪一步”（PENDING/READY/FAILED），停用描述“现在用不用”。塞进同一个枚举会让“已就绪但停用”和“处理失败”混在一起 | 列表要同时显示两个维度；管理员需要理解“已停用”不等于“失败” |
 | **停用只退出检索，不删原文/片段/切分记录** | 错的是“这一版被引用”，不是“这份文件不该留”。保留原文才能恢复、复核、追责 | 磁盘与片段继续占位；容量治理仍是独立问题 |
 | **允许恢复，且停用最高版本时较低版本自动回到检索** | 只停用不能恢复会制造第二个死胡同；`current_doc_ids` 的 `DISTINCT ON` 在过滤 `active` 后天然会选下一版 | 恢复 = 重新参与检索，不重算向量；如果原版本已被后续上传覆盖，恢复的是该版本本身 |
-| **停用/恢复写审计，上传/重试暂不写** | 停用/恢复改变“哪些制度参与检索”，必须有痕迹；上传/重试的审计要改 `upload_doc` 的两段事务，留作后续小补 | 审计页目前能看到停用/恢复，看不到“谁传了哪一版” |
+| **停用/恢复写审计；上传/重试也已写审计（H-002，2026-11-12）** | 停用/恢复改变“哪些制度参与检索”，必须有痕迹；上传/重试记“受理成功”，挂在**建行 / 认领的提交处**，不需要把两段事务合并 | 上传处理失败（502）仍会留受理审计；422/409 不留痕（与 `audit_logs`「成功动作」口径一致） |
 
-**证据**：`backend/app/application/coordinators/knowledge.py` 的 `archive_doc` / `restore_doc`；
+**证据**：`backend/app/application/coordinators/knowledge.py` 的 `upload_doc` / `retry_doc` /
+`archive_doc` / `restore_doc`；`backend/tests/test_api_knowledge.py` 的失败上传与重试用例；
 `backend/app/infrastructure/repositories/knowledge_repo.py` 的 `current_doc_ids`；
-`PROGRESS.md` 批次 A3。
+`PROGRESS.md` 批次 A3 与 H-002。
 
 ## 七、范围决定（明确**不做**什么）
 

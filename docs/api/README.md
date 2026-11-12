@@ -7,7 +7,7 @@
 >
 > **实测规模**：**73 条路径 / 84 个操作**（`app.openapi()["paths"]`，2026-11-09 实测）
 >
-> 最后核实：2026-11-09（补审计日志、知识库停用/恢复入口；批次 A2/A3）
+> 最后核实：2026-11-12（补知识库上传/重试审计；批次 A2/A3 + H-002）
 
 ## 一、通用约定
 
@@ -15,7 +15,7 @@
 | --- | --- |
 | 前缀 | 业务接口全在 `/api/v1/`；健康检查在 `/health/` |
 | 认证 | **JWT 双令牌放 httpOnly Cookie**（access 15 分钟 / refresh 7 天，`Path` 限定到 `/api/v1/auth/refresh`） |
-| 幂等 | 写操作统一带 `Idempotency-Key`；**同键同载荷重放**，**同键不同载荷 → 409** |
+| 幂等 | 关键可重试写操作使用 `Idempotency-Key`；**同键同载荷重放**，**同键不同载荷 → 409** |
 | 乐观锁 | 并发编辑以响应里的 `version` 为准，冲突返回 **409** |
 | 错误体 | 固定形状（见下） |
 | 权限 | 两层：接口级 `require_roles`（401/403）+ 数据级范围写进 `WHERE`（404）。详见 [../domain/权限矩阵.md](../domain/权限矩阵.md) |
@@ -81,7 +81,7 @@
 | `GET /api/v1/payments/queue` | 待付款队列（状态 = `INVOICED`） | **`FINANCE`** | ✅ 8.3 |
 | `POST /api/v1/requests/{id}/payments` | 创建付款单（`PENDING`，幂等；只校验"已收票 + 有有效发票"，**不跑匹配**） | **`FINANCE`** | ✅ 8.4 |
 | `POST /api/v1/payments/{id}/pay` | **执行付款**（触发三单匹配；条件更新抢付款权 → `SPEND` + `RELEASE` 两笔流水） | **`FINANCE`** | ✅ 8.4 |
-| `POST /api/v1/payments/{id}/refunds` | **退款冲正**（支持部分退：`refunded_fen` 累计，退满才 `REFUNDED`；幂等） | **`FINANCE`** | ✅ M16.2 |
+| `POST /api/v1/payments/{id}/refunds` | **退款冲正**（支持部分退：`refunded_fen` 累计，退满才 `REFUNDED`）；**必须带 `Idempotency-Key`**，业务结果与幂等完成状态原子提交 | **`FINANCE`** | ✅ M16.2 / H-001 |
 | `POST /api/v1/payments/{id}/fail` | 标记付款失败（`FAILED` 保留痕迹，**允许重新发起**） | **`FINANCE`** | ✅ 8.4 |
 | `GET /api/v1/payments/{id}`、`/api/v1/requests/{id}/payments` | 付款单详情 / 列表（含失败的尝试） | 登录 + 数据可见 | ✅ 8.4 |
 | `POST /api/v1/requests/{id}/close` | 归档（`PAID → CLOSED`，终态） | **`FINANCE`** | ✅ 8.4 |
@@ -93,8 +93,8 @@
 | `POST /api/v1/chat`、`/api/v1/chat/stream` | 问制度（非流式 / **SSE 流式**） | 登录 | ✅ M11 |
 | `POST /api/v1/chat/confirm-draft` | **确认 Agent 准备的采购申请草稿**（见下） | 登录 | ✅ M12+ |
 | `GET /api/v1/chat/sessions`、`/sessions/{id}/messages` | 我的会话与历史消息（**只列自己的**） | 登录 | ✅ M11 |
-| `POST` / `GET /api/v1/admin/knowledge-docs`、`/{id}/chunks` | 上传制度（切分 + 向量化）、列表、**看切分结果**（排障入口） | **`ADMIN`** | ✅ M11 |
-| `POST /api/v1/admin/knowledge-docs/{id}/retry` | **重新处理失败的文档**（用已存原文重跑切分 + 向量化；非 `FAILED` → 409） | **`ADMIN`** | ✅ 阶段 6.7 |
+| `POST` / `GET /api/v1/admin/knowledge-docs`、`/{id}/chunks` | 上传制度（切分 + 向量化；**受理即写 `KNOWLEDGE_DOC_UPLOAD` 审计**）、列表、**看切分结果**（排障入口） | **`ADMIN`** | ✅ M11 / H-002 |
+| `POST /api/v1/admin/knowledge-docs/{id}/retry` | **重新处理失败的文档**（用已存原文重跑切分 + 向量化；非 `FAILED` → 409；**认领成功即写 `KNOWLEDGE_DOC_RETRY` 审计**） | **`ADMIN`** | ✅ 阶段 6.7 / H-002 |
 | `POST /api/v1/admin/knowledge-docs/{id}/archive` | **停用/归档**（原因必填；退出检索，保留原文/片段；已停用 → 409） | **`ADMIN`** | ✅ 批次 A3 |
 | `POST /api/v1/admin/knowledge-docs/{id}/restore` | **恢复停用文档**（重新参与检索，不重算向量；未停用 → 409） | **`ADMIN`** | ✅ 批次 A3 |
 
@@ -107,7 +107,7 @@
 | `GET /api/v1/admin/clauses` | 条款清单（含确认状态） | **`ADMIN`** | ✅ M15 |
 | `POST /api/v1/admin/clauses/{id}/confirm` | **条款确认**（人确认后才参与核查） | **`ADMIN`** | ✅ M15 |
 | `GET /api/v1/admin/agent-runs`、`/{run_id}` | **Agent 轨迹只读**（列表 + 单步详情；轨迹是证据，无写入口） | **`ADMIN`**（可见范围进 `WHERE`） | ✅ 阶段 4 |
-| `GET /api/v1/admin/audit` | **管理动作审计只读**（预算/策略/供应商/品类/部门/账号的 before/after；只追加） | **`ADMIN`** | ✅ 批次 A2 |
+| `GET /api/v1/admin/audit` | **管理动作审计只读**（预算/策略/供应商/品类/部门/账号/知识库制度（上传/重试/停用/恢复）的 before/after；只追加） | **`ADMIN`** | ✅ 批次 A2 / H-002 |
 
 ### SSE 事件顺序（协议的一部分）
 

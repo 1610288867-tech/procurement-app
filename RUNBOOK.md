@@ -8,7 +8,7 @@
 > **`⚠️ 未执行`** = 命令写法有依据（脚本自身或官方文档），但本次未跑，第一次用请留意输出。
 > **文档里的步骤不构成执行授权** —— 删数据、改环境这类操作仍按 [AGENTS.md](AGENTS.md) 第三章 3.2 节。
 >
-> 最后核实：2026-11-09（2.1 的 14 步清单、浏览器 25 项、2.6 head、`.env` 键数均按实测核对）
+> 最后核实：2026-11-12（H-001/H-002 后完整 14 步回归退出码 0；后端 958 passed）
 
 ## 一、初始化与启动
 
@@ -248,7 +248,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 pytest -m unit                # 纯函数，不连数据库，毫秒级（不带参数的默认档）
 pytest -m integration         # 需要 PostgreSQL 在跑
-pytest -m ""                  # 全量：952 passed
+pytest -m ""                  # 全量：958 passed
 ruff check app tests scripts  # scripts/ 里也有代码
 mypy app --ignore-missing-imports
 
