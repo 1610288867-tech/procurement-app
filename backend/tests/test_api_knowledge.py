@@ -1195,6 +1195,89 @@ async def test_unsupported_citation_content_is_caught_and_recorded() -> None:
         await session.commit()
 
 
+async def test_invented_chapter_reference_is_caught_and_recorded() -> None:
+    """**验收（H-004）：编号真、内容真，但“第几章”编错 → 第三层要报出来并落库。**
+
+    样本来自 2026-10-15 实测：回答写“第四章第三条”，来源在“第二章第三条”。
+    前两层（编号完整性 / 内容支撑性）都会放行，只有结构化指代校验能抓到。
+    """
+    from app.application.coordinators.knowledge import build_knowledge_coordinator
+    from app.domain.grounded_answer import Source as _Source
+    from app.infrastructure.chat_models import LocalExtractiveChat
+    from app.infrastructure.embeddings import LocalHashEmbedding
+    from app.infrastructure.object_store import LocalObjectStore
+
+    class ChapterInventingChat(LocalExtractiveChat):
+        """编号真、原文真，只把“第二章”写成“第四章”。"""
+
+        name = "fake-chapter"
+
+        async def stream(self, *, system_prompt: str, user_prompt: str, sources):  # type: ignore[override]
+            yield "根据[1]中的第四章第三条，采购金额超过十万元的应当公开招标。"
+
+    async with SessionFactory() as session:
+        coordinator = build_knowledge_coordinator(
+            session,
+            object_store=LocalObjectStore("uploads"),
+            chat_model=ChapterInventingChat(),
+            embedder=LocalHashEmbedding(),
+            top_k=5,
+            min_score=0.0,  # 阈值放 0：让“有来源就调模型”这条路一定走通
+        )
+        actor = (await session.scalars(select(UserRecord).limit(1))).one()
+        chat_session = await coordinator._ensure_session(  # noqa: SLF001
+            user_id=actor.id, session_id=None, question="多少钱要招标？"
+        )
+        prepared = {
+            "session": chat_session,
+            "sources": [
+                _Source(
+                    1,
+                    "doc",
+                    "采购管理办法",
+                    1,
+                    0,
+                    "第二章 采购方式\n第三条 采购金额超过十万元的，应当公开招标。",
+                    0.9,
+                )
+            ],
+            "decision": type(
+                "D", (), {"use_model": True, "reason": "测试", "fallback_answer": ""}
+            )(),
+            "user_prompt": "…",
+        }
+        result = await coordinator._finish(  # noqa: SLF001
+            prepared,
+            answer="根据[1]中的第四章第三条，采购金额超过十万元的应当公开招标。",
+        )
+
+    assert any(
+        "第4章" in problem and "第2章" in problem
+        for problem in result["citation_problems"]
+    )
+    assert "来源校验未通过" in result["answer"]
+
+    async with SessionFactory() as session:
+        messages = list(
+            (
+                await session.scalars(
+                    select(ChatMessageRecord)
+                    .where(ChatMessageRecord.session_id == chat_session.id)
+                    .order_by(ChatMessageRecord.seq)
+                )
+            ).all()
+        )
+        assistant = [m for m in messages if m.role == "ASSISTANT"]
+        assert assistant and assistant[-1].citation_problems
+        await session.execute(
+            delete(ChatMessageRecord).where(ChatMessageRecord.session_id == chat_session.id)
+        )
+        await session.execute(
+            delete(ChatSessionRecord).where(ChatSessionRecord.id == chat_session.id)
+        )
+        await session.commit()
+
+
 async def test_chat_quota_returns_429_when_exhausted(world: World) -> None:
     """**验收（M11 增强）：token 配额用完时问答返回 429，而不是继续烧钱。**
 

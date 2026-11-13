@@ -100,6 +100,7 @@ from app.domain.retrieval_fusion import (
     normalize_query,
     reciprocal_rank_fusion,
 )
+from app.domain.structured_reference import check_structured_references
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat
 from app.infrastructure.records.knowledge import DOC_FAILED, DOC_PENDING
@@ -2082,6 +2083,11 @@ class KnowledgeCoordinator:
         if repaired:
             logger.info("引用标记已归一：%s", repaired)
         problems = check_citation_integrity(answer, sources)
+        # H-004：第三层只校验“能被片段证伪”的章条指代；不可验证的会被跳过。
+        # 与编号完整性共用一个 `citation_problems` 列表（不新增表/字段）。
+        problems.extend(
+            problem.message for problem in check_structured_references(answer, sources)
+        )
         support_problems = check_citation_support(answer, sources)
         rate = support_rate(answer, sources)
 
