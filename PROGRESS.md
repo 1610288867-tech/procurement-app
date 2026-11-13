@@ -8,7 +8,7 @@
 > [docs/history/PROGRESS-M0-M11-全文-2026-10-14.md](docs/history/PROGRESS-M0-M11-全文-2026-10-14.md)。
 > 当前状态速查在 [NOW.md](NOW.md)；真债与风险在 [RISKS.md](RISKS.md)。
 >
-> 最后更新：2026-11-12（**H-003 AI 依赖就绪诊断完成**；阶段 10 等服务器/域名）
+> 最后更新：2026-11-13（**H-004 引用结构化指代校验完成**；阶段 10 等服务器/域名）
 
 ## 进度总览
 
@@ -51,6 +51,7 @@
 | **H-001** | 部分退款请求级幂等 + 业务/幂等状态原子提交 | ✅ 完成（958 passed；退款专项 10/10；前端 36 passed；14 步回归退出码 0） | 2026-11-12 |
 | **H-002** | 知识库上传/重试管理审计（受理成功 + `failure_reason` 快照 + 测试语料审计清理） | ✅ 完成（958 passed；知识库/审计专项 33 passed；14 步回归退出码 0） | 2026-11-12 |
 | **H-003** | AI 依赖就绪状态与失败诊断（`/health/ai` + 环境自检卡片；不调用推理） | ✅ 完成（968 passed；前端 44 passed；14 步回归退出码 0） | 2026-11-12 |
+| **H-004** | 引用结构化指代校验（第三层：章/条与片段一致性；不阻断） | ✅ 完成（981 passed；专项 12 unit + 1 integration；14 步回归退出码 0） | 2026-11-13 |
 
 ## H-001 · 部分退款原子幂等 ✅
 
@@ -96,6 +97,22 @@
 
 > **未单列浏览器断言**：给 `浏览器自检.mjs` 加一条会把“25 项”这个契约扩散到 RUNBOOK/README/NOW 与历史快照，
 > 收益（卡片多一行文字）与维护面不成比例；卡片文案与降级分支由 8 条 Vitest 覆盖。
+
+## H-004 · 引用结构化指代校验 ✅
+
+| 验收项 | 证据 |
+| --- | --- |
+| 真实失败样本 | `test_real_invented_chapter_is_reported`：答“第四章第三条”、源“第二章第三条”→ 报“第4章 vs 第2章” |
+| 一致样本 | `test_matching_chapter_and_article_passes` → 不报 |
+| 不可验证跳过 | `test_missing_chapter_marker_is_unverifiable_not_wrong`：片段无章标记 → 不报 |
+| 多来源并集 | `test_union_of_cited_sources`：任一被引来源含声称值即通过 |
+| 外部法规不误报 | `test_other_document_title_is_skipped`：`《招标投标法》第四十条` 不被拿去和来源比对 |
+| 接入与落库 | `test_invented_chapter_reference_is_caught_and_recorded`：`citation_problems` 出现、警告追加、DB 可读 |
+| 离线扫描 | 开发库 7 条带来源的历史回答，0 条被判（样本小，不能据此断言误报率） |
+| 完整回归 | 2026-11-13：14 步退出码 0；**981 passed**；前端 44；浏览器 25/25；窄屏 20/20；m11 6/6；门禁 113 条 |
+
+> **保留边界**：跨句指代不查（v1 只查同句）；片段从章中间开始时判不了章；
+> 不新增表/字段/迁移，问题仍走 `citation_problems`（不阻断）。详见 [REQUIREMENTS.md](REQUIREMENTS.md) 的 H-004 保留边界。
 
 ## 工程级完成 · 阶段计划（M13–M18，2026-10-17 定）
 
