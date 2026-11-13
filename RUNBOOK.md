@@ -311,6 +311,9 @@ cd backend
 .\.venv\Scripts\python.exe scripts\mcp_probe.py           # MCP 只读工具：initialize / tools/list / tools/call（5 项）
 ```
 
+> 评测是**批处理**：脚本登录后把最小提问间隔设为 0（113 条连发不再互相 429），
+> **token 上限不变**；429 重试保留为兜底。见 `knowledge_eval.py` 的 `token_quota.configure`。
+>
 > `shutdown_probe.py` 会**自己起一个 8021 端口的服务**（不碰 8000），跑完自清理；
 > Windows 上进程按优雅停机路径退出时**退出码是 3**（uvicorn 0.54.0 的现状），不是 0 —— 别当成失败。
 >

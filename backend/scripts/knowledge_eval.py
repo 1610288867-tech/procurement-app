@@ -93,6 +93,7 @@ from app.infrastructure.records.knowledge import (  # noqa: E402
     KnowledgeDocRecord,
 )
 from app.infrastructure.security import hash_password  # noqa: E402
+from app.infrastructure.token_quota import token_quota  # noqa: E402
 from app.main import app  # noqa: E402
 
 CASES_FILE = Path(__file__).parent / "eval" / "knowledge_eval_cases.json"
@@ -298,15 +299,10 @@ async def resolve_markers() -> dict[str, list[str]]:
 
 #: 被限流时最多重试几次、每次等多久。
 #:
-#: 问答接口有**最小提问间隔**限流（见 `infrastructure/token_quota.py`），
-#: 而评测脚本是连发的 —— 实测：`F-01` 过、`F-02` 起全被 429 拦，
-#: 27 条里只有 1 条跑通，门禁于是报"指标不适用"。
-#:
-#: 处理方式是"**像真客户端那样**"：拿到 429 就等一拍再试。
-#: **不是无条件 sleep**（那等于把限流当成没发生），
-#: 而是承认它存在并遵守它；被限流的次数会记下来打进报告，
-#: 免得"评测偶尔变慢/变少"没人知道原因。
-#: 生产限流默认 0.35 秒一拍，所以等 0.4 秒足够跨过去。
+#: 评测是**批处理**：113 条连发会撞上 0.35s 的最小提问间隔（见 `token_quota`）。
+#: 本脚本在登录后把**最小间隔**关掉（token 上限不动），所以正常情况下不应再有 429；
+#: 这里保留重试是**兜底**：如果批处理策略被改回去、或换成远程服务，
+#: 仍然“像真客户端那样”等一拍再试，并把次数打进报告（否则“评测变慢”没人知道原因）。
 _RATE_LIMIT_RETRIES = 3
 _RATE_LIMIT_WAIT_SECONDS = 0.45
 #: 这一次评测里被限流（429）拦下的次数，按用例 id 记
@@ -812,6 +808,14 @@ async def run(args: argparse.Namespace) -> int:
             if login.status_code != 200:
                 print(f"登录失败：{login.status_code} {login.text[:200]}")
                 return 1
+
+            # 评测是**批处理客户端**：113 条用例连发，最小提问间隔（0.35s）
+            # 会让几乎每条都先吃一个 429、再等 0.45s 重试 —— 实测 114 次/轮，
+            # 白花 ~50 秒，报告还会被“被限流”刷屏。
+            # 这里只关**最小间隔**，**token 上限（成本护栏）不动**；
+            # 限流本身仍由集成测试与真实服务守着（`token_quota` 的 429 用例）。
+            token_quota.configure(min_interval_seconds=0.0)
+            print("评测批次：已关闭最小提问间隔（0.35s）；token 上限不变")
 
             await upload_documents(client, data["documents"])
             marker_to_chunk = await resolve_markers()
