@@ -119,8 +119,17 @@ if (Test-DockerEngine) {
 # 通过仓库根目录的薄封装起库，与 README 里的命令走同一条路径
 Push-Location $repoRoot
 try {
+    # migrate 与 api 是两个独立镜像。只更新 api 会在迁移变更后留下旧
+    # migrate 镜像，表现为 Can't locate revision identified by '<新的 head>'。
+    docker compose build migrate api
+    if ($LASTEXITCODE -ne 0) { throw "api/migrate 镜像构建失败。" }
+
     docker compose up -d
-    if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败。" }
+    if ($LASTEXITCODE -ne 0) {
+        # 失败原因通常只在 migrate 容器日志里；先打出来，避免只看到 exit 255。
+        docker compose logs --no-color --tail 200 migrate
+        throw "docker compose up 失败。"
+    }
 } finally {
     Pop-Location
 }

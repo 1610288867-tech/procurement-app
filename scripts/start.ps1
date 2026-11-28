@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     启动前后端（各开一个新窗口），并验证它们真的起来了。
 
@@ -64,6 +64,32 @@ $startWeb = -not $ApiOnly
 function Test-PortBusy {
     param([Parameter(Mandatory)][int]$Port)
     return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+
+function Test-ComposeWebOnPort {
+    <#
+        区分两种 5173：
+        1) 本地 Vite：源码热更新，跳过即可。
+        2) procurement-web-1：Docker 镜像是构建时源码快照，必须重建后再重建容器。
+           否则 start.ps1 会把"端口被旧镜像占用"误判成"前端已经在跑"。
+    #>
+    param([Parameter(Mandatory)][int]$Port)
+    $line = docker ps --filter 'name=procurement-web-1' --format '{{.Names}} {{.Ports}}' 2>$null
+    return ($LASTEXITCODE -eq 0 -and $line -match [regex]::Escape(":$Port->"))
+}
+
+function Update-ComposeWebImage {
+    Write-Host "      5173 由 procurement-web-1 占用；重建 web 镜像并更新容器…"
+    Push-Location $repoRoot
+    try {
+        docker compose build web
+        if ($LASTEXITCODE -ne 0) { throw "web 镜像构建失败。" }
+
+        docker compose up -d --no-deps web
+        if ($LASTEXITCODE -ne 0) { throw "web 容器更新失败。" }
+    } finally {
+        Pop-Location
+    }
 }
 
 function Start-InNewWindow {
@@ -171,7 +197,13 @@ if ($startApi) {
 
 if ($startWeb) {
     if (Test-PortBusy -Port $webPort) {
-        Write-Host "[2/2] 前端已在 $webPort 运行，跳过"
+        if (Test-ComposeWebOnPort -Port $webPort) {
+            Write-Host "[2/2] 前端 5173 由 web 容器占用，先同步最新源码"
+            Update-ComposeWebImage
+            Write-Host "[2/2] 前端容器已按最新源码更新"
+        } else {
+            Write-Host "[2/2] 前端已在 $webPort 运行，跳过"
+        }
     } else {
         Start-InNewWindow -Script 'run-web.ps1'
         Write-Host "[2/2] 前端已在新窗口启动（Vite）"
