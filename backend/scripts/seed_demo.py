@@ -510,6 +510,7 @@ async def _scenario(
             await finance.post(
                 f"/api/v1/payments/{payment['id']}/refunds",
                 json={"amount_fen": payment["amount_fen"], "reason": "演示：全额退款"},
+                headers={"Idempotency-Key": _key()},
             ),
             201,
         )
