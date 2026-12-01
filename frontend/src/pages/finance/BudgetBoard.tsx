@@ -26,11 +26,11 @@ import {
   Card,
   Cell,
   EmptyState,
-  Loading,
   ErrorNote,
   PageHeader,
   Row,
   Table,
+  SkeletonTable,
 } from "../../components/ui";
 
 /** 流水类型的中文名与配色。三类合起来必须能还原预算的每一次变动。 */
@@ -38,12 +38,14 @@ const KIND_LABEL: Record<BudgetTransactionKind, string> = {
   RESERVE: "预留",
   RELEASE: "释放",
   SPEND: "结转",
+  REFUND: "退款",
 };
 
 const KIND_CLASS: Record<BudgetTransactionKind, string> = {
   RESERVE: "bg-hover text-muted",
   RELEASE: "bg-success-bg text-success",
   SPEND: "bg-danger-bg text-danger",
+  REFUND: "bg-success-bg text-success",
 };
 
 /** 使用率的两个阈值：70% 提醒、90% 告警。它们是**界面提醒**，不是业务规则 ——
@@ -60,7 +62,10 @@ function UsageBar({ ratio }: { ratio: number }) {
   return (
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-24 overflow-hidden rounded-full bg-hover">
-        <div className={"h-full " + tone} style={{ width: `${percent}%` }} />
+        <div
+          className={"h-full transition-[width] duration-200 " + tone}
+          style={{ width: `${percent}%` }}
+        />
       </div>
       <span className="font-mono text-xs text-muted">{percent.toFixed(0)}%</span>
     </div>
@@ -103,13 +108,13 @@ export default function BudgetBoard() {
     <>
       <PageHeader
         title="预算看板"
-        description="部门 × 品类的总额 / 已预留 / 已花 / 可用。只读 —— 调整预算请走「预算」管理页。"
+        description="部门 × 品类的总额 / 已预留 / 已花 / 可用。只读 —— 调整预算请走「预算配置」管理页。"
         breadcrumb={[{ label: "首页", to: "/" }, { label: "预算看板" }]}
       />
 
       <Card title="合计">
         <ErrorNote error={budgets.error} />
-        {budgets.isPending && <Loading label="加载预算…" />}
+        {budgets.isPending && <SkeletonTable rows={1} />}
         {budgets.data && (
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {[
@@ -141,9 +146,9 @@ export default function BudgetBoard() {
 
       <Card title={`预算（${rows.length}）`}>
         <ErrorNote error={budgets.error} />
-        {budgets.isPending && <Loading label="加载预算…" />}
+        {budgets.isPending && <SkeletonTable />}
         {budgets.data && rows.length === 0 && (
-          <EmptyState>还没有预算。请先在「预算」管理页配置部门 × 品类的额度。</EmptyState>
+          <EmptyState>还没有预算。请先在「预算配置」管理页配置部门 × 品类的额度。</EmptyState>
         )}
 
         {rows.length > 0 && (
@@ -198,7 +203,7 @@ export default function BudgetBoard() {
 
       <Card title={`预算流水（最近 ${transactions.data?.length ?? 0} 条）`}>
         <ErrorNote error={transactions.error} />
-        {transactions.isPending && <Loading label="加载流水…" />}
+        {transactions.isPending && <SkeletonTable rows={4} />}
 
         {transactions.data && transactions.data.length === 0 && (
           <EmptyState>还没有流水。提交一笔申请后就会出现 RESERVE。</EmptyState>

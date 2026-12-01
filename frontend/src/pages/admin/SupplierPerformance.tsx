@@ -1,8 +1,7 @@
 /** 供应商绩效（管理端，阶段 6.1/6.2）。
  *
- * 三组数：交付（平均/P90 交货天数、超 30 天未收货）、验收（合格数量/下单数量）、
- * 价格（与同行报价的偏离度）。**没有"准时率"** —— 库里没有约定交期字段，
- * 拿 ordered_at 当基准算出来的是"下单到收货"，不是"承诺到收货"，写在页面上会误导人。
+ * 三组数：交付（平均/P90 交货天数、承诺交期准时率、超期未收货）、
+ * 验收（合格数量/下单数量）、价格（与同行报价单价的偏离度）。
  *
  * 这个页面只给采购/财务/管理员：里面有同行报价与中标价的差额，申请人看到等于摊开比价底牌。
  */
@@ -40,6 +39,7 @@ type PerformanceOrder = {
   request_id: string;
   amount_fen: number;
   ordered_at: string;
+  promised_on: string | null;
   received_at: string | null;
   delivery_days: number | null;
 };
@@ -56,6 +56,9 @@ type Performance = {
     p90_days: number | null;
     undelivered_alert_count: number;
   };
+  on_time_delivery_rate: number | null;
+  promised_delivered_count: number;
+  promised_overdue_open_count: number;
   acceptance_rate: number | null;
   accepted_quantity: number;
   ordered_quantity: number;
@@ -112,7 +115,7 @@ export default function AdminSupplierPerformance() {
     <>
       <PageHeader
         title="供应商绩效"
-        description="交付、验收、价格三组数，口径写在每一项下面；没有约定交期字段，所以不提供「准时率」。"
+        description="交付、验收、价格三组数；准时率只统计有承诺交期且已收货的订单。"
         breadcrumb={[{ label: "首页", to: "/" }, { label: "管理员" }, { label: "供应商绩效" }]}
       />
 
@@ -159,10 +162,21 @@ export default function AdminSupplierPerformance() {
                   hint="九成订单在此天数内到货"
                 />
                 <Stat
-                  label="超 30 天未收货"
-                  value={String(data.delivery.undelivered_alert_count)}
+                  label="准时交付率"
+                  value={percent(data.on_time_delivery_rate)}
+                  hint={`${data.promised_delivered_count} 张有承诺交期且已收货`}
+                  tone={
+                    data.on_time_delivery_rate !== null &&
+                    data.on_time_delivery_rate < 0.9
+                      ? "warning"
+                      : "default"
+                  }
+                />
+                <Stat
+                  label="超承诺交期未收货"
+                  value={String(data.promised_overdue_open_count)}
                   hint={`共 ${data.delivery.order_count} 张订单`}
-                  tone={data.delivery.undelivered_alert_count > 0 ? "warning" : "default"}
+                  tone={data.promised_overdue_open_count > 0 ? "warning" : "default"}
                 />
                 <Stat
                   label="验收合格率"
@@ -210,7 +224,15 @@ export default function AdminSupplierPerformance() {
                   caption="供应商订单明细"
                   sticky
                   dense
-                  head={["单号", "订单号", "金额", "下单时间", "收货时间", "交付天数"]}
+                  head={[
+                    "单号",
+                    "订单号",
+                    "金额",
+                    "下单时间",
+                    "承诺交期",
+                    "收货时间",
+                    "交付天数",
+                  ]}
                 >
                   {data.orders.map((order) => (
                     <Row key={order.order_no}>
@@ -222,6 +244,7 @@ export default function AdminSupplierPerformance() {
                       <Cell className="font-mono text-muted">{order.order_no}</Cell>
                       <Cell align="right">{formatFen(order.amount_fen)}</Cell>
                       <Cell className="text-muted">{formatDateTime(order.ordered_at)}</Cell>
+                      <Cell className="text-muted">{formatDate(order.promised_on) ?? "—"}</Cell>
                       <Cell className="text-muted">
                         {order.received_at ? formatDateTime(order.received_at) : "未收货"}
                       </Cell>

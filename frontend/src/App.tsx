@@ -25,9 +25,12 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { BrowserRouter, Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useLogout, useMe } from "./api/hooks/useAuth";
+import { useTodoList } from "./api/hooks/useApprovals";
+import { useRequests } from "./api/hooks/useRequests";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FeedbackProvider } from "./components/Feedback";
 import { canFulfill as canFulfillByRole, canSeeBudgets as canSeeBudgetsByRole } from "./lib/roles";
@@ -45,10 +48,11 @@ const queryClient = new QueryClient({
 });
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  "flex items-center gap-2 rounded-md px-3 py-2 text-sm transition-colors " +
+  "relative flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors duration-150 " +
   (isActive
-    ? "bg-primary font-medium text-primary-fg"
-    : "text-muted hover:bg-hover hover:text-ink");
+    ? "bg-primary font-medium text-primary-fg before:absolute before:left-0 before:top-1/2 before:hidden before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-accent md:bg-sidebar-active md:text-sidebar-fg md:before:block"
+    : "text-body hover:bg-hover hover:text-ink md:bg-transparent md:text-sidebar-muted md:hover:bg-sidebar-active md:hover:text-sidebar-fg") +
+    " focus-visible:outline-sidebar-fg";
 
 /** 导航图标：16px 线性图标，`currentColor` 跟随文字色。
  *  单独抽出来是为了让菜单项只写一次 `<NavItem icon={…}>`，不要每项各画一遍 SVG。 */
@@ -90,17 +94,24 @@ function NavItem({
   to,
   end,
   icon,
+  badge,
   children,
 }: {
   to: string;
   end?: boolean;
   icon?: string;
+  badge?: number;
   children: string;
 }) {
   return (
-    <NavLink to={to} end={end} className={navLinkClass}>
+    <NavLink to={to} end={end} className={navLinkClass} data-nav-to={to}>
       {icon && <Icon name={icon} />}
       {children}
+      {typeof badge === "number" && badge > 0 && (
+        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-white">
+          {badge}
+        </span>
+      )}
     </NavLink>
   );
 }
@@ -108,7 +119,7 @@ function NavItem({
 /** 分组小标题：只占位、不可点（不是 `<a>`，所以自检的菜单项断言不会数到它）。 */
 function NavGroup({ children }: { children: string }) {
   return (
-    <p className="mt-4 hidden px-3 pb-1 text-xs tracking-wide text-faint md:block">
+    <p className="mt-4 hidden shrink-0 px-3 pb-1 text-xs tracking-wide text-sidebar-muted md:block">
       {children}
     </p>
   );
@@ -140,122 +151,171 @@ function Sidebar() {
       (role) => role === "ADMIN" || role === "PROCUREMENT" || role === "FINANCE",
     ),
   );
+  const todo = useTodoList(1, 0, me.isSuccess);
+  const isRequester = canRequest && me.data?.roles.includes("REQUESTER") === true;
+  const drafts = useRequests({ status: "DRAFT", limit: 1, enabled: isRequester });
+
+  const location = useLocation();
+  useEffect(() => {
+    const navPaths = [
+      "/",
+      "/requests",
+      "/approvals/tasks",
+      "/suppliers",
+      "/chat",
+      "/fulfillment",
+      "/budgets",
+      "/admin/categories",
+      "/admin/suppliers",
+      "/admin/budgets",
+      "/admin/knowledge",
+      "/admin/policy-coverage",
+      "/admin/agent-runs",
+      "/admin/audit",
+      "/admin/supplier-performance",
+    ];
+    const activeNavPath = navPaths.find(
+      (path) =>
+        location.pathname === path ||
+        (path !== "/" && location.pathname.startsWith(`${path}/`)),
+    );
+    if (!activeNavPath) return;
+    const escapedPath = CSS.escape(activeNavPath);
+    document
+      .querySelector<HTMLElement>(`[data-nav-to="${escapedPath}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [location.pathname]);
 
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-5 border-line bg-section p-4 md:sticky md:top-0 md:h-screen md:w-64 md:border-r md:p-5">
-      <Link to="/" className="flex items-center gap-3">
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-fg">
-          采
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-ink">
-            企业采购审批
+    <aside className="flex w-full shrink-0 flex-col gap-3 bg-section p-4 md:sticky md:top-0 md:h-screen md:w-64 md:border-r md:border-white/5 md:bg-sidebar md:p-5 md:text-sidebar-fg">
+      <Link
+        to="/"
+        className="flex shrink-0 items-center justify-between gap-3"
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-fg ring-1 ring-white/10">
+            采
           </span>
-          <span className="block text-xs text-muted">本地演示环境</span>
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold text-ink md:text-sidebar-fg">
+              企业采购审批
+            </span>
+            <span className="block text-xs text-muted md:text-sidebar-muted">
+              本地演示环境
+            </span>
+          </span>
         </span>
+        <svg aria-hidden="true" viewBox="0 0 36 12" className="h-3 w-9 shrink-0">
+          <path d="M2 6H34" stroke="var(--color-accent)" strokeOpacity="0.35" strokeWidth="1" />
+          <circle cx="2" cy="6" r="2.5" fill="var(--color-accent)" />
+          <circle cx="18" cy="6" r="1.8" fill="var(--color-sidebar)" stroke="var(--color-accent)" strokeWidth="1" />
+          <circle cx="34" cy="6" r="1.8" fill="var(--color-sidebar)" stroke="var(--color-accent)" strokeWidth="1" />
+        </svg>
       </Link>
 
-      <nav data-testid="app-nav" className="flex flex-wrap gap-1 md:flex-col">
-        {!me.data && <p className="px-3 text-sm text-muted">未登录</p>}
+      <nav
+        data-testid="app-nav"
+        className="relative flex scroll-px-2 gap-1 overflow-x-auto pb-1 after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-6 after:bg-gradient-to-l after:from-section after:to-transparent after:content-[''] after:md:hidden md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto md:overflow-x-visible md:pb-0"
+      >
+        {!me.data && (
+          <p className="shrink-0 px-3 text-sm text-muted md:text-sidebar-muted">未登录</p>
+        )}
         {me.data && (
           <>
             <NavItem to="/" end icon="pulse">
-              环境自检
+              工作台
             </NavItem>
-            {/* 「我的申请」只对有部门的账号显示 —— 没有部门的账号**本来也建不出申请**，
-                给他一个点进去只能看空列表、或者被拦下的入口没有意义。 */}
+            <NavGroup>我的工作</NavGroup>
             {canRequest && (
-              <NavItem to="/requests" icon="doc">
+              <NavItem
+                to="/requests"
+                icon="doc"
+                badge={isRequester ? drafts.data?.total : undefined}
+              >
                 我的申请
               </NavItem>
             )}
-            {/* 「我的待办」**所有人都保留**：审批与部门无关，
-                一个人完全可能既是管理员又是 GM（要审大额单）。 */}
-            <NavItem to="/approvals/tasks" icon="inbox">
+            <NavItem to="/approvals/tasks" icon="inbox" badge={todo.data?.total}>
               我的待办
             </NavItem>
-            <NavItem to="/suppliers" icon="truck">
-              合格供应商
-            </NavItem>
-            {/* M11：制度问答。**不限角色** —— 制度是给所有人看的，
-                放的位置也说明这一点：它在"我的"系列之后、"工作台"之前。 */}
             <NavItem to="/chat" icon="book">
               制度助手
             </NavItem>
-            {/* 「履约工作台」只对三个履约角色显示。判据与路由守卫同源（见上）。
-                放在供应商之后、预算看板之前：它是"每天要做的事"，
-                比只读的看板更靠前。 */}
+
+            <NavGroup>采购协同</NavGroup>
+            <NavItem to="/suppliers" icon="truck">
+              合格供应商
+            </NavItem>
             {canFulfill && (
               <NavItem to="/fulfillment" icon="box">
                 履约工作台
               </NavItem>
             )}
-            {canSeeBudgets && (
-              <NavItem to="/budgets" icon="chart">
-                预算看板
+            {canSeeSupplierPerformance && (
+              <NavItem to="/admin/supplier-performance" icon="truck">
+                供应商绩效
               </NavItem>
             )}
-          </>
-        )}
-        {canSeeSupplierPerformance && (
-          <NavItem to="/admin/supplier-performance" icon="truck">
-            供应商绩效
-          </NavItem>
-        )}
-        {isAdmin && (
-          <>
-            <NavGroup>管理员</NavGroup>
-            <NavItem to="/admin/categories" icon="tag">
-              采购品类
-            </NavItem>
-            <NavItem to="/admin/suppliers" icon="shield">
-              供应商管理
-            </NavItem>
-            <NavItem to="/admin/budgets" icon="wallet">
-              预算
-            </NavItem>
-            {/* M11：知识库是"制度依据"的入口 —— 改它等于改所有回答的依据，
-                所以只在管理员组里出现（与 `/admin/*` 其余项同一口径）。 */}
-            <NavItem to="/admin/knowledge" icon="book">
-              知识库
-            </NavItem>
-            {/* M15：制度落地 = 条款对策略的比对结果。
-                放在管理员组而不是申请人那边：它暴露的是"策略哪里漏了"，
-                那是管理员要修的东西，不是申请人的行动依据。 */}
-            <NavItem to="/admin/policy-coverage" icon="doc">
-              制度落地
-            </NavItem>
-            {/* 阶段 4.2：Agent 轨迹 = 每次提问的完整回放。
-                同样只给管理员：轨迹里有**别人的提问原文**，不是"自己的记录"。 */}
-            <NavItem to="/admin/agent-runs" icon="pulse">
-              Agent 轨迹
-            </NavItem>
-            {/* 批次 A2：管理动作审计。只给管理员 —— 里面是"谁改了预算/策略"。 */}
-            <NavItem to="/admin/audit" icon="shield">
-              审计日志
-            </NavItem>
+
+            {canSeeBudgets && (
+              <>
+                <NavGroup>财务与经营</NavGroup>
+                <NavItem to="/budgets" icon="chart">
+                  预算看板
+                </NavItem>
+              </>
+            )}
+
+            {isAdmin && (
+              <>
+                <NavGroup>系统管理</NavGroup>
+                <NavItem to="/admin/categories" icon="tag">
+                  采购品类
+                </NavItem>
+                <NavItem to="/admin/suppliers" icon="shield">
+                  供应商管理
+                </NavItem>
+                <NavItem to="/admin/budgets" icon="wallet">
+                  预算配置
+                </NavItem>
+                <NavItem to="/admin/knowledge" icon="book">
+                  知识库
+                </NavItem>
+                <NavItem to="/admin/policy-coverage" icon="doc">
+                  制度落地
+                </NavItem>
+                <NavItem to="/admin/agent-runs" icon="pulse">
+                  Agent 轨迹
+                </NavItem>
+                <NavItem to="/admin/audit" icon="shield">
+                  审计日志
+                </NavItem>
+              </>
+            )}
           </>
         )}
       </nav>
 
-      <div className="mt-auto border-t border-line pt-4 text-sm">
+      <div className="mt-auto flex shrink-0 items-center justify-between border-t border-line pt-3 text-sm md:border-white/10">
         {me.data ? (
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <span
               aria-hidden="true"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-card text-xs font-medium text-body"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-xs font-medium text-body md:bg-white/10 md:text-sidebar-fg"
             >
               {me.data.full_name.slice(0, 1)}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-body">{me.data.full_name}</span>
-              <span className="block truncate font-mono text-xs text-faint">
+              <span className="block truncate text-body md:text-sidebar-fg">
+                {me.data.full_name}
+              </span>
+              <span className="block truncate font-mono text-xs text-faint md:text-sidebar-muted">
                 {me.data.roles.join("+")}
               </span>
             </span>
             <button
               type="button"
-              className="shrink-0 rounded-md px-2 py-1 text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-50"
+              className="shrink-0 rounded-lg px-2 py-1 text-muted transition-colors duration-150 hover:bg-hover hover:text-ink disabled:opacity-50 md:text-sidebar-muted md:hover:bg-white/10 md:hover:text-sidebar-fg"
               disabled={logout.isPending}
               onClick={() =>
                 logout.mutate(undefined, {
@@ -269,7 +329,7 @@ function Sidebar() {
         ) : (
           <NavLink
             to="/login"
-            className="inline-block rounded-md px-3 py-2 text-muted hover:bg-hover hover:text-ink"
+            className="inline-block rounded-lg px-3 py-2 text-muted transition-colors duration-150 hover:bg-hover hover:text-ink md:text-sidebar-muted md:hover:bg-white/10 md:hover:text-sidebar-fg"
           >
             登录
           </NavLink>
@@ -281,7 +341,7 @@ function Sidebar() {
 
 /** 路由 → 面包屑与页面名。**只写导航层级，不写业务状态。** */
 const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to: string } }[] = [
-  { match: /^\/$/, label: "环境自检" },
+  { match: /^\/$/, label: "工作台" },
   { match: /^\/requests\/new$/, label: "新建申请", parent: { label: "我的申请", to: "/requests" } },
   { match: /^\/requests\/[^/]+$/, label: "申请详情", parent: { label: "我的申请", to: "/requests" } },
   { match: /^\/requests$/, label: "我的申请" },
@@ -291,29 +351,29 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   { match: /^\/budgets$/, label: "预算看板" },
   // M11：制度问答。**不限角色**（制度是给所有人看的），所以父级是「首页」。
   { match: /^\/chat$/, label: "制度助手" },
-  { match: /^\/admin\/categories$/, label: "采购品类", parent: { label: "管理员", to: "/" } },
-  { match: /^\/admin\/suppliers$/, label: "供应商管理", parent: { label: "管理员", to: "/" } },
-  { match: /^\/admin\/budgets$/, label: "预算", parent: { label: "管理员", to: "/" } },
-  { match: /^\/admin\/knowledge$/, label: "知识库", parent: { label: "管理员", to: "/" } },
+  { match: /^\/admin\/categories$/, label: "采购品类", parent: { label: "系统管理", to: "/" } },
+  { match: /^\/admin\/suppliers$/, label: "供应商管理", parent: { label: "系统管理", to: "/" } },
+  { match: /^\/admin\/budgets$/, label: "预算配置", parent: { label: "系统管理", to: "/" } },
+  { match: /^\/admin\/knowledge$/, label: "知识库", parent: { label: "系统管理", to: "/" } },
   {
     match: /^\/admin\/policy-coverage$/,
     label: "制度落地",
-    parent: { label: "管理员", to: "/" },
+    parent: { label: "系统管理", to: "/" },
   },
   {
     match: /^\/admin\/agent-runs$/,
     label: "Agent 轨迹",
-    parent: { label: "管理员", to: "/" },
+    parent: { label: "系统管理", to: "/" },
   },
   {
     match: /^\/admin\/audit$/,
     label: "审计日志",
-    parent: { label: "管理员", to: "/" },
+    parent: { label: "系统管理", to: "/" },
   },
   {
     match: /^\/admin\/supplier-performance$/,
     label: "供应商绩效",
-    parent: { label: "管理员", to: "/" },
+    parent: { label: "系统管理", to: "/" },
   },
 ];
 
@@ -327,7 +387,7 @@ function TopBar() {
         <Link to="/" className="text-muted transition-colors hover:text-ink">
           首页
         </Link>
-        {current && current.label !== "环境自检" && (
+        {current && current.label !== "工作台" && (
           <>
             <span className="text-faint">/</span>
             {current.parent ? (
@@ -347,7 +407,9 @@ function TopBar() {
       </nav>
 
       <div className="flex items-center gap-3 text-xs text-muted">
-        <span className="rounded-sm bg-section px-2 py-0.5">本地演示 · 合成数据</span>
+        <span className="rounded-full border border-accent/25 bg-accent-bg px-2.5 py-1 text-accent">
+          本地演示 · 合成数据
+        </span>
         <a
           href="http://127.0.0.1:8000/docs"
           target="_blank"
@@ -389,7 +451,7 @@ function Shell() {
           tabIndex={-1}
           className="min-w-0 flex-1 px-6 py-6 md:px-10 md:py-8"
         >
-          <div className="mx-auto max-w-5xl space-y-6">
+          <div key={location.pathname} className="page-enter mx-auto max-w-6xl space-y-6">
             <ErrorBoundary>
               <AppRoutes />
             </ErrorBoundary>

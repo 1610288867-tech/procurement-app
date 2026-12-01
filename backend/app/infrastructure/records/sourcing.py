@@ -35,6 +35,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -76,6 +77,8 @@ class QuotationRecord(Base):
     # 币种：第一版只做人民币，留着列是为了将来多币种时不用改口径
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 选中报价时的定标理由；非最低有效报价必填。
+    selection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # NULL = 长期有效（不是"已过期"）
     valid_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

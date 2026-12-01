@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.records.fulfillment import (
@@ -21,6 +21,7 @@ from app.infrastructure.records.fulfillment import (
     PurchaseOrderLineRecord,
     PurchaseOrderRecord,
 )
+from app.infrastructure.records.purchase import RequestEventRecord
 from app.infrastructure.records.sourcing import QuotationRecord
 
 
@@ -37,10 +38,20 @@ class SupplierPerformanceRepository:
                 PurchaseOrderRecord.order_no,
                 PurchaseOrderRecord.amount,
                 PurchaseOrderRecord.ordered_at,
+                PurchaseOrderRecord.promised_on,
                 GoodsReceiptRecord.received_at,
+                QuotationRecord.amount,
             )
             .outerjoin(
                 GoodsReceiptRecord, GoodsReceiptRecord.order_id == PurchaseOrderRecord.id
+            )
+            .outerjoin(
+                QuotationRecord,
+                and_(
+                    QuotationRecord.request_id == PurchaseOrderRecord.request_id,
+                    QuotationRecord.supplier_id == PurchaseOrderRecord.supplier_id,
+                    QuotationRecord.status == "SELECTED",
+                ),
             )
             .where(PurchaseOrderRecord.supplier_id == supplier_id)
             .order_by(PurchaseOrderRecord.ordered_at.desc())
@@ -53,7 +64,9 @@ class SupplierPerformanceRepository:
                 "order_no": row[2],
                 "amount_fen": row[3],
                 "ordered_at": row[4],
-                "received_at": row[5],
+                "promised_on": row[5],
+                "received_at": row[6],
+                "deal_unit_price_fen": row[7],
             }
             for row in rows
         ]
@@ -99,12 +112,28 @@ class SupplierPerformanceRepository:
         winners = select(PurchaseOrderRecord.request_id).where(
             PurchaseOrderRecord.supplier_id == supplier_id
         )
-        stmt = select(QuotationRecord.request_id, QuotationRecord.amount).where(
-            QuotationRecord.request_id.in_(winners),
-            QuotationRecord.supplier_id != supplier_id,
+        stmt = select(
+            RequestEventRecord.request_id, RequestEventRecord.payload
+        ).where(
+            RequestEventRecord.request_id.in_(winners),
+            RequestEventRecord.event_type == "QUOTATION_AWARDED",
         )
-        rows = (await self._session.execute(stmt)).all()
-        return [{"request_id": row[0], "amount_fen": row[1]} for row in rows]
+        quotes: list[dict[str, Any]] = []
+        for request_id, payload in (await self._session.execute(stmt)).all():
+            effective = payload.get("effective_quotes", [])
+            if not isinstance(effective, list):
+                continue
+            for quote in effective:
+                if not isinstance(quote, dict):
+                    continue
+                if str(quote.get("supplier_id")) == str(supplier_id):
+                    continue
+                amount = quote.get("amount_fen")
+                if isinstance(amount, int) and amount > 0:
+                    quotes.append(
+                        {"request_id": request_id, "amount_fen": amount}
+                    )
+        return quotes
 
 
 __all__ = ["SupplierPerformanceRepository"]

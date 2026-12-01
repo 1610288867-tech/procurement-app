@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from app.domain.enums import DEFAULT_URGENCY, URGENCIES
@@ -38,7 +39,7 @@ MAX_UNIT_PRICE_FEN = 1_000_000_000
 #: 草稿上允许客户端直接改的字段。
 #: **金额与状态不在其中**：前者是算出来的，后者只能由状态迁移改。
 PATCHABLE_FIELDS: frozenset[str] = frozenset(
-    {"title", "reason", "urgency", "form_data", "category_id"}
+    {"title", "reason", "urgency", "form_data", "category_id", "needed_on"}
 )
 
 
@@ -54,6 +55,7 @@ class LineDraft:
     name: str
     spec: str | None
     quantity: int
+    unit: str
     unit_price_fen: int
     amount_fen: int
 
@@ -83,6 +85,10 @@ def parse_line(raw: Mapping[str, Any], line_no: int) -> LineDraft:
     if spec == "":
         spec = None
 
+    unit = str(raw.get("unit") or "").strip()
+    if not unit:
+        raise PurchaseError(f"第 {line_no} 行：单位不能为空")
+
     quantity = _as_int(raw.get("quantity"), f"{line_no} 行：数量")
     if quantity <= 0:
         raise PurchaseError(f"第 {line_no} 行：数量必须大于 0")
@@ -101,6 +107,7 @@ def parse_line(raw: Mapping[str, Any], line_no: int) -> LineDraft:
         name=name,
         spec=spec,
         quantity=quantity,
+        unit=unit,
         unit_price_fen=unit_price,
         amount_fen=quantity * unit_price,
     )
@@ -136,6 +143,61 @@ def parse_urgency(value: Any) -> str:
     if value not in URGENCIES:
         raise PurchaseError(f"urgency 只能是 {' 或 '.join(URGENCIES)}")
     return str(value)
+
+
+def parse_needed_on(value: Any) -> date | None:
+    """需求日期只接受严格 ISO `YYYY-MM-DD`；空值表示未填写。"""
+    if value is None or value == "":
+        return None
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str) or len(value) != 10:
+        raise PurchaseError("需求日期必须使用 YYYY-MM-DD 格式")
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise PurchaseError("需求日期必须使用有效的 YYYY-MM-DD 日期") from exc
+
+
+def validate_form_data(
+    schema: Mapping[str, Any] | None, values: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """按品类 schema 校验动态表单；普通提交与 Agent 草稿共用。"""
+    cleaned = dict(values or {})
+    if "expected_date" in cleaned:
+        raise PurchaseError("expected_date 已废弃，请改用 needed_on")
+    if not schema:
+        return cleaned
+    properties = schema.get("properties", {})
+    if not isinstance(properties, Mapping):
+        raise PurchaseError("品类表单 schema 缺少 properties")
+
+    unknown = set(cleaned) - set(properties)
+    if unknown:
+        raise PurchaseError(f"品类表单包含未知字段：{sorted(unknown)}")
+    required = schema.get("required", [])
+    if not isinstance(required, list):
+        raise PurchaseError("品类表单 required 必须是数组")
+    missing = [name for name in required if name not in cleaned or cleaned[name] in ("", None)]
+    if missing:
+        raise PurchaseError(f"品类表单缺少必填字段：{', '.join(missing)}")
+
+    for name, value in cleaned.items():
+        definition = properties[name]
+        if not isinstance(definition, Mapping):
+            continue
+        kind = definition.get("type")
+        valid = {
+            "string": isinstance(value, str),
+            "integer": isinstance(value, int) and not isinstance(value, bool),
+            "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+            "boolean": isinstance(value, bool),
+        }.get(str(kind), True)
+        if not valid:
+            raise PurchaseError(f"品类表单字段 {name} 的类型应为 {kind}")
+        if kind == "string" and definition.get("format") == "date":
+            parse_needed_on(value)
+    return cleaned
 
 
 def check_submittable(

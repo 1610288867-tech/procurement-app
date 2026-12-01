@@ -50,7 +50,13 @@ ACTOR_ENV = "MCP_ACTOR_USERNAME"
 DEFAULT_ACTOR = "admin"
 
 #: 不暴露给 MCP 客户端的工具（写操作，需要人工确认那一步）。
-EXCLUDED_TOOLS = frozenset({"create_purchase_draft"})
+EXCLUDED_TOOLS = frozenset(
+    {
+        "create_purchase_draft",
+        "list_purchase_categories",
+        "preview_purchase_submission",
+    }
+)
 
 
 def _exposed_specs() -> list[Any]:

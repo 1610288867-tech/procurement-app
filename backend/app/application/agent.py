@@ -481,6 +481,7 @@ async def run_agent(
                 confirmation=(
                     {
                         "action": outcome.payload.get("action"),
+                        "proposal_id": outcome.payload.get("proposal_id"),
                         "draft": outcome.payload.get("draft"),
                         "confirmation_token": outcome.payload.get("confirmation_token"),
                     }

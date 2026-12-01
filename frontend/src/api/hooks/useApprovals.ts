@@ -21,10 +21,12 @@ const TASK = ["approvals", "task"] as const;
 const FLOW = ["approvals", "flow"] as const;
 
 /** 我的待办。后端**只返回当前这一级**：还没轮到的高级别不会出现。 */
-export function useTodoList(limit = 20, offset = 0) {
+export function useTodoList(limit = 20, offset = 0, enabled = true) {
   return useQuery({
     queryKey: [...TODO, { limit, offset }],
     queryFn: () => api.listTodo({ limit, offset }),
+    enabled,
+    staleTime: 15_000,
   });
 }
 

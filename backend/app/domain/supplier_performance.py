@@ -1,16 +1,15 @@
 """供应商绩效的口径（纯函数，M19 / 阶段 6.1）。
 
-============================ 先说清一件事 ============================
-**没有"约定交期"这个字段，所以算不出"准时率"。**
-`purchase_orders` 只有 `ordered_at`，`goods_receipts` 只有 `received_at`：
-两者相减得到的是"实际交付天数"，不是"是否按约定日期交付"。
-要真正的准时率，得先给订单加承诺交期 —— 那是改数据模型的事，
-在此之前用一个看着漂亮的百分比去代替，只会让报表变成传说。
+============================ 交付指标口径 ============================
+`purchase_orders.ordered_at` 与 `goods_receipts.received_at` 相减得到实际交付天数；
+批次 A 已增加 `purchase_orders.promised_on`，因此可以单独计算准时率。
+无承诺交期的订单不参与准时率，历史 NULL 不反推。
 
-所以这里给的是三个**能定义、能复核**的指标：
+这里给出四个**能定义、能复核**的指标：
 - 交付：单数、已收单数、平均与 P90 交付天数、**超 30 天仍未收货**的单数；
+- 承诺交期：准时率、已交付样本数、超期未收货数；
 - 验收：合格数量 ÷ 下单数量（同一家全部订单合并计算）；
-- 价格：中标价相对**同一次询价里其他供应商**均价的偏离度。
+- 价格：中标价相对**定标时同轮其他有效报价**均价的偏离度。
 
 ============================ 三条口径 ============================
 1. **P90 用最近秩（nearest-rank）**，不插值 —— 样本只有几十条时，
@@ -26,7 +25,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 # 资质到期提醒窗口：30 天内算"即将到期"
 QUALIFICATION_WARN_DAYS = 30
@@ -51,6 +50,15 @@ class DeliveryStats:
     avg_days: float | None
     p90_days: float | None
     undelivered_alert_count: int
+
+
+@dataclass(frozen=True)
+class PromisedDeliveryStats:
+    """有承诺交期的准时交付统计。"""
+
+    on_time_delivery_rate: float | None
+    promised_delivered_count: int
+    promised_overdue_open_count: int
 
 
 def percentile(values: Sequence[float], p: float) -> float | None:
@@ -91,6 +99,31 @@ def summarize_delivery(
         avg_days=round(sum(days) / len(days), 2) if days else None,
         p90_days=percentile(days, P90),
         undelivered_alert_count=undelivered_alert_count,
+    )
+
+
+def summarize_promised_delivery(
+    rows: Sequence[tuple[date | None, date | None]],
+    *,
+    today: date,
+) -> PromisedDeliveryStats:
+    """汇总 (承诺交期, 收货日期)；无承诺交期或未收货不进入准时率分母。"""
+    delivered = [
+        (promised, received)
+        for promised, received in rows
+        if promised is not None and received is not None
+    ]
+    on_time = sum(received <= promised for promised, received in delivered)
+    overdue_open = sum(
+        promised is not None and received is None and promised < today
+        for promised, received in rows
+    )
+    return PromisedDeliveryStats(
+        on_time_delivery_rate=(
+            round(on_time / len(delivered), 4) if delivered else None
+        ),
+        promised_delivered_count=len(delivered),
+        promised_overdue_open_count=overdue_open,
     )
 
 
@@ -139,6 +172,7 @@ def days_until(expires_at: datetime | None, *, now: datetime) -> int | None:
 __all__ = [
     "DeliveryStats",
     "P90",
+    "PromisedDeliveryStats",
     "QUALIFICATION_EXPIRED",
     "QUALIFICATION_EXPIRING",
     "QUALIFICATION_OK",
@@ -152,4 +186,5 @@ __all__ = [
     "price_deviation",
     "qualification_state",
     "summarize_delivery",
+    "summarize_promised_delivery",
 ]

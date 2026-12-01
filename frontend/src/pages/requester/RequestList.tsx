@@ -40,10 +40,10 @@ import {
   Cell,
   EmptyState,
   ErrorNote,
-  Loading,
   PageHeader,
   RequestStatusBadge,
   Row,
+  SkeletonTable,
   Select,
   Table,
 } from "../../components/ui";
@@ -247,7 +247,7 @@ export default function RequestList() {
         </div>
 
         <ErrorNote error={requests.error} />
-        {requests.isPending && <Loading label="加载申请列表…" />}
+        {requests.isPending && <SkeletonTable />}
 
         {requests.data && rows.length === 0 && (
           <EmptyState

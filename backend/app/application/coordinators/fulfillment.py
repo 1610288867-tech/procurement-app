@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import date
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -270,6 +271,7 @@ class FulfillmentCoordinator:
         roles: Sequence[str],
         department_id: uuid.UUID | None,
         expected_version: int,
+        promised_on: date | None,
         idempotency_key: str,
     ) -> dict[str, Any]:
         """带幂等的下单（边界层走这个）。
@@ -285,13 +287,18 @@ class FulfillmentCoordinator:
                 roles=roles,
                 department_id=department_id,
                 expected_version=expected_version,
+                promised_on=promised_on,
             )
 
         result = await self._idempotency.run(
             actor_id=actor_id,
             scope=SCOPE_PLACE_ORDER,
             key=idempotency_key,
-            payload={"request_id": str(request_id), "version": expected_version},
+            payload={
+                "request_id": str(request_id),
+                "version": expected_version,
+                "promised_on": promised_on.isoformat() if promised_on else None,
+            },
             work=work,
             dump=lambda value: value,
         )
@@ -305,6 +312,7 @@ class FulfillmentCoordinator:
         roles: Sequence[str],
         department_id: uuid.UUID | None,
         expected_version: int,
+        promised_on: date | None = None,
     ) -> dict[str, Any]:
         """下单：由定标结果生成采购订单。"""
         request = await self._require_visible_request(
@@ -346,6 +354,7 @@ class FulfillmentCoordinator:
                 lines=drafts,
                 amount_fen=amount_fen,
                 created_by=actor_id,
+                promised_on=promised_on,
             )
         except IntegrityError as exc:
             # `UNIQUE(request_id)`：这张申请已经有订单了。
@@ -379,6 +388,7 @@ class FulfillmentCoordinator:
                 "request_amount_fen": int(request.amount_total),
                 "deal_unit_price_fen": int(awarded.amount),
                 "line_count": len(drafts),
+                "promised_on": promised_on.isoformat() if promised_on else None,
             },
         )
         await self._uow.commit()
@@ -626,6 +636,7 @@ def _order_payload(order: Any, request: Any) -> dict[str, Any]:
         "amount_fen": int(order.amount),
         "status": order.status,
         "ordered_at": order.ordered_at.isoformat(),
+        "promised_on": order.promised_on.isoformat() if order.promised_on else None,
         # 顺带回一个申请摘要：下单的响应里前端要立刻显示"这张单子进到哪一步了"，
         # 让它再查一次申请就是白花一次往返。
         "request_status": request.status,
@@ -642,6 +653,7 @@ def _line_payload(line: Any) -> dict[str, Any]:
         "name": line.name,
         "spec": line.spec,
         "quantity": line.quantity,
+        "unit": line.unit,
         "unit_price_fen": int(line.unit_price),
         "amount_fen": int(line.amount),
     }

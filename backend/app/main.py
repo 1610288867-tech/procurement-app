@@ -36,6 +36,7 @@ from app.boundaries.http import (
     audit,
     auth,
     catalog,
+    control,
     fulfillment,
     knowledge,
     policy,
@@ -44,10 +45,10 @@ from app.boundaries.http import (
 )
 from app.boundaries.http import requests as requests_api
 from app.config import get_settings
-from app.infrastructure.ai_readiness import AiReadinessProbe
 from app.database import SessionFactory, engine
 from app.domain.model_resilience import CircuitOpenError
 from app.errors import BusinessError
+from app.infrastructure.ai_readiness import AiReadinessProbe
 from app.infrastructure.audit_sink import record_denied_attempt
 from app.infrastructure.lifecycle import drain
 from app.infrastructure.metrics import (
@@ -402,6 +403,7 @@ async def prometheus_metrics() -> Response:
 app.include_router(auth.router)
 app.include_router(catalog.router)
 app.include_router(requests_api.router)
+app.include_router(control.router)
 app.include_router(attachments.router)
 app.include_router(approvals.router)
 app.include_router(sourcing.router)

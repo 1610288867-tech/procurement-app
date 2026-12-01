@@ -25,7 +25,6 @@ from app.domain.agent_run import (
     RUN_FINISHED,
     RUN_INTERRUPTED,
     RUN_RUNNING,
-    is_stale,
 )
 from app.infrastructure.records.agent_run import AgentRunRecord
 
@@ -111,17 +110,24 @@ class AgentRunRepository:
         *,
         run_id: uuid.UUID,
         trace: list[dict[str, Any]],
+        expected_version: int,
         status: str = RUN_RUNNING,
-    ) -> None:
+    ) -> bool:
         """整列覆盖轨迹并落盘。**必须由调用方 commit** —— 见模块说明。"""
         statement = (
             update(AgentRunRecord)
-            .where(AgentRunRecord.id == run_id)
+            .where(
+                AgentRunRecord.id == run_id,
+                AgentRunRecord.version == expected_version,
+                AgentRunRecord.status == RUN_RUNNING,
+            )
             .values(trace=list(trace), status=status)
+            .returning(AgentRunRecord.id)
             .execution_options(synchronize_session=False)
         )
-        await self.session.execute(statement)
+        result = await self.session.execute(statement)
         await self.session.flush()
+        return result.scalar_one_or_none() is not None
 
     async def finish(
         self,
@@ -130,7 +136,8 @@ class AgentRunRepository:
         status: str,
         answer: str | None = None,
         stop_reason: str | None = None,
-    ) -> None:
+        expected_version: int,
+    ) -> bool:
         """结束一次运行。`answer` 留 None 表示没跑出回答（不是空回答）。
 
         ⚠️ **刻意不接受 `trace`**（第一版接受，结果踩了坑）：
@@ -148,14 +155,20 @@ class AgentRunRepository:
             values["answer"] = answer
         statement = (
             update(AgentRunRecord)
-            .where(AgentRunRecord.id == run_id)
+            .where(
+                AgentRunRecord.id == run_id,
+                AgentRunRecord.version == expected_version,
+                AgentRunRecord.status == RUN_RUNNING,
+            )
             .values(**values)
+            .returning(AgentRunRecord.id)
             .execution_options(synchronize_session=False)
         )
-        await self.session.execute(statement)
+        result = await self.session.execute(statement)
         await self.session.flush()
+        return result.scalar_one_or_none() is not None
 
-    async def mark_running(self, *, run_id: uuid.UUID) -> bool:
+    async def mark_running(self, *, run_id: uuid.UUID) -> int | None:
         """把一次中断的运行**重新标成 RUNNING**（开始续跑）。
 
         必须做这一步，否则续跑期间它仍是 `INTERRUPTED` ——
@@ -169,14 +182,19 @@ class AgentRunRepository:
                 AgentRunRecord.id == run_id,
                 AgentRunRecord.status == RUN_INTERRUPTED,
             )
-            .values(status=RUN_RUNNING)
-            .returning(AgentRunRecord.id)
+            .values(
+                status=RUN_RUNNING,
+                version=AgentRunRecord.version + 1,
+            )
+            .returning(AgentRunRecord.version)
             .execution_options(synchronize_session=False)
         )
         result = await self.session.execute(statement)
-        return result.scalar_one_or_none() is not None
+        return result.scalar_one_or_none()
 
-    async def mark_interrupted(self, *, run_id: uuid.UUID, reason: str) -> bool:
+    async def mark_interrupted(
+        self, *, run_id: uuid.UUID, reason: str, expected_version: int
+    ) -> bool:
         """把一次运行标成"中断"（可续跑）。
 
         **条件更新**：只有 `RUNNING` 才能转 `INTERRUPTED`。
@@ -185,7 +203,11 @@ class AgentRunRepository:
         """
         statement = (
             update(AgentRunRecord)
-            .where(AgentRunRecord.id == run_id, AgentRunRecord.status == RUN_RUNNING)
+            .where(
+                AgentRunRecord.id == run_id,
+                AgentRunRecord.version == expected_version,
+                AgentRunRecord.status == RUN_RUNNING,
+            )
             .values(status=RUN_INTERRUPTED, stop_reason=reason)
             .returning(AgentRunRecord.id)
             .execution_options(synchronize_session=False)
@@ -203,32 +225,37 @@ class AgentRunRepository:
         用 `updated_at` 而不是 `created_at` 算年龄：一次运行可能跑很久，
         但**每步都会刷新 updated_at**；用创建时间会把"跑得久"误判成"卡住了"。
         """
-        rows = (
-            await self.session.scalars(
-                select(AgentRunRecord).where(AgentRunRecord.status == RUN_RUNNING)
-            )
-        ).all()
-        from datetime import UTC, datetime
+        from datetime import UTC, datetime, timedelta
 
         now = datetime.now(UTC)
-        swept = 0
-        for row in rows:
-            # `updated_at` 由数据库的 onupdate 维护；某些驱动下刚插入的行可能为 None，
-            # 那时退回 created_at（宁可晚一次，也不要漏掉）。
-            reference = row.updated_at or row.created_at
-            age = (now - reference).total_seconds()
-            if is_stale(
-                status=row.status, age_seconds=age, stale_after_seconds=stale_after_seconds
-            ):
-                row.status = RUN_INTERRUPTED
-                row.stop_reason = "被判定为中断（超过阈值仍停在 RUNNING）"
-                swept += 1
-        if swept:
-            await self.session.flush()
-        return swept
+        cutoff = now - timedelta(seconds=stale_after_seconds)
+        statement = (
+            update(AgentRunRecord)
+            .where(
+                AgentRunRecord.status == RUN_RUNNING,
+                AgentRunRecord.updated_at < cutoff,
+            )
+            .values(
+                status=RUN_INTERRUPTED,
+                stop_reason="被判定为中断（超过阈值仍停在 RUNNING）",
+                updated_at=func.now(),
+            )
+            .returning(AgentRunRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        await self.session.flush()
+        return len(list(result.scalars().all()))
 
-    async def mark_failed(self, *, run_id: uuid.UUID, reason: str) -> None:
-        await self.finish(run_id=run_id, status=RUN_FAILED, stop_reason=reason)
+    async def mark_failed(
+        self, *, run_id: uuid.UUID, reason: str, expected_version: int
+    ) -> bool:
+        return await self.finish(
+            run_id=run_id,
+            status=RUN_FAILED,
+            stop_reason=reason,
+            expected_version=expected_version,
+        )
 
     @staticmethod
     def finished_status() -> str:

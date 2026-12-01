@@ -429,6 +429,7 @@ export type PurchaseRequest = {
   status: RequestStatus;
   version: number;
   form_data: Record<string, unknown>;
+  needed_on: string | null;
   created_at: string;
   updated_at: string;
   submitted_at: string | null;
@@ -441,6 +442,7 @@ export type PurchaseItem = {
   name: string;
   spec: string | null;
   quantity: number;
+  unit: string | null;
   unit_price_fen: number;
   amount_fen: number;
 };
@@ -501,6 +503,7 @@ export type ItemInput = {
   name: string;
   spec?: string | null;
   quantity: number;
+  unit: string;
   /** 单价，单位：分（界面填「元」，由 money.ts 换算） */
   unit_price_fen: number;
 };
@@ -587,9 +590,79 @@ export type DecisionResult = {
 
 // ------------------------------------------------ 预算看板（M7）
 
+export type SubmissionIssueArea = "REQUEST" | "APPROVAL" | "BUDGET";
+
+export type SubmissionIssue = {
+  area: SubmissionIssueArea;
+  code: string;
+  message: string;
+};
+
+export type SubmissionPreviewStep = {
+  order: number;
+  role: string;
+  mode: "SINGLE" | "ALL";
+  source: "POLICY" | "URGENCY";
+  clause_key: string | null;
+  candidate_count: number;
+  planned_task_count: number;
+  reason: string;
+};
+
+export type SubmissionPreviewBudget = {
+  budget_id: string;
+  year: number;
+  total_fen: number;
+  reserved_fen: number;
+  spent_fen: number;
+  available_fen: number;
+  required_fen: number;
+  projected_available_fen: number;
+};
+
+export type SubmissionPreview = {
+  request_id: string;
+  request_version: number;
+  previewed_at: string;
+  can_submit: boolean;
+  policy_version: number;
+  approval_steps: SubmissionPreviewStep[];
+  budget: SubmissionPreviewBudget | null;
+  issues: SubmissionIssue[];
+};
+
+export type ControlSectionStatus =
+  | "OK"
+  | "NOT_PRESENT"
+  | "NOT_PERMITTED"
+  | "DETACHED";
+
+export type ControlSection<T = unknown> = {
+  status: ControlSectionStatus;
+  data: T | null;
+};
+
+export type ControlEvidence = {
+  schema_version: string;
+  generated_at: string;
+  record: {
+    request: ControlSection<Record<string, unknown>>;
+    sourcing: ControlSection<Record<string, unknown>>;
+    fulfillment: ControlSection<Record<string, unknown>>;
+    approval: ControlSection<Record<string, unknown>>;
+    attachments: ControlSection<Record<string, unknown>[]>;
+    invoices: ControlSection<Record<string, unknown>[]>;
+    payments: ControlSection<Record<string, unknown>[]>;
+    refunds: ControlSection<Record<string, unknown>[]>;
+    match: ControlSection<Record<string, unknown>>;
+    budget: ControlSection<Record<string, unknown>>;
+  };
+  releases: Record<string, unknown>[];
+};
+
 /** 预算流水类型。三类合起来必须能还原预算的每一次变动；
  *  `RELEASE` 有两种来源：驳回/撤回的全额释放，以及付款时"预留 − 实付"的差额。 */
-export type BudgetTransactionKind = "RESERVE" | "RELEASE" | "SPEND";
+export type BudgetTransactionKind = "RESERVE" | "RELEASE" | "SPEND" | "REFUND";
 
 export type BudgetTransaction = {
   id: string;
@@ -697,6 +770,7 @@ export const api = {
     reason?: string | null;
     urgency?: RequestUrgency;
     form_data?: Record<string, unknown>;
+    needed_on?: string | null;
   }) =>
     request<PurchaseRequest>("/api/v1/requests", {
       method: "POST",
@@ -711,6 +785,7 @@ export const api = {
       urgency?: RequestUrgency;
       category_id?: string;
       form_data?: Record<string, unknown>;
+      needed_on?: string | null;
     },
   ) =>
     request<PurchaseRequest>(`/api/v1/requests/${id}`, {
@@ -740,6 +815,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ version }),
     }),
+  submissionPreview: (id: string) =>
+    request<SubmissionPreview>(`/api/v1/requests/${id}/submission-preview`),
+  controlEvidence: (id: string) =>
+    request<ControlEvidence>(`/api/v1/requests/${id}/control-evidence`),
 
   // ------------------------------------------------ 审批（M6）
   /** 我的待办。**后端只返回"当前这一级"** —— 还没轮到的高级别不会出现。 */

@@ -213,6 +213,43 @@ def award_plan(
     return plan
 
 
+def normalize_selection_reason(reason: str | None) -> str | None:
+    """定标理由去首尾空白；空字符串统一为 None。"""
+    if reason is None:
+        return None
+    return reason.strip() or None
+
+
+def check_selection_reason(
+    quotations: Sequence[QuotationFacts],
+    *,
+    selected_supplier_id: str,
+    reason: str | None,
+    now: datetime | None = None,
+) -> list[str]:
+    """非最低有效单价必须填写定标理由。"""
+    effective = [
+        item
+        for item in quotations
+        if is_effective(
+            status=item.status,
+            valid_until=item.valid_until,
+            supplier_usable=item.supplier_usable,
+            now=now,
+        )
+    ]
+    selected = next(
+        (item for item in effective if item.supplier_id == selected_supplier_id),
+        None,
+    )
+    if selected is None or not effective:
+        return []
+    minimum = min(item.amount_fen for item in effective)
+    if selected.amount_fen > minimum and normalize_selection_reason(reason) is None:
+        return ["选择高于最低有效单价的报价时必须填写定标理由"]
+    return []
+
+
 def deal_unit_price_fen(quotations: Sequence[QuotationFacts], *, supplier_id: str) -> int | None:
     """取某家供应商的**成交单价**（分）。
 

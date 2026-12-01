@@ -24,7 +24,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
@@ -76,6 +76,7 @@ class OrderLineOut(BaseModel):
     name: str
     spec: str | None
     quantity: int
+    unit: str | None
     unit_price_fen: int = Field(validation_alias="unit_price")
     amount_fen: int = Field(validation_alias="amount")
 
@@ -101,6 +102,7 @@ class OrderOut(BaseModel):
     amount_fen: int = Field(validation_alias="amount")
     status: str
     ordered_at: datetime
+    promised_on: date | None = None
     request_status: str
     request_version: int
 
@@ -186,6 +188,7 @@ def _order_out(order: Any, request: Any) -> OrderOut:
         amount_fen=int(order.amount),
         status=order.status,
         ordered_at=order.ordered_at,
+        promised_on=order.promised_on,
         request_status=request.status,
         request_version=request.version,
     )
@@ -232,6 +235,7 @@ class PlaceOrderIn(BaseModel):
     """
 
     version: int
+    promised_on: date | None = None
 
 
 @router.post(
@@ -263,6 +267,7 @@ async def place_order(
         roles=user.roles,
         department_id=user.department_id,
         expected_version=payload.version,
+        promised_on=payload.promised_on,
         idempotency_key=key,
     )
     return PlaceOrderOut.model_validate(body)

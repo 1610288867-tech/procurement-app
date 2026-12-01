@@ -47,8 +47,10 @@ from app.domain.sourcing_policy import (
     QuotationFacts,
     award_plan,
     check_awardable,
+    check_selection_reason,
     deal_unit_price_fen,
     is_effective,
+    normalize_selection_reason,
 )
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
@@ -88,6 +90,7 @@ def _quotation_payload(row: Any, supplier_name: str) -> dict[str, Any]:
         "amount_fen": int(row.amount),
         "currency": row.currency,
         "status": row.status,
+        "selection_reason": row.selection_reason,
         "valid_until": row.valid_until.isoformat() if row.valid_until else None,
         "attachment_id": str(row.attachment_id) if row.attachment_id else None,
         "created_by": str(row.created_by),
@@ -384,6 +387,7 @@ class SourcingCoordinator:
         department_id: uuid.UUID | None,
         supplier_id: uuid.UUID,
         expected_version: int,
+        selection_reason: str | None = None,
     ) -> dict[str, Any]:
         """定标。返回**可直接序列化的响应体**（幂等重放要存的就是它）。
 
@@ -450,9 +454,23 @@ class SourcingCoordinator:
                 status_code=422,
                 code="QUOTATION_NOT_EFFECTIVE",
             )
+        reason_problems = check_selection_reason(
+            facts,
+            selected_supplier_id=str(supplier_id),
+            reason=selection_reason,
+        )
+        if reason_problems:
+            raise BusinessError(
+                "；".join(reason_problems),
+                status_code=422,
+                code="AWARD_REASON_REQUIRED",
+            )
+        normalized_reason = normalize_selection_reason(selection_reason)
 
         # ④ **抢定标权**：条件更新。抢输的一方在动任何数据之前就退出
-        if not await self._quotations.mark_awarded(target_row.id):
+        if not await self._quotations.mark_awarded(
+            target_row.id, selection_reason=normalized_reason
+        ):
             raise ConflictError("该申请刚刚已被定标（或这条报价状态已变），请刷新后重试")
 
         # ⑤ 其余落选（含过期那些：这一轮结束了，它们不该还留在可投标状态）
@@ -471,6 +489,21 @@ class SourcingCoordinator:
 
         unit_price = deal_unit_price_fen(facts, supplier_id=str(supplier_id))
         supplier = await self._catalog.get_supplier(supplier_id)
+        effective_quotes = [
+            {
+                "supplier_id": item.supplier_id,
+                "amount_fen": item.amount_fen,
+                "valid_until": (
+                    item.valid_until.isoformat() if item.valid_until else None
+                ),
+            }
+            for item in facts
+            if is_effective(
+                status=item.status,
+                valid_until=item.valid_until,
+                supplier_usable=item.supplier_usable,
+            )
+        ]
         await self._events.append(
             request_id=request_id,
             event_type=QUOTATION_AWARDED,
@@ -484,6 +517,10 @@ class SourcingCoordinator:
                 # 成交单价：8.2 生成订单时取它当明细行单价（ER 图第 136-142 行）
                 "deal_unit_price_fen": unit_price,
                 "request_amount_fen": int(request.amount_total),
+                "selection_reason": normalized_reason,
+                # 绩效只能按**定标那一刻**的有效报价解释历史；
+                # 定标后其余行会变成 NOT_SELECTED，不能再用当前状态倒推。
+                "effective_quotes": effective_quotes,
             },
         )
         await self._uow.commit()
@@ -524,6 +561,7 @@ class SourcingCoordinator:
         department_id: uuid.UUID | None,
         supplier_id: uuid.UUID,
         expected_version: int,
+        selection_reason: str | None,
         idempotency_key: str,
     ) -> dict[str, Any]:
         """带幂等的定标（边界层走这个）。
@@ -544,13 +582,18 @@ class SourcingCoordinator:
                 department_id=department_id,
                 supplier_id=supplier_id,
                 expected_version=expected_version,
+                selection_reason=selection_reason,
             )
 
         result = await self._idempotency.run(
             actor_id=actor_id,
             scope=SCOPE_AWARD,
             key=idempotency_key,
-            payload={"request_id": str(request_id), "supplier_id": str(supplier_id)},
+            payload={
+                "request_id": str(request_id),
+                "supplier_id": str(supplier_id),
+                "selection_reason": normalize_selection_reason(selection_reason),
+            },
             work=work,
             dump=lambda value: value,
         )

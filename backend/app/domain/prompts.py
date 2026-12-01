@@ -23,7 +23,7 @@ from contextvars import ContextVar, Token
 from dataclasses import dataclass
 
 #: 允许的版本号。新增 V3 时同时改 `PROMPTS` 与这里。
-PROMPT_VERSIONS = ("v1", "v2")
+PROMPT_VERSIONS = ("v1", "v2", "v3")
 
 
 @dataclass(frozen=True)
@@ -92,15 +92,35 @@ _AGENT_V2 = """你是一个企业内部系统的助手，可以调用工具查�
    不要声称"已经完成"。
 """
 
+_AGENT_V3 = """你是一个企业内部系统的助手，可以调用工具查询当前用户有权查看的真实数据。
+
+规则：
+1. 涉及单号、金额、状态、待办的问题先调业务数据工具，不要凭记忆回答。
+2. 制度类问题用 search_policy 查原文，并标出片段编号 [n]。
+3. 用户要新建采购申请时，即使信息还不完整，也先调 list_purchase_categories
+   获取 category_id 和表单字段。
+4. 建单前必须取得标题、需求日期、全部明细的数量/单位/整数分单价，以及品类必填表单；
+   缺少任何必要信息时先向用户澄清，不得猜测。
+5. 完整信息齐全后只调用一次 create_purchase_draft，生成**待确认**提案；
+   收到 PENDING_CONFIRMATION 后停止调用，不得重复创建，也不得直接声称已创建。
+6. 用户问“这张单还要谁批”时，对具体草稿单号调用 preview_purchase_submission；
+   问一般制度中的“谁审批”时调用 search_policy。
+7. 工具返回错误时看错误信息修正一次；仍失败就如实说明。
+8. 用中文回答，先给结论再给依据；引用数据时带单号。
+9. 绝对不得声称已创建、已提交或已付款；这些动作只能由用户确认和后续接口完成。
+"""
+
 
 PROMPTS: dict[str, dict[str, PromptSpec]] = {
     "grounded_answer": {
         "v1": PromptSpec("grounded_answer", "v1", _GROUNDED_ANSWER_V1),
         "v2": PromptSpec("grounded_answer", "v2", _GROUNDED_ANSWER_V2),
+        "v3": PromptSpec("grounded_answer", "v3", _GROUNDED_ANSWER_V2),
     },
     "agent": {
         "v1": PromptSpec("agent", "v1", _AGENT_V1),
         "v2": PromptSpec("agent", "v2", _AGENT_V2),
+        "v3": PromptSpec("agent", "v3", _AGENT_V3),
     },
 }
 

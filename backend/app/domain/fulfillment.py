@@ -68,6 +68,7 @@ class SourceLine:
     name: str
     spec: str | None
     quantity: int
+    unit: str | None
     #: 申请时的单价（分）—— **只在直采场景**用它当成交单价
     unit_price_fen: int
 
@@ -80,6 +81,7 @@ class OrderLineDraft:
     name: str
     spec: str | None
     quantity: int
+    unit: str
     unit_price_fen: int
 
     @property
@@ -110,6 +112,12 @@ def build_order_lines(
     """
     drafts: list[OrderLineDraft] = []
     for line in lines:
+        unit = (line.unit or "").strip()
+        if not unit:
+            raise SourcingOrderError(
+                f"明细行「{line.name}」缺少单位，请先补齐申请明细",
+                code="ORDER_UNIT_REQUIRED",
+            )
         if line.quantity <= 0:
             raise SourcingOrderError(
                 f"明细行「{line.name}」的数量必须大于 0（当前 {line.quantity}）",
@@ -129,6 +137,7 @@ def build_order_lines(
                 name=line.name,
                 spec=line.spec,
                 quantity=line.quantity,
+                unit=unit,
                 unit_price_fen=unit_price,
             )
         )

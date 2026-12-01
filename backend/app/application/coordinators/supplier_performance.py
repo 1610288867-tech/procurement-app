@@ -8,20 +8,25 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from app.domain.supplier_performance import (
     UNDELIVERED_ALERT_DAYS,
     DeliveryStats,
+    PromisedDeliveryStats,
     acceptance_rate,
     days_until,
     delivery_days,
     price_deviation,
     qualification_state,
     summarize_delivery,
+    summarize_promised_delivery,
 )
 from app.errors import NotFoundError
+
+#: 单组织固定东八区。中国无夏令时，不引入 tzdata 依赖。
+BUSINESS_TZ = timezone(timedelta(hours=8))
 
 if TYPE_CHECKING:  # pragma: no cover - 只为类型检查
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +43,7 @@ class PerformanceOrder:
     request_id: uuid.UUID
     amount_fen: int
     ordered_at: datetime
+    promised_on: date | None
     received_at: datetime | None
     delivery_days: float | None
 
@@ -49,6 +55,7 @@ class SupplierPerformance:
     supplier_code: str
     active: bool
     delivery: DeliveryStats
+    promised_delivery: PromisedDeliveryStats
     acceptance_rate: float | None
     accepted_quantity: int
     ordered_quantity: int
@@ -85,8 +92,10 @@ class SupplierPerformanceCoordinator:
             raise NotFoundError(f"供应商不存在：{supplier_id}")
 
         now = self.now
+        today = now.astimezone(BUSINESS_TZ).date()
         rows = await self._performance.orders_of(supplier_id)
         days: list[float] = []
+        promised_rows: list[tuple[date | None, date | None]] = []
         overdue = 0
         orders: list[PerformanceOrder] = []
         for row in rows:
@@ -96,12 +105,19 @@ class SupplierPerformanceCoordinator:
             elif (now - row["ordered_at"]).days > UNDELIVERED_ALERT_DAYS:
                 # 未收货且下单已超 30 天 —— 这才是需要人去看的那一批
                 overdue += 1
+            received_on = (
+                row["received_at"].astimezone(BUSINESS_TZ).date()
+                if row["received_at"] is not None
+                else None
+            )
+            promised_rows.append((row["promised_on"], received_on))
             orders.append(
                 PerformanceOrder(
                     order_no=row["order_no"],
                     request_id=row["request_id"],
                     amount_fen=row["amount_fen"],
                     ordered_at=row["ordered_at"],
+                    promised_on=row["promised_on"],
                     received_at=row["received_at"],
                     delivery_days=span,
                 )
@@ -117,6 +133,9 @@ class SupplierPerformanceCoordinator:
             active=supplier.active,
             delivery=summarize_delivery(
                 days, order_count=len(orders), undelivered_alert_count=overdue
+            ),
+            promised_delivery=summarize_promised_delivery(
+                promised_rows, today=today
             ),
             acceptance_rate=acceptance_rate(accepted, ordered),
             accepted_quantity=accepted,
@@ -146,7 +165,8 @@ class SupplierPerformanceCoordinator:
             amounts = peers.get(row["request_id"])
             if not amounts:
                 continue
-            value = price_deviation(row["amount_fen"], amounts)
+            deal_unit_price = row["deal_unit_price_fen"] or row["amount_fen"]
+            value = price_deviation(deal_unit_price, amounts)
             if value is not None:
                 per_order.append(value)
 

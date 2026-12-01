@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -118,6 +118,7 @@ class RequestCreateIn(BaseModel):
     reason: str | None = Field(default=None, max_length=2000)
     urgency: Literal["NORMAL", "URGENT"] = "NORMAL"
     form_data: dict[str, Any] = Field(default_factory=dict)
+    needed_on: date | None = None
 
 
 class RequestPatchIn(BaseModel):
@@ -134,6 +135,7 @@ class RequestPatchIn(BaseModel):
     urgency: Literal["NORMAL", "URGENT"] | None = None
     category_id: uuid.UUID | None = None
     form_data: dict[str, Any] | None = None
+    needed_on: date | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -158,6 +160,7 @@ class ItemIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     spec: str | None = Field(default=None, max_length=500)
     quantity: int = Field(gt=0)
+    unit: str = Field(min_length=1, max_length=20)
     # 名字带 _fen：金额一律整数「分」。写成浮点会被 Pydantic 直接拦下（int 不接受 float）
     unit_price_fen: int = Field(gt=0)
 
@@ -182,6 +185,7 @@ class ItemOut(BaseModel):
     name: str
     spec: str | None = None
     quantity: int
+    unit: str | None = None
     unit_price_fen: int = Field(validation_alias="unit_price")
     amount_fen: int = Field(validation_alias="amount")
 
@@ -213,6 +217,7 @@ class RequestOut(BaseModel):
     status: str
     version: int
     form_data: dict = Field(default_factory=dict)
+    needed_on: date | None = None
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None = None
@@ -228,6 +233,45 @@ class RequestDetailOut(BaseModel):
 class RequestPageOut(BaseModel):
     items: list[RequestOut]
     total: int
+
+
+class SubmissionIssueOut(BaseModel):
+    area: Literal["REQUEST", "APPROVAL", "BUDGET"]
+    code: str
+    message: str
+
+
+class ApprovalStepPreviewOut(BaseModel):
+    order: int
+    role: str
+    mode: str
+    source: str
+    clause_key: str | None = None
+    candidate_count: int
+    planned_task_count: int
+    reason: str
+
+
+class BudgetPreviewOut(BaseModel):
+    budget_id: uuid.UUID
+    year: int
+    total_fen: int
+    reserved_fen: int
+    spent_fen: int
+    available_fen: int
+    required_fen: int
+    projected_available_fen: int
+
+
+class SubmissionPreviewOut(BaseModel):
+    request_id: uuid.UUID
+    request_version: int
+    previewed_at: datetime
+    can_submit: bool
+    policy_version: int
+    approval_steps: list[ApprovalStepPreviewOut]
+    budget: BudgetPreviewOut | None = None
+    issues: list[SubmissionIssueOut]
 
 
 class TimelineOut(BaseModel):
@@ -286,6 +330,7 @@ async def create_request(
         reason=payload.reason,
         urgency=payload.urgency,
         form_data=payload.form_data,
+        needed_on=payload.needed_on,
     )
     return _request_out(record)
 
@@ -333,6 +378,29 @@ async def get_request(
         department_id=user.department_id,
     )
     return _detail_out(record, list(items), list(timeline))
+
+
+@router.get(
+    "/{request_id}/submission-preview",
+    response_model=SubmissionPreviewOut,
+    summary="提交前预演（只读）",
+    responses={
+        403: {"description": "申请可见但不是当前用户的草稿"},
+        404: {"description": "不存在或不在当前用户的可见范围内"},
+        409: {"description": "只有草稿可以预演提交"},
+    },
+)
+async def submission_preview(
+    request_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> SubmissionPreviewOut:
+    """预演不是授权依据；最终提交仍走幂等与数据库条件更新。"""
+    body = await purchase_coordinator(session).submission_preview(
+        request_id=request_id,
+        actor_id=user.id,
+        department_id=user.department_id,
+        roles=user.roles,
+    )
+    return SubmissionPreviewOut.model_validate(body)
 
 
 @router.patch(

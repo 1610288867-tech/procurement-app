@@ -35,9 +35,21 @@ type FormSchema = {
 };
 
 /** 一行明细的界面态。金额用「元」文本存着，提交时才换算。 */
-type LineRow = { name: string; spec: string; quantity: string; unitPriceYuan: string };
+type LineRow = {
+  name: string;
+  spec: string;
+  quantity: string;
+  unit: string;
+  unitPriceYuan: string;
+};
 
-const EMPTY_LINE: LineRow = { name: "", spec: "", quantity: "1", unitPriceYuan: "" };
+const EMPTY_LINE: LineRow = {
+  name: "",
+  spec: "",
+  quantity: "1",
+  unit: "",
+  unitPriceYuan: "",
+};
 
 /** 按 `form_schema` 渲染动态字段（只支持 string / number / date 三类，够 M5 用）。 */
 function DynamicFields({
@@ -108,6 +120,7 @@ export default function RequestNew() {
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
   const [urgency, setUrgency] = useState<RequestUrgency>("NORMAL");
+  const [neededOn, setNeededOn] = useState("");
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [lines, setLines] = useState<LineRow[]>([{ ...EMPTY_LINE }]);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -170,10 +183,15 @@ export default function RequestNew() {
         if (!Number.isInteger(quantity) || quantity < 1) {
           throw new Error(`第 ${index + 1} 行：数量必须是 ≥ 1 的整数`);
         }
+        const unit = line.unit.trim();
+        if (!unit) {
+          throw new Error(`第 ${index + 1} 行：单位不能为空`);
+        }
         return {
           name: line.name.trim(),
           spec: line.spec.trim() || null,
           quantity,
+          unit,
           // 界面「元」→ 请求体「分」：全项目唯一允许做这个换算的地方
           unit_price_fen: yuanToFen(line.unitPriceYuan),
         };
@@ -200,6 +218,7 @@ export default function RequestNew() {
         reason: reason.trim() || null,
         urgency,
         form_data: formValues,
+        needed_on: neededOn || null,
       });
     } catch {
       // 建草稿失败：错误已经落在 createDraft.error 里，由 ErrorNote 原样展示
@@ -298,6 +317,13 @@ export default function RequestNew() {
                     <option value="URGENT">加急</option>
                   </Select>
                 </Field>
+                <Field label="需求日期">
+                  <Input
+                    type="date"
+                    value={neededOn}
+                    onChange={(event) => setNeededOn(event.target.value)}
+                  />
+                </Field>
               </div>
 
               <div className="mt-4">
@@ -361,6 +387,17 @@ export default function RequestNew() {
                           updateLine(index, { quantity: event.target.value })
                         }
                         required
+                      />
+                    </Field>
+                    <Field label="单位" className="w-24">
+                      <Input
+                        value={line.unit}
+                        onChange={(event) =>
+                          updateLine(index, { unit: event.target.value })
+                        }
+                        placeholder="台 / 件"
+                        required
+                        maxLength={20}
                       />
                     </Field>
                     <Field label="单价（元）" className="w-32">

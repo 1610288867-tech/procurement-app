@@ -43,6 +43,7 @@ export function useSourcingQueue(enabled: boolean) {
     queryKey: ["sourcing-queue"],
     queryFn: () => fulfillmentApi.sourcingQueue({ limit: 50 }),
     enabled,
+    staleTime: 15_000,
   });
 }
 
@@ -51,6 +52,7 @@ export function useReceiptQueue(enabled: boolean) {
     queryKey: ["receipt-queue"],
     queryFn: () => fulfillmentApi.receiptQueue({ limit: 50 }),
     enabled,
+    staleTime: 15_000,
   });
 }
 
@@ -59,6 +61,7 @@ export function usePaymentQueue(enabled: boolean) {
     queryKey: ["payment-queue"],
     queryFn: () => fulfillmentApi.paymentQueue({ limit: 50 }),
     enabled,
+    staleTime: 15_000,
   });
 }
 
@@ -87,10 +90,19 @@ export function useAddQuotation(requestId: string) {
 export function useAward(requestId: string) {
   const invalidate = useFulfillmentInvalidate(requestId);
   return useMutation({
-    mutationFn: (body: { supplier_id: string; version: number; idempotencyKey: string }) =>
+    mutationFn: (body: {
+      supplier_id: string;
+      version: number;
+      idempotencyKey: string;
+      selection_reason?: string | null;
+    }) =>
       fulfillmentApi.award(
         requestId,
-        { supplier_id: body.supplier_id, version: body.version },
+        {
+          supplier_id: body.supplier_id,
+          version: body.version,
+          selection_reason: body.selection_reason,
+        },
         body.idempotencyKey,
       ),
     onSuccess: invalidate,
@@ -110,8 +122,17 @@ export function useOrder(requestId: string | null) {
 export function usePlaceOrder(requestId: string) {
   const invalidate = useFulfillmentInvalidate(requestId);
   return useMutation({
-    mutationFn: (body: { version: number; idempotencyKey: string }) =>
-      fulfillmentApi.placeOrder(requestId, body.version, body.idempotencyKey),
+    mutationFn: (body: {
+      version: number;
+      idempotencyKey: string;
+      promisedOn?: string | null;
+    }) =>
+      fulfillmentApi.placeOrder(
+        requestId,
+        body.version,
+        body.idempotencyKey,
+        body.promisedOn,
+      ),
     onSuccess: invalidate,
   });
 }

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -61,6 +62,23 @@ _DEPARTMENT_SCOPED_ROLES = frozenset({"DEPT_MANAGER", "DEPT_HEAD"})
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
+
+
+@dataclass(frozen=True)
+class ApprovalStepPlan:
+    """一级审批的只读计划：正式建链与提交前预演共用同一份判定。
+
+    `tasks` 保持 `_plan_tasks` 原本生成的任务字典形状 —— 也就是说，
+    “计划里的任务”和“正式要建的任务”不能是两套口径。
+    """
+
+    step: ApprovalStep
+    candidate_count: int
+    tasks: list[dict[str, Any]]
+
+    @property
+    def planned_task_count(self) -> int:
+        return len(self.tasks)
 
 
 class ApprovalCoordinator:
@@ -125,6 +143,7 @@ class ApprovalCoordinator:
         planned = await self._plan_tasks(
             chain=chain, department_id=department_id, requester_id=requester_id
         )
+        task_specs = [task for plan in planned for task in plan.tasks]
 
         flow = await self._approvals.create_flow(
             request_id=request_id,
@@ -134,7 +153,7 @@ class ApprovalCoordinator:
             policy_version=policy_version,
         )
         tasks = await self._approvals.add_tasks(
-            flow_id=flow.id, request_id=request_id, tasks=planned
+            flow_id=flow.id, request_id=request_id, tasks=task_specs
         )
         await self._events.append(
             request_id=request_id,
@@ -148,10 +167,47 @@ class ApprovalCoordinator:
             payload={
                 "steps": [step.order for step in chain],
                 "roles": [step.role for step in chain],
-                "tasks": len(planned),
+                "tasks": len(task_specs),
             },
         )
         return flow, tasks
+
+    async def plan_chain(
+        self,
+        *,
+        category_id: uuid.UUID,
+        department_id: uuid.UUID,
+        requester_id: uuid.UUID,
+        amount_fen: int,
+        urgency: str,
+        policy: Mapping[str, Any],
+        policy_version: int,
+    ) -> tuple[int, list[ApprovalStepPlan]]:
+        """只读解析品类策略与每级候选人；不建流、不建任务、不写事件。
+
+        与 `build_chain` 共享 `resolve_approval_chain` + `_plan_tasks`。
+        这里抛出的仍是 `BusinessError`：预演聚合层负责把它变成 `issues`，
+        而正式提交路径必须继续把异常抛给事务回滚。
+        """
+        context = {
+            "amount_fen": amount_fen,
+            "urgency": urgency,
+            "framework_contract": False,
+            "department_id": str(department_id),
+            "category_id": str(category_id),
+            "requester_id": str(requester_id),
+        }
+        chain = resolve_approval_chain(policy, context)
+        if not chain:
+            raise BusinessError(
+                "这份审批策略算出的审批链为空（没有任何一级需要审批）",
+                status_code=422,
+                code="EMPTY_APPROVAL_CHAIN",
+            )
+        plans = await self._plan_tasks(
+            chain=chain, department_id=department_id, requester_id=requester_id
+        )
+        return policy_version, plans
 
     async def _plan_tasks(
         self,
@@ -159,7 +215,7 @@ class ApprovalCoordinator:
         chain: Sequence[ApprovalStep],
         department_id: uuid.UUID,
         requester_id: uuid.UUID,
-    ) -> list[dict[str, Any]]:
+    ) -> list[ApprovalStepPlan]:
         """为每一级解析候选人，并把"要建几条任务、分给谁"先算出来。
 
         | mode | 建几条 | assignee_id |
@@ -175,7 +231,7 @@ class ApprovalCoordinator:
         第 2 步**必须在"有没有人"这个判断之前做**：否则部门只有 1 个主管时，
         他自提的申请会生成一条"他自己审自己"的任务，而且看着完全正常。
         """
-        planned: list[dict[str, Any]] = []
+        planned: list[ApprovalStepPlan] = []
         department_scope = await self._department_scope(department_id)
 
         for step in chain:
@@ -216,18 +272,25 @@ class ApprovalCoordinator:
                 )
 
             if step.mode == MODE_ALL:
-                for candidate in candidates:
-                    planned.append(
-                        {
-                            "step_order": step.order,
-                            "role": step.role,
-                            "mode": MODE_ALL,
-                            "assignee_id": candidate.id,
-                            "clause_key": step.clause_key,
-                        }
-                    )
-            else:
+                tasks = [
+                    {
+                        "step_order": step.order,
+                        "role": step.role,
+                        "mode": MODE_ALL,
+                        "assignee_id": candidate.id,
+                        "clause_key": step.clause_key,
+                    }
+                    for candidate in candidates
+                ]
                 planned.append(
+                    ApprovalStepPlan(
+                        step=step,
+                        candidate_count=len(candidates),
+                        tasks=tasks,
+                    )
+                )
+            else:
+                tasks = [
                     {
                         "step_order": step.order,
                         "role": step.role,
@@ -235,6 +298,9 @@ class ApprovalCoordinator:
                         "assignee_id": None,
                         "clause_key": step.clause_key,
                     }
+                ]
+                planned.append(
+                    ApprovalStepPlan(step=step, candidate_count=len(candidates), tasks=tasks)
                 )
         return planned
 

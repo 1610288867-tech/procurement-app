@@ -212,6 +212,18 @@ class PaymentRepository:
         )
         return list((await self.session.scalars(statement)).all())
 
+    async def list_refunds_for_request(
+        self, request_id: uuid.UUID
+    ) -> list[PaymentRefundRecord]:
+        """某申请全部付款的退款明细；用于证据包核对，而不是单笔付款详情。"""
+        statement = (
+            select(PaymentRefundRecord)
+            .join(PaymentRecord, PaymentRecord.id == PaymentRefundRecord.payment_id)
+            .where(PaymentRecord.request_id == request_id)
+            .order_by(PaymentRefundRecord.created_at, PaymentRefundRecord.id)
+        )
+        return list((await self.session.scalars(statement)).all())
+
     async def mark_failed(self, payment_id: uuid.UUID, *, reason: str) -> bool:
         """`PENDING → FAILED`（保留痕迹，允许重新发起）。
 

@@ -15,9 +15,10 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # 只在类型检查时导入，避免两个协调者互相 import 成环
@@ -46,6 +47,7 @@ from app.domain.attachments import (
 )
 from app.domain.budget_policy import (
     BudgetError,
+    available_fen,
     check_reservable,
     resolve_budget_year,
 )
@@ -58,10 +60,13 @@ from app.domain.permissions import (
 )
 from app.domain.purchase import (
     PATCHABLE_FIELDS,
+    LineDraft,
     PurchaseError,
     check_submittable,
     parse_lines,
+    parse_needed_on,
     parse_urgency,
+    validate_form_data,
 )
 from app.domain.state_machine import allowed_targets, can_transition
 from app.errors import (
@@ -166,8 +171,13 @@ class PurchaseCoordinator:
         reason: str | None,
         urgency: Any,
         form_data: Mapping[str, Any] | None,
+        needed_on: date | str | None = None,
+        commit: bool = True,
     ) -> PurchaseRequestView:
         """建草稿。
+
+        `commit=False` 只给原子幂等路径用（H-006）：写入停在 flush，
+        由 `run_atomic` 与 `COMPLETED` 一次提交；默认 `True` 行为不变。
 
         `department_id` 取**登录用户所属部门**，不接受客户端指定 ——
         否则申请人可以挑一个"审批更松"的部门来提自己的单子。
@@ -180,14 +190,22 @@ class PurchaseCoordinator:
                 status_code=422,
                 code="NO_DEPARTMENT",
             )
-        if await self._catalog.get_category(category_id) is None:
-            raise BusinessError(
-                f"品类不存在：{category_id}", status_code=422, code="CATEGORY_NOT_FOUND"
-            )
+        category = await self._active_category(category_id)
 
         cleaned_title = title.strip()
         if not cleaned_title:
             raise BusinessError("标题不能为空", status_code=422, code="INVALID_REQUEST")
+        try:
+            cleaned_form = validate_form_data(category.form_schema, form_data)
+        except PurchaseError as exc:
+            code = (
+                "EXPECTED_DATE_MOVED"
+                if "expected_date" in str(exc)
+                else "INVALID_FORM_DATA"
+            )
+            raise BusinessError(
+                str(exc), status_code=422, code=code
+            ) from exc
 
         record = await self._requests.create_request(
             requester_id=actor_id,
@@ -196,7 +214,8 @@ class PurchaseCoordinator:
             title=cleaned_title,
             reason=(reason or "").strip() or None,
             urgency=parse_urgency(urgency),
-            form_data=form_data or {},
+            form_data=cleaned_form,
+            needed_on=parse_needed_on(needed_on),
         )
         await self._events.append(
             request_id=record.id,
@@ -205,7 +224,8 @@ class PurchaseCoordinator:
             to_status=RequestStatus.DRAFT.value,
             payload={"code": record.code, "title": record.title},
         )
-        await self._uow.commit()
+        if commit:
+            await self._uow.commit()
         return record
 
     async def list_requests(
@@ -236,6 +256,25 @@ class PurchaseCoordinator:
             offset=max(0, offset),
         )
 
+    async def list_categories_for_agent(self) -> Sequence[Any]:
+        """给 Agent 的品类目录：只含启用品类和表单结构，不含审批策略。"""
+        return await self._catalog.list_categories(only_active=True)
+
+    async def get_category(self, category_id: uuid.UUID) -> Any:
+        """Agent 预检用；只返回启用品类，且不暴露审批策略。"""
+        category = await self._catalog.get_category(category_id)
+        return category if category is not None and category.active else None
+
+    async def _active_category(self, category_id: uuid.UUID) -> Any:
+        category = await self.get_category(category_id)
+        if category is None:
+            raise BusinessError(
+                f"品类不存在或已停用：{category_id}",
+                status_code=422,
+                code="CATEGORY_NOT_FOUND",
+            )
+        return category
+
     async def get_request_detail(
         self,
         *,
@@ -243,16 +282,20 @@ class PurchaseCoordinator:
         actor_id: uuid.UUID,
         roles: Sequence[str],
         department_id: uuid.UUID | None,
+        populate_existing: bool = False,
     ) -> tuple[PurchaseRequestView, Sequence[PurchaseItemView], Sequence[RequestEventView]]:
         """取一张单子 + 明细 + 时间线。
 
         可见范围外的 id 一律 404：**不告诉调用方"这东西存在"**。
+
+        `populate_existing=True` 给 H-006 的原子提交路径用：同会话里刚做完条件更新，
+        必须让查询覆盖身份映射里的旧对象，否则回读到的是提交前的状态。
         """
         scope = await self._scope_for(
             actor_id=actor_id, roles=roles, department_id=department_id
         )
         record = await self._requests.get_request(
-            request_id, scope=scope, actor_id=actor_id
+            request_id, scope=scope, actor_id=actor_id, populate_existing=populate_existing
         )
         if record is None:
             raise NotFoundError(f"采购申请不存在：{request_id}")
@@ -301,7 +344,7 @@ class PurchaseCoordinator:
         **`amount_total` 与 `status` 不在其中**：前者由明细算出来，
         后者只能经状态机改。接受它们等于给客户端开后门改账。
         """
-        await self._require_own_draft(
+        current = await self._require_own_draft(
             request_id=request_id,
             actor_id=actor_id,
             roles=roles,
@@ -329,13 +372,27 @@ class PurchaseCoordinator:
             elif field == "reason":
                 values["reason"] = (str(value).strip() or None) if value is not None else None
             elif field == "category_id":
-                if await self._catalog.get_category(value) is None:
-                    raise BusinessError(
-                        f"品类不存在：{value}", status_code=422, code="CATEGORY_NOT_FOUND"
-                    )
                 values["category_id"] = value
+            elif field == "form_data":
+                continue
             else:
-                values["form_data"] = value
+                values["needed_on"] = parse_needed_on(value)
+
+        if {"category_id", "form_data"}.intersection(changes):
+            target_category_id = changes.get("category_id", current.category_id)
+            category = await self._active_category(target_category_id)
+            target_form_data = changes.get("form_data", current.form_data)
+            try:
+                cleaned_form = validate_form_data(category.form_schema, target_form_data)
+            except PurchaseError as exc:
+                code = (
+                    "EXPECTED_DATE_MOVED"
+                    if "expected_date" in str(exc)
+                    else "INVALID_FORM_DATA"
+                )
+                raise BusinessError(str(exc), status_code=422, code=code) from exc
+            if "form_data" in changes:
+                values["form_data"] = cleaned_form
 
         if not values:
             raise BusinessError("没有需要修改的字段", status_code=422, code="EMPTY_PATCH")
@@ -411,6 +468,10 @@ class PurchaseCoordinator:
         category_id: uuid.UUID,
         title: str,
         reason: str | None,
+        needed_on: date | str | None = None,
+        urgency: Any = "NORMAL",
+        form_data: Mapping[str, Any] | None = None,
+        items: Sequence[Mapping[str, Any]] | None = None,
         idempotency_key: str,
     ) -> tuple[str, str, bool]:
         """带幂等的建草稿（给"确认 Agent 提案"那条路用）。
@@ -433,6 +494,15 @@ class PurchaseCoordinator:
         因为那说明"同一份提案被改过又提交了"，属于客户端行为异常，不能默默接受。
         """
 
+        category = await self._active_category(category_id)
+        try:
+            validate_form_data(category.form_schema, form_data)
+            lines = parse_lines(items or [])
+        except PurchaseError as exc:
+            raise BusinessError(
+                str(exc), status_code=422, code="INVALID_DRAFT"
+            ) from exc
+
         async def work() -> tuple[str, str]:
             record = await self.create_draft(
                 actor_id=actor_id,
@@ -440,14 +510,20 @@ class PurchaseCoordinator:
                 category_id=category_id,
                 title=title,
                 reason=reason,
-                # 用 `parse_urgency` 而不是 `Urgency.NORMAL`：本模块一贯用它，
-                # 而它接受字符串 —— 这里给 `"NORMAL"`，行为与其它入口一致。
-                urgency="NORMAL",
-                form_data=None,
+                urgency=urgency,
+                form_data=form_data,
+                needed_on=needed_on,
+                commit=False,
             )
+            if not await self._requests.replace_items(
+                request_id=record.id,
+                expected_version=record.version,
+                lines=lines,
+            ):
+                raise ConflictError("创建草稿时明细写入失败，请重试")
             return str(record.id), record.code
 
-        result = await self._idempotency.run(
+        result = await self._idempotency.run_atomic(
             actor_id=actor_id,
             scope=SCOPE_CREATE_DRAFT,
             key=idempotency_key,
@@ -455,6 +531,20 @@ class PurchaseCoordinator:
                 "title": title,
                 "category_id": str(category_id),
                 "reason": reason,
+                "needed_on": needed_on.isoformat() if isinstance(needed_on, date) else needed_on,
+                "urgency": urgency,
+                "form_data": dict(form_data or {}),
+                "items": [
+                    json.loads(
+                        json.dumps(
+                            item,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                    )
+                    for item in (items or [])
+                ],
             },
             work=work,
             # 存成 `[id, code]` 而不是字典：`dump` 的产物会进 JSONB，
@@ -495,9 +585,10 @@ class PurchaseCoordinator:
                 target=RequestStatus.IN_APPROVAL,
                 event_type=event_types.REQUEST_SUBMITTED,
                 require_items=True,
+                commit=False,
             )
 
-        result = await self._idempotency.run(
+        result = await self._idempotency.run_atomic(
             actor_id=actor_id,
             scope=SCOPE_SUBMIT,
             key=idempotency_key,
@@ -507,6 +598,138 @@ class PurchaseCoordinator:
             dump=lambda value: value,
         )
         return result.value
+
+    async def submission_preview(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        department_id: uuid.UUID | None,
+        roles: Sequence[str],
+    ) -> dict[str, Any]:
+        """提交前只读预演：解释“能不能提交”，但不改变任何数据。
+
+        权限复用 `_require_own_draft`；审批计划与正式建链共用；
+        预算只读快照，绝不调用 `reserve()`。任何“预演通过”都不是授权依据。
+        """
+        record = await self._require_own_draft(
+            request_id=request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
+        issues: list[dict[str, str]] = []
+
+        def issue(area: str, exc: BusinessError) -> None:
+            issues.append(
+                {"area": area, "code": exc.code, "message": exc.message}
+            )
+
+        category = None
+        try:
+            items = await self._requests.list_items(request_id)
+            category = await self._validate_submission(record=record, items=items)
+        except BusinessError as exc:
+            issue("REQUEST", exc)
+
+        policy_version = category.version if category is not None else 0
+        approval_steps: list[dict[str, Any]] = []
+        if self._approval is None:
+            issues.append(
+                {
+                    "area": "APPROVAL",
+                    "code": "APPROVAL_ENGINE_UNAVAILABLE",
+                    "message": "审批引擎未装配，不能预演提交。",
+                }
+            )
+        elif category is not None:
+            try:
+                policy_version, plans = await self._approval.plan_chain(
+                    category_id=record.category_id,
+                    department_id=record.department_id,
+                    requester_id=record.requester_id,
+                    amount_fen=record.amount_total,
+                    urgency=record.urgency,
+                    policy=category.approval_policy or {},
+                    policy_version=category.version,
+                )
+                for plan in plans:
+                    approval_steps.append(
+                        {
+                            "order": plan.step.order,
+                            "role": plan.step.role,
+                            "mode": plan.step.mode,
+                            "source": plan.step.source,
+                            "clause_key": plan.step.clause_key,
+                            "candidate_count": plan.candidate_count,
+                            "planned_task_count": plan.planned_task_count,
+                            "reason": (
+                                "加急审批规则追加"
+                                if plan.step.source == "URGENCY"
+                                else "品类审批策略命中"
+                            ),
+                        }
+                    )
+            except BusinessError as exc:
+                issue("APPROVAL", exc)
+
+        budget_payload: dict[str, Any] | None = None
+        if self._budgets is None:
+            issues.append(
+                {
+                    "area": "BUDGET",
+                    "code": "BUDGET_LEDGER_UNAVAILABLE",
+                    "message": "预算账本未装配，不能预演提交。",
+                }
+            )
+        else:
+            try:
+                budget = await self._claim_budget(record=record)
+                snapshot = await self._budgets.snapshot(budget.id)
+                if snapshot is None:
+                    raise ConflictError("预算已不存在，请刷新后重试")
+                total, reserved, spent = snapshot
+                available = available_fen(
+                    amount_total=total,
+                    amount_reserved=reserved,
+                    amount_spent=spent,
+                )
+                projected = available - record.amount_total
+                budget_payload = {
+                    "budget_id": budget.id,
+                    "year": budget.year,
+                    "total_fen": total,
+                    "reserved_fen": reserved,
+                    "spent_fen": spent,
+                    "available_fen": available,
+                    "required_fen": record.amount_total,
+                    "projected_available_fen": projected,
+                }
+                if projected < 0:
+                    issues.append(
+                        {
+                            "area": "BUDGET",
+                            "code": "BUDGET_INSUFFICIENT",
+                            "message": (
+                                f"预算不足：可用 {available} 分，本次需要 "
+                                f"{record.amount_total} 分（还差 {-projected} 分）。"
+                                "正式提交仍由数据库条件更新判定。"
+                            ),
+                        }
+                    )
+            except BusinessError as exc:
+                issue("BUDGET", exc)
+
+        return {
+            "request_id": record.id,
+            "request_version": record.version,
+            "previewed_at": _now(),
+            "can_submit": not issues,
+            "policy_version": policy_version,
+            "approval_steps": approval_steps,
+            "budget": budget_payload,
+            "issues": issues,
+        }
 
     async def withdraw(
         self,
@@ -528,9 +751,10 @@ class PurchaseCoordinator:
                 target=RequestStatus.WITHDRAWN,
                 event_type=event_types.REQUEST_WITHDRAWN,
                 require_items=False,
+                commit=False,
             )
 
-        result = await self._idempotency.run(
+        result = await self._idempotency.run_atomic(
             actor_id=actor_id,
             scope=SCOPE_WITHDRAW,
             key=idempotency_key,
@@ -589,6 +813,7 @@ class PurchaseCoordinator:
         target: RequestStatus,
         event_type: str,
         require_items: bool,
+        commit: bool = True,
     ) -> dict[str, Any]:
         """一次状态推进的全部动作。
 
@@ -610,33 +835,7 @@ class PurchaseCoordinator:
 
         if require_items:
             items = await self._requests.list_items(request_id)
-            if not items:
-                # 空明细要在**调用 domain 之前**拦住：`parse_lines` 对空列表的报错是
-                # "至少要有 1 行明细"，而用户真正需要知道的是"这张单子还不能提交"
-                raise BusinessError(
-                    "申请没有任何明细，不能提交",
-                    status_code=422,
-                    code="NOT_SUBMITTABLE",
-                )
-            lines = parse_lines(
-                [
-                    {
-                        "name": item.name,
-                        "spec": item.spec,
-                        "quantity": item.quantity,
-                        "unit_price_fen": item.unit_price,
-                    }
-                    for item in items
-                ]
-            )
-            try:
-                check_submittable(
-                    status=current,
-                    lines=lines,
-                    amount_total_fen=record.amount_total,
-                )
-            except PurchaseError as exc:
-                raise BusinessError(str(exc), status_code=422, code="NOT_SUBMITTABLE") from exc
+            await self._validate_submission(record=record, items=items)
 
         extra: dict[str, Any] = {}
         budget: Any = None
@@ -699,13 +898,69 @@ class PurchaseCoordinator:
                 request_id=request_id, budget_id=record.budget_id
             )
 
-        # 业务事务到这里结束：状态、事件、审批链在同一个事务里落库，**先提交再回读**。
-        # 幂等层随后把响应回填到占位行（那是另一个事务，见 application/idempotency.py）。
-        await self._uow.commit()
+        # commit=True：普通路径。状态、事件、审批链先提交，再用新会话回读；
+        # 幂等层随后把响应回填到占位行（另一个事务，见 application/idempotency.py）。
+        # commit=False：H-006 原子路径。**不提交**，在同会话里用 populate_existing
+        # 回读自己刚写的值；提交由 run_atomic 与 COMPLETED 一起做。
+        if commit:
+            await self._uow.commit()
         view = await self._reload(
-            request_id, actor_id=actor_id, roles=roles, department_id=department_id
+            request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+            same_session=not commit,
         )
         return _request_to_dict(view)
+
+    async def _validate_submission_items(
+        self, *, record: PurchaseRequestView, items: Sequence[PurchaseItemView]
+    ) -> list[LineDraft]:
+        """正式提交与预演共用的明细校验；金额仍以服务端保存的记录为准。"""
+        if not items:
+            raise BusinessError(
+                "申请没有任何明细，不能提交",
+                status_code=422,
+                code="NOT_SUBMITTABLE",
+            )
+        lines = parse_lines(
+            [
+                {
+                    "name": item.name,
+                    "spec": item.spec,
+                    "quantity": item.quantity,
+                    "unit": item.unit,
+                    "unit_price_fen": item.unit_price,
+                }
+                for item in items
+            ]
+        )
+        try:
+            check_submittable(
+                status=record.status,
+                lines=lines,
+                amount_total_fen=record.amount_total,
+            )
+        except PurchaseError as exc:
+            raise BusinessError(str(exc), status_code=422, code="NOT_SUBMITTABLE") from exc
+        return lines
+
+    async def _validate_submission(
+        self, *, record: PurchaseRequestView, items: Sequence[PurchaseItemView]
+    ) -> Any:
+        """正式提交与预演共用的完整校验：明细、启用品类和动态表单。"""
+        await self._validate_submission_items(record=record, items=items)
+        category = await self._active_category(record.category_id)
+        try:
+            validate_form_data(category.form_schema, record.form_data)
+        except PurchaseError as exc:
+            code = (
+                "EXPECTED_DATE_MOVED"
+                if "expected_date" in str(exc)
+                else "INVALID_FORM_DATA"
+            )
+            raise BusinessError(str(exc), status_code=422, code=code) from exc
+        return category
 
     # ------------------------------------------------------------------ 预算（M7）
 
@@ -1121,8 +1376,14 @@ class PurchaseCoordinator:
         actor_id: uuid.UUID,
         roles: Sequence[str],
         department_id: uuid.UUID | None,
+        same_session: bool = False,
     ) -> PurchaseRequestView:
-        """回读主单——**用一个全新的会话**。
+        """回读主单——**默认用一个全新的会话**。
+
+        `same_session=True` 是 H-006 原子幂等路径的例外：此时业务还没提交，
+        新会话看不到写入；只能在当前会话里用 `populate_existing` 覆盖身份映射后回读。
+        它**不改变**默认路径，默认仍走新会话（理由见下面整段说明）。
+
 
         为什么不在当前会话里查：条件更新/批量 UPDATE **不会**刷新会话中已经加载的对象，
         而 `expire_on_commit=False`（异步下必须这么设）又不会在提交时让它过期。
@@ -1136,6 +1397,16 @@ class PurchaseCoordinator:
         没注入就报错，**不退回模块单例** —— 静默退回会让"装配漏了"表现成
         "回读偶尔读到旧状态"，而这恰恰是这段代码存在的理由。
         """
+        if same_session:
+            record, _, _ = await self.get_request_detail(
+                request_id=request_id,
+                actor_id=actor_id,
+                roles=roles,
+                department_id=department_id,
+                populate_existing=True,
+            )
+            return record
+
         if self._new_session is None:
             raise RuntimeError(
                 "回读主单需要新会话，但构造 PurchaseCoordinator 时没有注入 new_session —— "
@@ -1192,6 +1463,7 @@ def _request_to_dict(record: PurchaseRequestView) -> dict[str, Any]:
         "status": record.status,
         "version": record.version,
         "form_data": record.form_data,
+        "needed_on": record.needed_on.isoformat() if record.needed_on else None,
         "created_at": record.created_at.isoformat(),
         "updated_at": record.updated_at.isoformat(),
         "submitted_at": record.submitted_at.isoformat() if record.submitted_at else None,

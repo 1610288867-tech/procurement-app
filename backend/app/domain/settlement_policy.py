@@ -47,6 +47,7 @@ ISSUE_SUPPLIER_MISMATCH = "SUPPLIER_MISMATCH"
 #: 结构性问题：压根没有订单 / 没有发票。它们不属于"三单对不上"，
 #: 而是"还没到能对账的地步" —— 但预检页同样要显示，所以也进问题列表。
 ISSUE_NO_ORDER = "NO_ORDER"
+ISSUE_NO_RECEIPT = "NO_RECEIPT"
 ISSUE_NO_INVOICE = "NO_INVOICE"
 
 # ---------------- 发票状态（M10 / 8.3 补：作废） ----------------
@@ -196,6 +197,7 @@ def precheck_three_way(
     invoice_amount_fen: int,
     invoice_count: int,
     all_suppliers_match: bool,
+    receipt_exists: bool = True,
 ) -> list[MatchIssue]:
     """预检：先判"够不够格对账"，再跑 `match_three_way`。
 
@@ -222,6 +224,15 @@ def precheck_three_way(
         # 但预检是只读接口，读到一个中间状态不该 500）
         issues.append(
             MatchIssue(code=ISSUE_NO_ORDER, message="这张申请还没有采购订单，无法三单匹配")
+        )
+        return issues
+
+    if not receipt_exists:
+        issues.append(
+            MatchIssue(
+                code=ISSUE_NO_RECEIPT,
+                message="这张申请还没有收货单，无法三单匹配",
+            )
         )
         return issues
 

@@ -223,6 +223,7 @@ class PurchaseItemView(Protocol):
     name: str
     spec: str | None
     quantity: int
+    unit: str | None
     unit_price: int
     amount: int
 
@@ -242,6 +243,7 @@ class PurchaseRequestView(Protocol):
     status: str
     version: int
     form_data: dict
+    needed_on: Any
     created_at: datetime
     updated_at: datetime
     submitted_at: datetime | None
@@ -509,6 +511,7 @@ class QuotationView(Protocol):
     amount: int
     currency: str
     status: str
+    selection_reason: str | None
     valid_until: datetime | None
     attachment_id: Any
     created_by: Any
@@ -542,7 +545,9 @@ class QuotationRepositoryPort(Protocol):
 
     async def expire_overdue(self, request_id: Any) -> int: ...
 
-    async def mark_awarded(self, quotation_id: Any) -> bool: ...
+    async def mark_awarded(
+        self, quotation_id: Any, *, selection_reason: str | None = None
+    ) -> bool: ...
 
     async def mark_not_selected(self, request_id: Any, *, keep_id: Any) -> int: ...
 
@@ -559,10 +564,16 @@ class PurchaseRepositoryPort(Protocol):
         reason: str | None,
         urgency: str,
         form_data: Mapping[str, Any],
+        needed_on: Any = None,
     ) -> PurchaseRequestView: ...
 
     async def get_request(
-        self, request_id: Any, *, scope: RequestScope, actor_id: Any
+        self,
+        request_id: Any,
+        *,
+        scope: RequestScope,
+        actor_id: Any,
+        populate_existing: bool = False,
     ) -> PurchaseRequestView | None: ...
 
     async def get_request_by_code(
@@ -813,6 +824,10 @@ class BudgetLedgerPort(Protocol):
     async def list_transactions(
         self, *, budget_id: Any | None = None, limit: int = 50
     ) -> Sequence[tuple[BudgetTransactionView, str]]: ...
+
+    async def list_transactions_for_request(
+        self, request_id: Any
+    ) -> Sequence[BudgetTransactionView]: ...
 
     async def reserved_fen(self, request_id: Any) -> int: ...
 

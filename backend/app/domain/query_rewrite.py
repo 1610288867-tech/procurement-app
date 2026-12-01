@@ -61,6 +61,39 @@ _CONDITION_CUES = (
     "天",
 )
 
+_SMALLTALK = frozenset(
+    {
+        "你好",
+        "您好",
+        "hi",
+        "hello",
+        "你能做什么",
+        "你能干什么",
+        "你好你能做什么",
+        "您好你能做什么",
+    }
+)
+
+_BUSINESS_INTENT_CUES = ("申请", "单号", "待办", "订单", "付款", "发票")
+_POLICY_INTENT_CUES = ("制度", "规定", "流程", "门槛", "审批权限")
+_COMPOUND_CUES = ("再", "同时", "并且", "然后", "另外", "还有")
+
+
+def is_smalltalk(question: str) -> bool:
+    """只识别明确的问候/能力说明问句；不把普通短问题当闲聊。"""
+    normalized = re.sub(r"[\s,，。.!！?？]", "", question).lower()
+    return normalized in _SMALLTALK
+
+
+def needs_compound_agent(question: str) -> bool:
+    """同时问业务数据与制度时交给 Agent，避免强制度检索吞掉业务半句。"""
+    return (
+        any(cue in question for cue in _BUSINESS_INTENT_CUES)
+        and any(cue in question for cue in _POLICY_INTENT_CUES)
+        and any(cue in question for cue in _COMPOUND_CUES)
+    )
+
+
 #: 追问清理：去掉句首连接词与句末语气词，避免把“那……呢”原样拼进检索 query。
 _LEADING = re.compile(r"^(那么|那|还有|再|另外)[，,、\s]*")
 _TRAILING = re.compile(r"[呢吗？?。\s]+$")

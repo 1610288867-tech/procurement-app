@@ -178,7 +178,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
               key={toastItem.id}
               className={
                 "pointer-events-auto flex items-start gap-3 rounded-md border px-3 py-2 text-sm shadow-pop " +
-                TOAST_STYLE[toastItem.tone]
+                TOAST_STYLE[toastItem.tone] + " fade-enter"
               }
             >
               <span className="mt-0.5 shrink-0 text-xs font-medium opacity-80">
@@ -237,7 +237,7 @@ function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+      className="fade-enter fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onCancel();
       }}
@@ -247,7 +247,7 @@ function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={options.description ? descriptionId : undefined}
-        className="w-full max-w-md rounded-lg border border-line bg-card p-6 shadow-pop"
+        className="w-full max-w-md rounded-xl border border-line bg-card p-6 shadow-pop dialog-enter"
       >
         <h2 id={titleId} className="text-lg font-semibold text-ink">
           {options.title}

@@ -64,6 +64,7 @@ import {
   PageHeader,
   RequestStatusBadge,
   Row,
+  SkeletonTable,
   Select,
   Table,
 } from "../components/ui";
@@ -209,7 +210,7 @@ function QueueCard({
 }) {
   return (
     <Card title={title} description={description}>
-      {query.isPending && <Loading label="读取队列…" />}
+      {query.isPending && <SkeletonTable rows={2} />}
       {query.isError && <ErrorNote error={query.error} />}
       {query.data && query.data.items.length === 0 && (
         <EmptyState>队列是空的 —— {emptyText}</EmptyState>
@@ -412,6 +413,7 @@ function ComparePanel({
   const [supplierId, setSupplierId] = useState("");
   const [amountYuan, setAmountYuan] = useState("");
   const [validUntil, setValidUntil] = useState("");
+  const [awardReason, setAwardReason] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
   // 定标的幂等键：**点下去之前生成一把**，重试复用；失败后轮换（见 useIdempotencyKey）
@@ -458,11 +460,22 @@ function ComparePanel({
           {compare.data.quotations.length === 0 ? (
             <EmptyState>还没有报价 —— 登记至少一家供应商的报价，然后才能定标。</EmptyState>
           ) : (
-            <Table caption="供应商报价对比" dense head={["供应商", "报价", "状态", "有效期", "操作"]}>
+            <Table
+              caption="供应商报价对比"
+              dense
+              head={["供应商", "报价单价", "状态", "有效期", "操作"]}
+            >
               {compare.data.quotations.map((quotation) => (
                 <Row key={quotation.id}>
                   <Cell>{quotation.supplier_name}</Cell>
-                  <Cell>{formatFen(quotation.amount_fen)}</Cell>
+                  <Cell>
+                    {formatFen(quotation.amount_fen)}
+                    {quotation.selection_reason && (
+                      <span className="ml-2 text-xs text-muted">
+                        理由：{quotation.selection_reason}
+                      </span>
+                    )}
+                  </Cell>
                   <Cell>
                     <Badge
                       tone={
@@ -491,11 +504,15 @@ function ComparePanel({
                             {
                               supplier_id: quotation.supplier_id,
                               version,
+                              selection_reason: awardReason.trim() || null,
                               idempotencyKey: awardKey,
                             },
                             // 失败之后换键：下一次点击是新的一次动作，
                             // 不能带着上一次失败那条请求的键（那会撞 409「同键不同载荷」）
-                            { onError: rotateAwardKey },
+                            {
+                              onError: rotateAwardKey,
+                              onSuccess: () => setAwardReason(""),
+                            },
                           )
                         }
                       >
@@ -529,7 +546,7 @@ function ComparePanel({
           )}
 
           {canAward && (
-            <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-4">
+            <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-5">
               <Field label="供应商">
                 <Select
                   value={supplierId}
@@ -543,7 +560,7 @@ function ComparePanel({
                   ))}
                 </Select>
               </Field>
-              <Field label="报价金额（元）" hint="整数分入库，这里填元">
+              <Field label="报价单价（元）" hint="整数分入库，这里填元">
                 <Input
                   data-testid="quotation-amount"
                   value={amountYuan}
@@ -557,6 +574,14 @@ function ComparePanel({
                   type="date"
                   value={validUntil}
                   onChange={(event) => setValidUntil(event.target.value)}
+                />
+              </Field>
+              <Field label="定标理由" hint="高于最低有效单价时必填">
+                <Input
+                  value={awardReason}
+                  onChange={(event) => setAwardReason(event.target.value)}
+                  maxLength={2000}
+                  placeholder="例如：交付周期与质保更符合需求"
                 />
               </Field>
               <div className="flex items-end">
@@ -596,6 +621,7 @@ function OrderPanel({
   const place = usePlaceOrder(requestId);
   const receive = useReceive(requestId);
   const [placeKey, rotatePlaceKey] = useIdempotencyKey();
+  const [promisedOn, setPromisedOn] = useState("");
   const [receiveKey, rotateReceiveKey] = useIdempotencyKey();
   const [accepted, setAccepted] = useState<Record<string, number>>({});
   const [note, setNote] = useState("");
@@ -615,12 +641,19 @@ function OrderPanel({
         <>
           <EmptyState>还没下单 —— 定标之后才能生成订单（金额由后端按明细重算，不接受客户端传值）。</EmptyState>
           {canPlace && (
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <Field label="供应商承诺交期">
+                <Input
+                  type="date"
+                  value={promisedOn}
+                  onChange={(event) => setPromisedOn(event.target.value)}
+                />
+              </Field>
               <Button
                 disabled={place.isPending}
                 onClick={() =>
                   place.mutate(
-                    { version, idempotencyKey: placeKey },
+                    { version, promisedOn: promisedOn || null, idempotencyKey: placeKey },
                     { onError: rotatePlaceKey },
                   )
                 }
@@ -640,9 +673,12 @@ function OrderPanel({
             <span className="text-muted">
               订单金额 = Σ(成交单价 × 数量)，与申请金额不同是正常的
             </span>
+            <span className="text-muted">
+              承诺交期：{order.data.order.promised_on ?? "—"}
+            </span>
           </div>
 
-          <Table caption="订单明细" dense head={["#", "名称", "数量", "单价", "金额"]}>
+          <Table caption="订单明细" dense head={["#", "名称", "数量", "单位", "单价", "金额"]}>
             {lines.map((line) => (
               <Row key={line.id}>
                 <Cell>{line.line_no}</Cell>
@@ -651,6 +687,7 @@ function OrderPanel({
                   {line.spec && <span className="ml-1 text-xs text-faint">{line.spec}</span>}
                 </Cell>
                 <Cell>{line.quantity}</Cell>
+                <Cell>{line.unit ?? "—"}</Cell>
                 <Cell>{formatFen(line.unit_price_fen)}</Cell>
                 <Cell>{formatFen(line.amount_fen)}</Cell>
               </Row>
@@ -1269,7 +1306,13 @@ function PaymentPanel({
                           rotatePayKey();
                           toast.success("付款完成，预留差额已释放");
                         },
-                        onError: (error) => toast.error((error as Error).message),
+                        onError: (error) =>
+                          toast.error(
+                            error instanceof ApiError &&
+                              error.code === "PAYMENT_AMOUNT_STALE"
+                              ? "付款单金额已过期：请先标记本次付款失败，再按当前有效发票重新创建付款单。"
+                              : (error as Error).message,
+                          ),
                       },
                     );
                   }}

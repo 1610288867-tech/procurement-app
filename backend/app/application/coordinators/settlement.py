@@ -298,12 +298,14 @@ class SettlementCoordinator:
         expected_version: int,
     ) -> dict[str, Any]:
         """登记一张发票。"""
-        request = await self._require_visible_request(
-            request_id=request_id,
-            actor_id=actor_id,
-            roles=roles,
-            department_id=department_id,
+        scope = await self._scope_for(
+            actor_id=actor_id, roles=roles, department_id=department_id
         )
+        request = await self._requests.lock_request(
+            request_id, scope=scope, actor_id=actor_id
+        )
+        if request is None:
+            raise NotFoundError(f"采购申请不存在：{request_id}")
         if request.status not in (
             # `RECEIVED`：第一次登记发票（会把它推到 INVOICED）
             RequestStatus.RECEIVED.value,
@@ -452,12 +454,14 @@ class SettlementCoordinator:
         if invoice is None:
             raise NotFoundError(f"发票不存在：{invoice_id}")
 
-        request = await self._require_visible_request(
-            request_id=invoice.request_id,
-            actor_id=actor_id,
-            roles=roles,
-            department_id=department_id,
+        scope = await self._scope_for(
+            actor_id=actor_id, roles=roles, department_id=department_id
         )
+        request = await self._requests.lock_request(
+            invoice.request_id, scope=scope, actor_id=actor_id
+        )
+        if request is None:
+            raise NotFoundError(f"采购申请不存在：{invoice.request_id}")
 
         # 判定在领域层（`can_void_invoice`），这里只把它的结论翻译成 HTTP 语义
         try:
@@ -554,6 +558,7 @@ class SettlementCoordinator:
             ordered_amount_fen=ordered_amount_fen,
             order_supplier_id=order_supplier_id,
             accepted_qty=accepted_qty,
+            receipt_exists=receipt is not None,
             invoice_amount_fen=invoice_amount_fen,
             invoice_count=invoice_count,
             all_suppliers_match=all_suppliers_match,
@@ -614,7 +619,12 @@ class SettlementCoordinator:
         department_id: uuid.UUID | None,
         idempotency_key: str,
     ) -> dict[str, Any]:
-        """带幂等的创建付款单。"""
+        """带幂等的创建付款单（H-006：业务与幂等完成同一次提交）。
+
+        `work()` **不得自行 commit**：`create_payment(commit=False)` 只写不提交，
+        由 `run_atomic` 回填 `COMPLETED` 之后统一提交。这样进程死在
+        “业务已提交、幂等未完成”之间时，不会留下可被重试放大的窗口。
+        """
 
         async def work() -> dict[str, Any]:
             return await self.create_payment(
@@ -622,9 +632,10 @@ class SettlementCoordinator:
                 actor_id=actor_id,
                 roles=roles,
                 department_id=department_id,
+                commit=False,
             )
 
-        result = await self._idempotency.run(
+        result = await self._idempotency.run_atomic(
             actor_id=actor_id,
             scope=SCOPE_CREATE_PAYMENT,
             key=idempotency_key,
@@ -641,8 +652,13 @@ class SettlementCoordinator:
         actor_id: uuid.UUID,
         roles: Sequence[str],
         department_id: uuid.UUID | None,
+        commit: bool = True,
     ) -> dict[str, Any]:
         """创建付款单（`PENDING`）。
+
+        `commit=False` 只给幂等原子路径用（H-006）：写入停在 flush，
+        由 `IdempotencyCoordinator.run_atomic` 与 `COMPLETED` 一次提交。
+        默认 `True`，既有调用方与直连用例行为不变。
 
         ============================ 这里**只**做两件事 ============================
         实施计划 2429 行：创建付款单时**只校验"主单已收票（INVOICED）、且至少有一张有效发票"**。
@@ -704,7 +720,9 @@ class SettlementCoordinator:
                 "attempt_no": created.attempt_no,
             },
         )
-        await self._uow.commit()
+        # H-006：原子幂等路径由 `run_atomic` 统一提交；普通路径保持原行为。
+        if commit:
+            await self._uow.commit()
         return {
             "payment": payment_payload(created),
             "invoice_total_fen": amount_fen,
@@ -804,12 +822,14 @@ class SettlementCoordinator:
         if payment is None:
             raise NotFoundError(f"付款单不存在：{payment_id}")
 
-        request = await self._require_visible_request(
-            request_id=payment.request_id,
-            actor_id=actor_id,
-            roles=roles,
-            department_id=department_id,
+        scope = await self._scope_for(
+            actor_id=actor_id, roles=roles, department_id=department_id
         )
+        request = await self._requests.lock_request(
+            payment.request_id, scope=scope, actor_id=actor_id
+        )
+        if request is None:
+            raise NotFoundError(f"采购申请不存在：{payment.request_id}")
         if request.status != RequestStatus.INVOICED.value:
             raise ConflictError(
                 f"这张单子现在是 {request.status}，不能付款"
@@ -829,6 +849,15 @@ class SettlementCoordinator:
                 "三单匹配未通过：" + "；".join(issue["message"] for issue in precheck["issues"]),
                 status_code=422,
                 code="MATCH_FAILED",
+            )
+        if int(payment.amount) != int(precheck["invoice_total_fen"]):
+            raise BusinessError(
+                "付款单金额已过期："
+                f"建单时为 {int(payment.amount)} 分，"
+                f"当前有效发票合计为 {int(precheck['invoice_total_fen'])} 分。"
+                "本次付款未执行；请终止旧付款尝试后按新金额重新创建。",
+                status_code=409,
+                code="PAYMENT_AMOUNT_STALE",
             )
 
         # ③ 抢付款权（**在动预算之前**）
@@ -1202,6 +1231,27 @@ class SettlementCoordinator:
         )
         return await self._payments.list_for_request(request_id)
 
+    async def list_refunds(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+    ) -> list[dict[str, Any]]:
+        """某申请的退款明细（跟随付款可见范围），只读给证据包使用。"""
+        payments = await self.list_payments(
+            request_id=request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
+        refunds: list[dict[str, Any]] = []
+        for payment in payments:
+            for refund in await self._payments.list_refunds(payment.id):
+                refunds.append(refund_payload(refund, payment_id=payment.id))
+        return refunds
+
     async def get_payment(
         self,
         *,
@@ -1279,6 +1329,18 @@ def payment_payload(record: Any) -> dict[str, Any]:
     }
 
 
+def refund_payload(record: Any, *, payment_id: Any) -> dict[str, Any]:
+    """退款明细响应体。金额带 `_fen`，原因与操作者保留原始事实。"""
+    return {
+        "id": str(record.id),
+        "payment_id": str(payment_id),
+        "amount_fen": int(record.amount),
+        "reason": record.reason,
+        "created_by": str(record.created_by),
+        "created_at": record.created_at.isoformat(),
+    }
+
+
 __all__ = [
     "SCOPE_ADD_INVOICE",
     "SCOPE_CREATE_PAYMENT",
@@ -1288,4 +1350,5 @@ __all__ = [
     "build_settlement_coordinator",
     "invoice_payload",
     "payment_payload",
+    "refund_payload",
 ]

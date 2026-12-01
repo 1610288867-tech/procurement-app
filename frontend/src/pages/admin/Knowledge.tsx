@@ -85,6 +85,21 @@ type KnowledgeChunk = {
   length: number;
 };
 
+/** 一份精确文档版本被历史回答引用的影响范围。 */
+type KnowledgeReferences = {
+  doc_id: string;
+  source_key: string;
+  title: string;
+  version: number;
+  reference_count: number;
+  recent_references: Array<{
+    question: string;
+    answered_at: string;
+    doc_versions: number[];
+    chunk_ids: string[];
+  }>;
+};
+
 /** 上传表单拼出来的请求。`effective_from` 留空 = 让服务端按"立即生效"处理。 */
 type UploadInput = {
   file: File;
@@ -129,6 +144,13 @@ function listDocs(): Promise<KnowledgeDoc[]> {
 /** 某份文档的切分结果 —— 展开那一行时才拉。 */
 function listChunks(docId: string): Promise<KnowledgeChunk[]> {
   return request<KnowledgeChunk[]>(`/api/v1/admin/knowledge-docs/${docId}/chunks`);
+}
+
+/** 归档前按精确版本反查历史回答引用。 */
+function listReferences(docId: string): Promise<KnowledgeReferences> {
+  return request<KnowledgeReferences>(
+    `/api/v1/knowledge/docs/${docId}/references`,
+  );
 }
 
 /** 上传（multipart）。
@@ -192,6 +214,16 @@ function useKnowledgeChunks(docId: string) {
   });
 }
 
+function useKnowledgeReferences(docId: string | null) {
+  return useQuery({
+    queryKey: ["knowledge-references", docId],
+    queryFn: () => listReferences(docId!),
+    enabled: docId !== null,
+    // 归档确认是决策动作；每次重新打开都读最新影响范围。
+    staleTime: 0,
+  });
+}
+
 function useUploadDoc() {
   const client = useQueryClient();
   return useMutation({
@@ -249,6 +281,7 @@ export default function AdminKnowledge() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<string | null>(null);
   const [archiveReason, setArchiveReason] = useState("");
+  const references = useKnowledgeReferences(archiveTarget);
   // 文件选择框是**非受控**的：把 state 清成 null 并不会清掉它显示的文件名，
   // 换一个 key 让它重新挂载才算真的清空（否则用户会看到"传完了但文件名还挂着"）。
   const [fileKey, setFileKey] = useState(0);
@@ -529,38 +562,50 @@ export default function AdminKnowledge() {
                           </button>
                         )}
                         {doc.active && archiveTarget === doc.id && (
-                          <div className="flex items-center gap-2">
-                            <Input
-                              autoFocus
-                              aria-label={`停用「${doc.title}」第 ${doc.version} 版的原因`}
-                              value={archiveReason}
-                              onChange={(event) => setArchiveReason(event.target.value)}
-                              placeholder="停用原因（必填）"
-                              maxLength={200}
-                              className="w-40"
-                            />
-                            <Button
-                              variant="danger"
-                              className="px-2 py-1 text-xs"
-                              data-testid="knowledge-archive-confirm"
-                              disabled={
-                                archiveReason.trim() === "" ||
-                                (archive.isPending && archive.variables?.id === doc.id)
-                              }
-                              onClick={() => handleArchive(doc)}
+                          <div className="flex flex-col items-end gap-1">
+                            <p
+                              data-testid="knowledge-reference-count"
+                              className="text-xs text-muted"
                             >
-                              确认停用
-                            </Button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setArchiveTarget(null);
-                                setArchiveReason("");
-                              }}
-                              className="text-xs text-muted hover:underline"
-                            >
-                              取消
-                            </button>
+                              {references.isPending
+                                ? "正在检查历史引用…"
+                                : references.isError
+                                  ? "历史引用读取失败；停用操作仍可继续。"
+                                  : `被 ${references.data?.reference_count ?? 0} 条历史回答引用。`}
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <Input
+                                autoFocus
+                                aria-label={`停用「${doc.title}」第 ${doc.version} 版的原因`}
+                                value={archiveReason}
+                                onChange={(event) => setArchiveReason(event.target.value)}
+                                placeholder="停用原因（必填）"
+                                maxLength={200}
+                                className="w-40"
+                              />
+                              <Button
+                                variant="danger"
+                                className="px-2 py-1 text-xs"
+                                data-testid="knowledge-archive-confirm"
+                                disabled={
+                                  archiveReason.trim() === "" ||
+                                  (archive.isPending && archive.variables?.id === doc.id)
+                                }
+                                onClick={() => handleArchive(doc)}
+                              >
+                                确认停用
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setArchiveTarget(null);
+                                  setArchiveReason("");
+                                }}
+                                className="text-xs text-muted hover:underline"
+                              >
+                                取消
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>

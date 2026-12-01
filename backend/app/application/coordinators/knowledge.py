@@ -90,6 +90,8 @@ from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
 from app.domain.prompts import select_prompt
 from app.domain.query_rewrite import (
     ConversationContext,
+    is_smalltalk,
+    needs_compound_agent,
     rewrite_retrieval_query,
 )
 from app.domain.rerank import RerankCandidate, rerank
@@ -109,6 +111,11 @@ from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 #: 与 `app/main.py` 用同一个 logger 名（`procurement`）——
 #: 这样日志的格式、级别与输出目标由**一处**决定，不在这里另起一套。
 logger = logging.getLogger("procurement")
+
+SMALLTALK_ANSWER = (
+    "我可以帮你查询采购制度、查看采购申请与审批待办，并准备采购草稿；"
+    "真正建单前需要你在前端确认。"
+)
 
 
 def model_error_event(exc: BaseException) -> dict[str, Any]:
@@ -237,7 +244,7 @@ class KnowledgeCoordinator:
         question: str,
         run_id: uuid.UUID | None,
         prompt_version: str,
-    ) -> AsyncIterator[tuple[uuid.UUID, list[dict[str, Any]], Any]]:
+    ) -> AsyncIterator[tuple[uuid.UUID, list[dict[str, Any]], Any, int]]:
         """一次 Agent 运行的**生命周期**：开 → （跑）→ 结束或标中断。
 
         产出 `(run_id, 已记录的轨迹, checkpoint 回调)`。
@@ -301,7 +308,9 @@ class KnowledgeCoordinator:
             run = existing
             recorded: list[dict[str, Any]] = list(run.trace or [])
             # 让"正在续跑"这件事立刻可见：别的请求不会再把它当成可续跑的。
-            await self._run_repo.mark_running(run_id=run.id)
+            run_version = await self._run_repo.mark_running(run_id=run.id)
+            if run_version is None:
+                raise ConflictError("这次运行已被其他请求接续")
             await self._uow.commit()
         else:
             run = await self._run_repo.start(
@@ -314,14 +323,21 @@ class KnowledgeCoordinator:
             # （否则它连"存在过"都没留下，续跑无从谈起）。
             await self._uow.commit()
             recorded = []
+            run_version = int(run.version)
 
         async def checkpoint(trace: list[dict[str, Any]]) -> None:
             """每步之后落盘。**这就是"断点"的全部实现。**"""
-            await self._run_repo.save_trace(run_id=run.id, trace=trace)
+            saved = await self._run_repo.save_trace(
+                run_id=run.id,
+                trace=trace,
+                expected_version=run_version,
+            )
+            if not saved:
+                raise ConflictError("这次运行已被新的 Worker 接续，旧轨迹不再写入")
             await self._uow.commit()
 
         try:
-            yield run.id, recorded, checkpoint
+            yield run.id, recorded, checkpoint, run_version
         except GeneratorExit:
             # 客户端断开（SSE 生成器被关闭）：这是**可续跑**的中断。
             # ⚠️ 这里**不能 yield**（生成器正在关闭），只能用同步的收尾路径；
@@ -331,7 +347,11 @@ class KnowledgeCoordinator:
             logger.info("Agent 运行 %s 的客户端断开，留给 sweep 判定中断", run.id)
             raise
         except BaseException as exc:  # noqa: BLE001 - 要如实归类后重新抛出
-            await self._run_repo.mark_failed(run_id=run.id, reason=type(exc).__name__)
+            await self._run_repo.mark_failed(
+                run_id=run.id,
+                reason=type(exc).__name__,
+                expected_version=run_version,
+            )
             await self._uow.commit()
             raise
 
@@ -341,6 +361,7 @@ class KnowledgeCoordinator:
         run_id: uuid.UUID,
         answer: str,
         stop_reason: str,
+        expected_version: int,
     ) -> None:
         """把这次运行标成 `FINISHED` 并留下最终回答。
 
@@ -350,12 +371,15 @@ class KnowledgeCoordinator:
 
         **用请求那个会话**：与 `_agent_run` 同一个理由（见那里的说明）。
         """
-        await self._run_repo.finish(
+        finished = await self._run_repo.finish(
             run_id=run_id,
             status=RUN_FINISHED,
             answer=answer,
             stop_reason=stop_reason,
+            expected_version=expected_version,
         )
+        if not finished:
+            raise ConflictError("这次运行已被新的 Worker 接续，旧结果不再写入")
         await self._uow.commit()
 
     async def _rewrite_context(
@@ -848,6 +872,39 @@ class KnowledgeCoordinator:
             for chunk in chunks
         ]
 
+    async def doc_references(
+        self, *, doc_id: uuid.UUID, limit: int = 10
+    ) -> dict[str, Any]:
+        """某份精确文档版本被哪些历史回答引用，供归档前判断影响范围。
+
+        只读且只白名单返回问题与引用片段定位；不返回会话 id、用户 id 或完整回答。
+        其它版本同 `source_key` 的引用不混算。
+        """
+        doc = await self._knowledge.get_doc(doc_id)
+        if doc is None:
+            raise NotFoundError(f"制度文档不存在：{doc_id}")
+        total = await self._knowledge.count_message_references(doc_id)
+        rows = await self._knowledge.recent_message_references(doc_id, limit=limit)
+        recent = []
+        for message, question in rows:
+            versions, chunk_ids = _reference_facts(message.sources, doc_id)
+            recent.append(
+                {
+                    "question": question or "（历史问题不可用）",
+                    "answered_at": message.created_at.isoformat(),
+                    "doc_versions": versions,
+                    "chunk_ids": chunk_ids,
+                }
+            )
+        return {
+            "doc_id": str(doc.id),
+            "source_key": doc.source_key,
+            "title": doc.title,
+            "version": int(doc.version),
+            "reference_count": total,
+            "recent_references": recent,
+        }
+
     # ------------------------------------------------------------------ 会话
 
     async def list_sessions(self, *, user_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -908,6 +965,14 @@ class KnowledgeCoordinator:
         """
         prepared = await self._prepare(user_id=user_id, question=question, session_id=session_id)
         prepared["actor"] = actor
+        if is_smalltalk(question):
+            prepared["sources"] = []
+            return await self._finish(
+                prepared,
+                answer=SMALLTALK_ANSWER,
+                used_model_override=False,
+                citation_checks=False,
+            )
         # 用量收在一个单元素列表里：闭包要**写回外层变量**，
         # 而 Python 的嵌套函数对不可变外层变量只能读（`nonlocal` 在这个作用域层级不好用）。
         captured: list[ModelUsage] = []
@@ -1022,6 +1087,8 @@ class KnowledgeCoordinator:
             and self._approval is not None
         ):
             return False
+        if needs_compound_agent(str(prepared.get("question", ""))):
+            return True
         decision = prepared["decision"]
         if decision.use_model:
             # 有依据，但**够不够硬**是另一回事：不够硬就先让 Agent 试
@@ -1083,6 +1150,9 @@ class KnowledgeCoordinator:
         # 把身份放进 `prepared`：Agent 分支要用它当**工具调用的权限来源**。
         # 它由边界层传下来（就是那个已登录用户），协调者不自己查 —— 见 `_principal_for`。
         prepared["actor"] = actor
+        smalltalk = is_smalltalk(question)
+        if smalltalk:
+            prepared["sources"] = []
         sources: list[Source] = prepared["sources"]
         decision = prepared["decision"]
         # `used_model` 的语义是"**远端模型**有没有被调用"，不是"要不要生成回答"。
@@ -1106,7 +1176,7 @@ class KnowledgeCoordinator:
         # 而"模型到底有没有被采用"要到 Agent 跑完才知道 —— **预报不可能总对**。
         # 所以真相走 `done`：`done.used_model` 由 `_finish` 按事实算
         # （见那里 `agent_used_tools` 的说明）。前端拿 `done` 覆盖 `meta` 的预报。
-        will_use_agent = self._should_use_agent(prepared)
+        will_use_agent = False if smalltalk else self._should_use_agent(prepared)
         used_remote = self._used_remote(decision, agent_used=will_use_agent)
         yield (
             "meta",
@@ -1114,12 +1184,16 @@ class KnowledgeCoordinator:
                 "session_id": str(prepared["session"].id),
                 "sources": [self._source_payload(source) for source in sources],
                 "used_model": used_remote,
-                "reason": self._reason(
-                    decision,
-                    used_remote=used_remote,
-                    # 预报：这一刻只知道"会不会走 Agent"。**事实**在 `done` 里
-                    # （那里 `agent_ran` 按轨迹判断，前端应以 `done` 为准）。
-                    agent_ran=will_use_agent,
+                "reason": (
+                    "能力说明使用确定性话术，不调用模型"
+                    if smalltalk
+                    else self._reason(
+                        decision,
+                        used_remote=used_remote,
+                        # 预报：这一刻只知道"会不会走 Agent"。**事实**在 `done` 里
+                        # （那里 `agent_ran` 按轨迹判断，前端应以 `done` 为准）。
+                        agent_ran=will_use_agent,
+                    )
                 ),
                 "model": self._chat.name if used_remote else None,
             },
@@ -1142,7 +1216,10 @@ class KnowledgeCoordinator:
         # 判据只有一处 —— 这里与 `ask` 调的是同一个方法。
         # 复用上面已经算好的结果（同一个方法调两次虽然无害，但会让"判据只有一处"
         # 这句话在代码里看起来不成立）。
-        if will_use_agent:
+        if smalltalk:
+            pieces.append(SMALLTALK_ANSWER)
+            yield "delta", {"text": SMALLTALK_ANSWER}
+        elif will_use_agent:
             async for event in self._answer_with_agent(
                 prepared,
                 question=question,
@@ -1176,7 +1253,11 @@ class KnowledgeCoordinator:
         model_ms = int((time.perf_counter() - model_started) * 1000)
 
         result = await self._finish(
-            prepared, answer="".join(pieces), model_ms=model_ms, usage=usage
+            prepared,
+            answer="".join(pieces),
+            model_ms=model_ms,
+            usage=usage,
+            citation_checks=not smalltalk,
         )
         yield "done", {
             "message_id": result["message_id"],
@@ -1333,6 +1414,7 @@ class KnowledgeCoordinator:
                 )
         return {
             "session": session,
+            "question": question,
             "retrieval_ms": retrieval_ms,
             "sources": sources,
             "decision": decision,
@@ -1633,7 +1715,7 @@ class KnowledgeCoordinator:
             question=question,
             run_id=run_id,
             prompt_version=agent_prompt.version,
-        ) as (this_run_id, resume_from, checkpoint):
+        ) as (this_run_id, resume_from, checkpoint, run_version):
             actual_run_id = this_run_id
             # 短期记忆：同一会话里最近几轮（见 `_recent_history` 的说明）
             history = await self._recent_history(session_id=session.id)
@@ -1687,6 +1769,7 @@ class KnowledgeCoordinator:
                 run_id=this_run_id,
                 answer="".join(pieces),
                 stop_reason=stop_reason,
+                expected_version=run_version,
             )
 
         # `search_policy` 查到的原文**接在** `prepared["sources"]` 后面：
@@ -1912,7 +1995,7 @@ class KnowledgeCoordinator:
             question=question,
             run_id=run_id,
             prompt_version=agent_prompt.version,
-        ) as (this_run_id, resume_from, checkpoint):
+        ) as (this_run_id, resume_from, checkpoint, run_version):
             actual_run_id = this_run_id
             history = await self._recent_history(session_id=session.id)
             # 与流式那条路同一套：续跑记录预填编号 + 查制度检索器
@@ -1953,6 +2036,7 @@ class KnowledgeCoordinator:
                 run_id=this_run_id,
                 answer="".join(pieces),
                 stop_reason=stop_reason,
+                expected_version=run_version,
             )
 
         answer = "".join(pieces)
@@ -2057,6 +2141,8 @@ class KnowledgeCoordinator:
         agent_run_id: str | None = None,
         reused_steps: int = 0,
         agent_used: bool | None = None,
+        used_model_override: bool | None = None,
+        citation_checks: bool = True,
     ) -> dict[str, Any]:
         """回答的**公共后半段**：两层引用校验 → 追加提示 → 落库。
 
@@ -2090,6 +2176,10 @@ class KnowledgeCoordinator:
         )
         support_problems = check_citation_support(answer, sources)
         rate = support_rate(answer, sources)
+        if not citation_checks:
+            problems = []
+            support_problems = []
+            rate = None
 
         # ============================ Agent 型回答不该套"制度问答"的引用规则 ============================
         # `check_citation_integrity` 的第二条是"有实质内容却没有任何引用编号"——
@@ -2155,12 +2245,16 @@ class KnowledgeCoordinator:
         # ⚠️ 但判据是"**真的调过工具**"，不是"走了 Agent 路径"（同一类错漏的第三处）：
         # Agent 一个工具都没调时会退回本地兜底那句写死的话术 —— 那时采用的字**不是模型生成的**，
         # 记成"调用了模型"同样是说谎。`agent_used_tools` 是这条判据的唯一定义处。
-        used_remote = self._used_remote(
-            # `bool(agent_steps)` 那一项覆盖**弱依据回落**：那时 Agent 跑过（所以有轨迹）、
-            # 一个工具都没调，而回答是**由模型**基于制度片段生成的 ——
-            # 远端模型确实被调用了，`used_model` 就该是 True。
-            prepared["decision"],
-            agent_used=went_through_tools or bool(agent_steps),
+        used_remote = (
+            used_model_override
+            if used_model_override is not None
+            else self._used_remote(
+                # `bool(agent_steps)` 那一项覆盖**弱依据回落**：那时 Agent 跑过（所以有轨迹）、
+                # 一个工具都没调，而回答是**由模型**基于制度片段生成的 ——
+                # 远端模型确实被调用了，`used_model` 就该是 True。
+                prepared["decision"],
+                agent_used=went_through_tools or bool(agent_steps),
+            )
         )
         cost_micros = estimate_cost_micros(
             prompt_tokens=usage.prompt_tokens if usage else None,
@@ -2302,6 +2396,33 @@ def _doc_snapshot(doc: Any) -> dict[str, Any]:
         "embedding_model": doc.embedding_model,
         "failure_reason": doc.failure_reason,
     }
+
+
+def _reference_facts(
+    sources: Any, doc_id: uuid.UUID
+) -> tuple[list[int], list[str]]:
+    """从回答快照里安全提取精确文档的版本与片段定位。
+
+    `sources` 是历史 JSONB，可能来自旧代码或异常测试数据。任何非对象、缺字段、
+    错类型都跳过，不能因为一条坏快照让整个反查接口 500。
+    """
+    versions: set[int] = set()
+    chunk_ids: list[str] = []
+    if not isinstance(sources, list):
+        return [], []
+    expected = str(doc_id)
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        if str(source.get("doc_id") or "") != expected:
+            continue
+        version = source.get("doc_version")
+        if isinstance(version, int) and not isinstance(version, bool):
+            versions.add(version)
+        chunk_id = source.get("chunk_id")
+        if isinstance(chunk_id, str) and chunk_id and chunk_id not in chunk_ids:
+            chunk_ids.append(chunk_id)
+    return sorted(versions), chunk_ids
 
 
 def _seeded_sources(checkpoint: list[dict[str, Any]] | None) -> list[dict[str, Any]]:

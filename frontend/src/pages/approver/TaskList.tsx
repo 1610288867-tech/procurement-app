@@ -18,10 +18,10 @@ import {
   Card,
   Cell,
   EmptyState,
-  Loading,
   ErrorNote,
   PageHeader,
   Row,
+  SkeletonTable,
   Table,
 } from "../../components/ui";
 import { useTodoList } from "../../api/hooks/useApprovals";
@@ -57,7 +57,7 @@ export default function TaskList() {
         description="只显示现在轮到您的审批。前面几级批完，后面几级才会出现在对应审批人的待办里。"
       >
         <ErrorNote error={todo.error} />
-        {todo.isPending && <Loading label="加载待办…" />}
+        {todo.isPending && <SkeletonTable />}
 
         {todo.data && items.length === 0 && (
           <EmptyState>现在没有需要您处理的申请。</EmptyState>

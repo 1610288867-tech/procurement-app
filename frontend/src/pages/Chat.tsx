@@ -31,8 +31,8 @@
  *    那正是"编造出处"的样子（对应后端 `check_citation_integrity` 的第 1 条）。
  * 3. **`meta` 先于正文到达**：所以引用卡片能在正文还没出来时就渲染出来，
  *    用户先看到"它要依据哪几段"，再看到答案。
- * 4. **不假装能回放历史**：会话列表只有 id / 标题 / 时间，没有"读某个会话的消息"的接口，
- *    所以选中一个会话的含义是**继续追问**，本页不会凭空造出以前的对话。
+ * 4. **历史只读回放**：选中会话后读取它以前的消息；历史与当前轮次的测试锚点分开，
+ *    继续追问只写入当前会话，不回改历史。
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,6 +64,7 @@ import {
 } from "../lib/sse";
 import { formatDateTime } from "../lib/datetime";
 import { normalizeCitationText } from "../lib/citationText";
+import { formatFen } from "../lib/money";
 
 // ================================================================ 类型（与后端形状一一对应）
 
@@ -119,7 +120,24 @@ type AgentStep = {
    */
   confirmation?: {
     action: string | null;
-    draft: { title?: string; category_id?: string; reason?: string | null } | null;
+    proposal_id: string | null;
+    draft: {
+      title?: string;
+      category_id?: string;
+      category_name?: string;
+      reason?: string | null;
+      needed_on?: string | null;
+      urgency?: string;
+      form_data?: Record<string, unknown>;
+      items?: {
+        name?: string;
+        spec?: string | null;
+        quantity?: number;
+        unit?: string;
+        unit_price_fen?: number;
+        amount_fen?: number;
+      }[];
+    } | null;
     confirmation_token: string | null;
   } | null;
 };
@@ -296,116 +314,126 @@ export default function Chat() {
     <>
       <PageHeader
         title="制度助手"
-        description="问采购制度上的事（多少钱要招标、报销标准…）：答案带出处，查不到就说查不到。"
+        description="问采购制度，答案带出处；查不到会明确说明。"
         breadcrumb={[{ label: "首页", to: "/" }, { label: "制度助手" }]}
       />
 
-      <SessionCard
-        query={sessions}
-        sessionId={sessionId}
-        onPick={(id) => {
-          // 换会话时把上一段问答清掉：否则新会话上方挂着旧问答，
-          // 看起来像"这些也是这个会话里问的"。
-          setSessionId(id);
-          setTurns([]);
-        }}
-        // 流式回答中途换会话，回答就落在一个"已经不是当前会话"的地方了 —— 先等它答完
-        disabled={streaming}
-      />
+      <div className="grid items-start gap-5 xl:grid-cols-[240px_minmax(0,1fr)]">
+        <SessionCard
+          query={sessions}
+          sessionId={sessionId}
+          onPick={(id) => {
+            // 换会话时把上一段问答清掉：否则新会话上方挂着旧问答，
+            // 看起来像"这些也是这个会话里问的"。
+            setSessionId(id);
+            setTurns([]);
+          }}
+          // 流式回答中途换会话，回答就落在一个"已经不是当前会话"的地方了 —— 先等它答完
+          disabled={streaming}
+        />
 
-      {/* 选中历史会话时把它以前的问答读回来（**只读**）。
-          放在"问答"卡片之前：先看到"上次怎么说的"，再决定接着问什么 ——
-          这也是用户点开旧会话时的真实动线。 */}
-      {sessionId !== null && <HistoryPanel sessionId={sessionId} />}
+        <div className="order-1 min-w-0 space-y-5 xl:order-2">
+          {sessionId !== null && <HistoryPanel sessionId={sessionId} />}
 
-      <Card
-        title="问答"
-        description="回答只依据知识库里的制度片段，并标注引用编号；检索不到时系统不调用模型，直接说「制度中没有找到相关规定」。"
-      >
-        {turns.length === 0 ? (
-          <EmptyState>
-            还没有问过 —— 在下面的输入框里问一句制度上的事，例如「多少钱的项目必须公开招标？」。
-          </EmptyState>
-        ) : (
-          <>
-            {/* 读屏用户看不到光标在动，需要一句话告诉他"还在答/答完了" */}
-            <p className="sr-only" aria-live="polite">
-              {streaming ? "助手正在回答" : "回答已结束"}
-            </p>
-            <div
-              className="max-h-[60vh] overflow-y-auto pr-1"
-              onScroll={(event) => {
-                const el = event.currentTarget;
-                // 距离底部 80px 内算"在底部"；再往上就是用户主动翻历史，别抢滚动条
-                atBottomRef.current =
-                  el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-              }}
-            >
-              <ol className="space-y-5" data-testid="chat-messages">
-                {turns.map((turn, index) => (
-                  <TurnView
-                    key={turn.seq}
-                    turn={turn}
-                    /* 只有**最后一轮**挂 `chat-answer` / `chat-sources`：
-                       验收要看的是"最新的那条正在逐字长出来"，而多轮之后
-                       "取第一个匹配"会拿到一条早写完了的旧回答，看起来就像流式没生效。 */
-                    isLatest={index === turns.length - 1}
-                    /* 限流后「重问这一句」——只在没在流式回答时可用 */
-                    onRetry={streaming ? undefined : () => void ask(turn.question)}
-                  />
-                ))}
-              </ol>
-              <div ref={endRef} />
+          <section
+            aria-label="制度问答"
+            className="flex min-h-[60vh] flex-col rounded-xl border border-line bg-card p-4 shadow-card md:p-6"
+          >
+            <div className="mb-4">
+              <h2 className="text-lg font-semibold text-ink">
+                {sessionId ? "继续对话" : "新对话"}
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                回答带引用；未调用模型时会明确标识。
+              </p>
             </div>
-          </>
-        )}
 
-        <form className="mt-5 border-t border-line pt-4" onSubmit={submit}>
-          <div className="flex flex-wrap items-end gap-3">
-            <Field
-              label="问题"
-              className="min-w-0 flex-1"
-              hint="Enter 发送，Shift + Enter 换行；用制度里的原词更容易检索到（例如「公开招标」而不是「招标」）"
-            >
-              <textarea
-                data-testid="chat-input"
-                rows={1}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  // Enter 发送、Shift+Enter 换行：聊天框的通行约定。
-                  // 组字中的 Enter（中文输入法选词）不能当发送。
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    void ask();
-                  }
-                }}
-                placeholder="例如：多少钱的项目必须公开招标？"
-                maxLength={500}
-                className={inputClass + " min-h-[2.5rem] resize-y"}
-              />
-            </Field>
-            {streaming ? (
-              <Button type="button" variant="ghost" data-testid="chat-stop" onClick={stop}>
-                停止
-              </Button>
+            {turns.length === 0 ? (
+              <EmptyState>
+                在下方输入制度问题，例如「多少钱的项目必须公开招标？」。
+              </EmptyState>
             ) : (
-              <Button
-                type="submit"
-                data-testid="chat-send"
-                disabled={draft.trim() === ""}
-              >
-                提问
-              </Button>
+              <>
+                <p className="sr-only" aria-live="polite">
+                  {streaming ? "助手正在回答" : "回答已结束"}
+                </p>
+                <div
+                  className="max-h-[60vh] overflow-y-auto pr-1"
+                  onScroll={(event) => {
+                    const el = event.currentTarget;
+                    atBottomRef.current =
+                      el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                  }}
+                >
+                  <ol className="space-y-5" data-testid="chat-messages">
+                    {turns.map((turn, index) => (
+                      <TurnView
+                        key={turn.seq}
+                        turn={turn}
+                        isLatest={index === turns.length - 1}
+                        onRetry={streaming ? undefined : () => void ask(turn.question)}
+                      />
+                    ))}
+                  </ol>
+                  <div ref={endRef} />
+                </div>
+              </>
             )}
-          </div>
-          <p className="mt-1 text-right text-xs text-faint">{draft.length} / 500</p>
-        </form>
-      </Card>
+
+            <form className="mt-auto border-t border-line pt-4" onSubmit={submit}>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <Field
+                  label="问题"
+                  className="w-full min-w-0 flex-1"
+                  hint="Enter 发送，Shift + Enter 换行；使用制度原词更容易检索到"
+                >
+                  <textarea
+                    data-testid="chat-input"
+                    rows={1}
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      // Enter 发送、Shift+Enter 换行；中文输入法选词不发送。
+                      if (
+                        event.key === "Enter" &&
+                        !event.shiftKey &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        void ask();
+                      }
+                    }}
+                    placeholder="例如：多少钱的项目必须公开招标？"
+                    maxLength={500}
+                    className={inputClass + " min-h-[2.5rem] resize-y"}
+                  />
+                </Field>
+                {streaming ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="shrink-0 max-sm:w-full"
+                    data-testid="chat-stop"
+                    onClick={stop}
+                  >
+                    停止
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    className="shrink-0 max-sm:w-full"
+                    data-testid="chat-send"
+                    disabled={draft.trim() === ""}
+                  >
+                    提问
+                  </Button>
+                )}
+              </div>
+              <p className="mt-1 text-right text-xs text-faint">{draft.length} / 500</p>
+            </form>
+          </section>
+        </div>
+      </div>
     </>
   );
 }
@@ -425,72 +453,62 @@ function SessionCard({
   onPick: (id: string | null) => void;
   disabled: boolean;
 }) {
+  const currentTitle = query.data?.find((session) => session.id === sessionId)?.title;
+
   return (
-    <Card
-      title="历史会话"
-      description="选中一个会话 = 在它下面继续追问；「新会话」会另起一段。"
-    >
-      {query.isPending && <Loading label="读取会话…" />}
-      {query.isError && <ErrorNote error={query.error} />}
+    <div className="order-2 xl:sticky xl:top-24 xl:order-1">
+      <Card title="历史会话" description="选择会话可回看并继续提问。">
+        <div className="mb-3 flex items-center gap-3 text-xs text-muted">
+          <Button
+            size="sm"
+            variant="ghost"
+            data-testid="chat-new-session"
+            disabled={disabled || sessionId === null}
+            onClick={() => onPick(null)}
+          >
+            新会话
+          </Button>
+          <span className="min-w-0 truncate">{currentTitle ?? "新会话"}</span>
+        </div>
 
-      {query.data && query.data.length === 0 && (
-        <EmptyState>还没有历史会话 —— 提第一个问题之后它才会出现。</EmptyState>
-      )}
+        {query.isPending && <Loading label="读取会话…" />}
+        {query.isError && <ErrorNote error={query.error} />}
 
-      {query.data && query.data.length > 0 && (
-        <ul className="flex flex-wrap gap-2" data-testid="chat-sessions">
-          {query.data.map((session) => (
-            <li key={session.id}>
-              <button
-                type="button"
-                data-testid="chat-session"
-                disabled={disabled}
-                onClick={() => onPick(session.id)}
-                className={
-                  "block max-w-xs rounded-md border px-3 py-1.5 text-left text-xs transition-colors disabled:opacity-50 " +
-                  (session.id === sessionId
-                    ? "border-primary bg-section text-ink"
-                    : "border-line text-muted hover:bg-hover hover:text-ink")
-                }
-              >
-                <span className="block truncate">{session.title}</span>
-                <span className="mt-0.5 block font-mono text-faint">
-                  {formatDateTime(session.created_at)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+        {query.data && query.data.length === 0 && (
+          <EmptyState>提第一个问题后会在这里形成历史会话。</EmptyState>
+        )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted">
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="chat-new-session"
-          disabled={disabled || sessionId === null}
-          onClick={() => onPick(null)}
-        >
-          新会话
-        </Button>
-        <span>
-          当前：
-          {sessionId ? (
-            <span className="font-mono">{sessionId.slice(0, 8)}…</span>
-          ) : (
-            "新会话（还没落库）"
-          )}
-        </span>
-      </div>
-
-      <div className="mt-3">
-        <HintNote>
-          选中一个历史会话会把它以前的问答**读回来**（只读展示，不影响继续追问）。
-          回放不挂 `chat-answer` 那类 testid —— 那些是给"当前这一轮"用的，
-          回放内容混进去会让浏览器实测取到一段早就写完的旧回答。
-        </HintNote>
-      </div>
-    </Card>
+        {query.data && query.data.length > 0 && (
+          <ul
+            className="max-h-[45vh] space-y-1 overflow-y-auto pr-1"
+            data-testid="chat-sessions"
+          >
+            {query.data.map((session) => (
+              <li key={session.id}>
+                <button
+                  type="button"
+                  data-testid="chat-session"
+                  disabled={disabled}
+                  aria-pressed={session.id === sessionId}
+                  onClick={() => onPick(session.id)}
+                  className={
+                    "block w-full rounded-lg border px-3 py-2 text-left transition-colors disabled:opacity-50 " +
+                    (session.id === sessionId
+                      ? "border-primary bg-section text-ink"
+                      : "border-transparent text-muted hover:bg-hover hover:text-ink")
+                  }
+                >
+                  <span className="block truncate text-sm">{session.title}</span>
+                  <span className="mt-0.5 block text-xs text-faint">
+                    {formatDateTime(session.created_at)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -569,13 +587,13 @@ function HistoryPanel({ sessionId }: { sessionId: string }) {
         <ul className="space-y-4" data-testid="chat-history">
           {pairs.map((pair, index) => (
             <li key={index} className="space-y-2">
-              <div className="rounded-md bg-section px-3 py-2">
-                <p className="text-xs text-muted">我问</p>
+              <div className="ml-auto max-w-[85%] rounded-2xl bg-section px-4 py-3">
+                <p className="text-xs text-muted">我</p>
                 <p className="mt-0.5 whitespace-pre-wrap text-sm text-ink">
                   {pair.question}
                 </p>
               </div>
-              <div className="rounded-md border border-line bg-card px-3 py-2">
+              <div className="rounded-2xl border border-line bg-card px-4 py-3">
                 <p className="text-xs text-muted">助手</p>
                 {pair.answer === null ? (
                   <p className="mt-1 text-sm text-warning">
@@ -642,14 +660,14 @@ function TurnView({
 
   return (
     <li className="space-y-2" data-testid="chat-turn" data-status={turn.status}>
-      <div className="rounded-md bg-section px-3 py-2">
-        <p className="text-xs text-muted">我问</p>
+      <div className="ml-auto max-w-[85%] rounded-2xl bg-section px-4 py-3">
+        <p className="text-xs text-muted">我</p>
         <p className="mt-0.5 whitespace-pre-wrap text-sm text-ink">{turn.question}</p>
       </div>
 
       <div
         className={
-          "rounded-md border px-3 py-2 " +
+          "w-full rounded-2xl border px-4 py-3 " +
           (refused
             ? "border-dashed border-line-strong bg-section/40"
             : "border-line bg-card")
@@ -786,6 +804,8 @@ const TOOL_LABELS: Record<string, string> = {
   get_purchase_request: "查看申请详情",
   list_my_approval_todos: "查询我的待办",
   create_purchase_draft: "准备创建申请草稿",
+  list_purchase_categories: "查询可用品类",
+  preview_purchase_submission: "预演提交条件",
 };
 
 /** Agent 执行步骤列表。
@@ -828,9 +848,12 @@ function AgentSteps({ steps, running }: { steps: AgentStep[]; running: boolean }
                 所以确认入口必须在这里出现 —— 不给它的话，
                 Agent 会说"请去确认"而用户在界面上找不到任何可确认的地方
                 （这正是这条链原先的缺口）。 */}
-            {confirmation?.confirmation_token && confirmation.draft ? (
+            {confirmation?.confirmation_token &&
+            confirmation.proposal_id &&
+            confirmation.draft ? (
               <DraftConfirmCard
                 draft={confirmation.draft}
+                proposalId={confirmation.proposal_id}
                 token={confirmation.confirmation_token}
               />
             ) : null}
@@ -854,9 +877,11 @@ function AgentSteps({ steps, running }: { steps: AgentStep[]; running: boolean }
  */
 function DraftConfirmCard({
   draft,
+  proposalId,
   token,
 }: {
   draft: NonNullable<NonNullable<AgentStep["confirmation"]>["draft"]>;
+  proposalId: string;
   token: string;
 }) {
   const [state, setState] = useState<"idle" | "sending" | "done" | "replayed" | "error">("idle");
@@ -875,6 +900,7 @@ function DraftConfirmCard({
         method: "POST",
         body: JSON.stringify({
           confirmation_token: token,
+          proposal_id: proposalId,
           // **原样回传**：后端会逐字重算令牌比对，改一个字段就会 404
           draft,
         }),
@@ -901,7 +927,35 @@ function DraftConfirmCard({
       </div>
       <div className="mt-1 text-sm">
         <div>标题：{draft.title ?? "（未提供）"}</div>
+        <div>品类：{draft.category_name ?? draft.category_id ?? "—"}</div>
+        <div>需求日期：{draft.needed_on ?? "—"}</div>
+        <div>紧急程度：{draft.urgency === "URGENT" ? "加急" : "普通"}</div>
         {draft.reason ? <div className="text-muted">说明：{draft.reason}</div> : null}
+        {draft.form_data && Object.keys(draft.form_data).length > 0 ? (
+          <div className="mt-1 text-muted">
+            表单：
+            {Object.entries(draft.form_data)
+              .map(([key, value]) => `${key}=${String(value)}`)
+              .join("；")}
+          </div>
+        ) : null}
+        <div className="mt-2 space-y-1">
+          {(draft.items ?? []).map((item, index) => (
+            <div key={`${item.name}-${index}`} className="flex justify-between gap-3">
+              <span>
+                {item.name} {item.spec ? `· ${item.spec}` : ""} · {item.quantity}
+                {item.unit}
+              </span>
+              <span className="font-mono">{formatFen(item.amount_fen ?? 0)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 text-right font-mono text-sm">
+          合计{" "}
+          {formatFen(
+            (draft.items ?? []).reduce((sum, item) => sum + (item.amount_fen ?? 0), 0),
+          )}
+        </div>
       </div>
       <div className="mt-2 flex items-center gap-2">
         <Button
@@ -980,38 +1034,35 @@ function AnswerBody({
 
 /** 引用卡片：编号 / 文档标题 / 第几版 / 第几段 / 相似度 + 原文片段。
  *
- * 原文片段要显示出来：用户判断"这条能不能支撑上面那句话"靠的是读原文，
+ * 原文片段放在可展开卡片里：默认保持对话紧凑，需要核对支撑性时可以逐条读原文，
  * 只给一个标题等于让他去信一个看不见的东西。
  */
 function SourceList({ sources, testId }: { sources: ChatSource[]; testId: string }) {
   return (
     <div className="mt-3 space-y-2" data-testid={testId}>
-      <p className="text-xs text-muted">来源（正文里的 [n] 对应下面的编号）</p>
+      <p className="text-xs text-muted">来源（正文 [n] 与编号对应，展开可核对原文）</p>
       <ul className="space-y-2">
         {sources.map((source) => (
-          <li
-            key={source.number}
-            className="rounded-sm border border-line bg-section px-3 py-2"
-          >
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
-              <span className="font-mono text-ink">[{source.number}]</span>
-              <span className="text-ink">{source.doc_title}</span>
-              <span className="text-muted">第 {source.doc_version} 版</span>
-              <span className="text-muted">第 {source.chunk_no} 段</span>
-              <span className="font-mono text-faint">
-                相似度 {source.score.toFixed(2)}
-              </span>
-            </div>
-            <p className="mt-1 line-clamp-4 whitespace-pre-wrap text-xs text-body">
-              {source.content}
-            </p>
+          <li key={source.number}>
+            <details className="rounded-lg border border-line bg-section">
+              <summary className="cursor-pointer px-3 py-2">
+                <span className="inline-flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
+                  <span className="font-mono text-ink">[{source.number}]</span>
+                  <span className="text-ink">{source.doc_title}</span>
+                  <span className="text-muted">第 {source.doc_version} 版</span>
+                  <span className="text-muted">第 {source.chunk_no} 段</span>
+                  <span className="font-mono text-faint">
+                    相似度 {source.score.toFixed(2)}
+                  </span>
+                </span>
+              </summary>
+              <p className="whitespace-pre-wrap border-t border-line px-3 py-3 text-xs leading-relaxed text-body">
+                {source.content}
+              </p>
+            </details>
           </li>
         ))}
       </ul>
-      <p className="text-xs text-faint">
-        引用卡片来自服务端的 <span className="font-mono">meta</span> 事件
-        （正文还没开始时就已经到了），不是从答案里反推的。
-      </p>
     </div>
   );
 }
@@ -1219,7 +1270,9 @@ function readConfirmation(value: unknown): AgentStep["confirmation"] {
   const record = value as Record<string, unknown>;
   const draft = record.draft;
   const token = record.confirmation_token;
+  const proposalId = record.proposal_id;
   if (typeof token !== "string" || token.length === 0) return null;
+  if (typeof proposalId !== "string" || proposalId.length === 0) return null;
   if (typeof draft !== "object" || draft === null) return null;
   const d = draft as Record<string, unknown>;
   return {
@@ -1227,8 +1280,22 @@ function readConfirmation(value: unknown): AgentStep["confirmation"] {
     draft: {
       title: typeof d.title === "string" ? d.title : undefined,
       category_id: typeof d.category_id === "string" ? d.category_id : undefined,
+      category_name: typeof d.category_name === "string" ? d.category_name : undefined,
       reason: typeof d.reason === "string" ? d.reason : null,
+      needed_on: typeof d.needed_on === "string" ? d.needed_on : null,
+      urgency: typeof d.urgency === "string" ? d.urgency : undefined,
+      form_data:
+        typeof d.form_data === "object" && d.form_data !== null
+          ? (d.form_data as Record<string, unknown>)
+          : {},
+      items: Array.isArray(d.items)
+        ? d.items.filter(
+            (item): item is Record<string, unknown> =>
+              typeof item === "object" && item !== null,
+          )
+        : [],
     },
+    proposal_id: proposalId,
     confirmation_token: token,
   };
 }

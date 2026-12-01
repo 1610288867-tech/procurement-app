@@ -89,6 +89,7 @@ class QuotationOut(BaseModel):
     amount_fen: int
     currency: str
     status: str
+    selection_reason: str | None
     valid_until: datetime | None
     attachment_id: uuid.UUID | None
     created_by: uuid.UUID
@@ -131,6 +132,7 @@ class QuotationIn(BaseModel):
 class AwardIn(BaseModel):
     supplier_id: uuid.UUID
     version: int
+    selection_reason: str | None = None
 
 
 def _summary(request: Any) -> RequestSummaryOut:
@@ -155,6 +157,7 @@ def _quotation(row: Any, supplier_name: str) -> QuotationOut:
         amount_fen=int(row.amount),
         currency=row.currency,
         status=row.status,
+        selection_reason=row.selection_reason,
         valid_until=row.valid_until,
         attachment_id=row.attachment_id,
         created_by=row.created_by,
@@ -279,6 +282,7 @@ async def award(
         department_id=user.department_id,
         supplier_id=payload.supplier_id,
         expected_version=payload.version,
+        selection_reason=payload.selection_reason,
         idempotency_key=key,
     )
     # 幂等层存的就是可直接序列化的 dict，这里直接校验成响应模型 ——

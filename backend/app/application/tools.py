@@ -33,6 +33,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -41,7 +42,15 @@ from typing import Any
 from app.application.coordinators.approval import ApprovalCoordinator
 from app.application.coordinators.auth import Principal
 from app.application.coordinators.purchase import PurchaseCoordinator
+from app.domain.purchase import (
+    PurchaseError,
+    parse_lines,
+    parse_needed_on,
+    parse_urgency,
+    validate_form_data,
+)
 from app.domain.tooling import ArgumentProblem, ToolSpec, check_arguments
+from app.errors import BusinessError, NotFoundError
 
 #: 一次工具调用最多回多少条 —— **硬上界，不给模型调大的机会**。
 #: 20 条已经能回答"我最近提了什么"，而它同时限制了"把整张表拖进上下文"这条路。
@@ -150,6 +159,44 @@ def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
             },
         ),
         ToolSpec(
+            name="list_purchase_categories",
+            description=(
+                "列出当前可用的采购品类及其动态表单字段。"
+                "创建采购草稿前必须先调用它获得 category_id 和必填字段。"
+                "不会返回审批策略、金额阈值或审批人信息。"
+            ),
+            schema={
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "description": "最多返回多少个品类，1–100",
+                        "minimum": 1,
+                        "maximum": 100,
+                    }
+                },
+            },
+        ),
+        ToolSpec(
+            name="preview_purchase_submission",
+            description=(
+                "对一张**草稿**执行提交预演：返回审批角色/顺序、预算可用额和问题清单。"
+                "用于回答『这张单还要谁批』。只读，不提交、不写事件、不占预算。"
+            ),
+            schema={
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "采购申请单号",
+                        "minLength": 4,
+                        "maxLength": 32,
+                    }
+                },
+                "required": ["code"],
+            },
+        ),
+        ToolSpec(
             name="list_my_approval_todos",
             description=(
                 "列出**现在轮到我审批**的任务。用于回答『我有什么要审的』"
@@ -170,11 +217,10 @@ def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
         ToolSpec(
             name="create_purchase_draft",
             description=(
-                "为当前用户**创建一张采购申请草稿**（只建草稿，不会提交审批）。"
-                "⚠️ 这是写操作：调用后**不会立即生效**，"
-                "需要用户在前端确认之后才真正创建。"
-                "商品明细需要品类 ID，通常先用『列出采购申请』确认现有数据，"
-                "或让用户在前端补全明细。"
+                "为当前用户准备一张**完整采购申请草稿**（只建草稿，不提交审批）。"
+                "调用前先用 list_purchase_categories 取得 category_id 与表单字段；"
+                "缺少数量、单位、单价或必填表单时先向用户澄清，不要猜。"
+                "⚠️ 写操作采用两段式：本工具只生成待确认提案，用户确认后才创建。"
             ),
             schema={
                 "type": "object",
@@ -196,8 +242,69 @@ def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
                         "description": "补充说明（可选）",
                         "maxLength": 500,
                     },
+                    "needed_on": {
+                        "type": "string",
+                        "description": "需求日期，严格 YYYY-MM-DD",
+                        "minLength": 10,
+                        "maxLength": 10,
+                    },
+                    "urgency": {
+                        "type": "string",
+                        "description": "缺省为 NORMAL；只有用户明确要求加急才用 URGENT",
+                        "enum": ["NORMAL", "URGENT"],
+                    },
+                    "form_data": {
+                        "type": "object",
+                        "description": "按品类 form_fields 填写的动态表单",
+                        "properties": {},
+                        "additionalProperties": True,
+                    },
+                    "items": {
+                        "type": "array",
+                        "description": "采购明细，顺序属于提案内容",
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200,
+                                },
+                                "spec": {"type": "string", "maxLength": 500},
+                                "quantity": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 1_000_000,
+                                },
+                                "unit": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 20,
+                                },
+                                "unit_price_fen": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 1_000_000_000,
+                                },
+                            },
+                            "required": [
+                                "name",
+                                "quantity",
+                                "unit",
+                                "unit_price_fen",
+                            ],
+                        },
+                    },
                 },
-                "required": ["title", "category_id"],
+                "required": [
+                    "title",
+                    "category_id",
+                    "needed_on",
+                    "form_data",
+                    "items",
+                ],
             },
             mutating=True,
         ),
@@ -300,21 +407,35 @@ async def run_tool(
             summary=f"参数校验失败：{_problem_brief(problems)}",
         )
 
-    if spec.mutating:
-        # 写操作**在这里就停住**：只做"可执行性预检"，不落库。
-        # 真正的执行由边界层在人工确认之后调 `execute_confirmed_write`。
-        return await _prepare_write(
-            spec=spec, cleaned=cleaned, actor=actor, purchase=purchase
-        )
+    try:
+        if spec.mutating:
+            # 写操作**在这里就停住**：只做"可执行性预检"，不落库。
+            # 真正的执行由边界层在人工确认之后调 `execute_confirmed_write`。
+            return await _prepare_write(
+                spec=spec, cleaned=cleaned, actor=actor, purchase=purchase
+            )
 
-    return await _run_read(
-        spec=spec,
-        cleaned=cleaned,
-        actor=actor,
-        purchase=purchase,
-        approval=approval,
-        search_policy=search_policy,
-    )
+        return await _run_read(
+            spec=spec,
+            cleaned=cleaned,
+            actor=actor,
+            purchase=purchase,
+            approval=approval,
+            search_policy=search_policy,
+        )
+    except BusinessError as exc:
+        # 工具失败要**回给模型**：它需要"没找到 / 无权查看"这句原文来改口或如实拒答。
+        # 不捕获会把整个 /chat 打成 4xx（H-009 的 I-07 三轮复现，RISKS #20）。
+        message = (
+            "没找到这张采购申请，或它不在当前账号的可见范围内。"
+            if isinstance(exc, NotFoundError)
+            else str(exc)
+        )
+        return ToolOutcome(
+            ok=False,
+            payload={"error": message},
+            summary=f"{spec.name} 失败：{message}",
+        )
 
 
 def _problem_brief(problems: list[ArgumentProblem]) -> str:
@@ -402,6 +523,87 @@ async def _run_read(
             summary=f"查到 {code}，明细 {len(item_rows)} 条、事件 {len(timeline)} 条",
         )
 
+    if spec.name == "list_purchase_categories":
+        categories = list(await purchase.list_categories_for_agent())[
+            : int(cleaned.get("limit", 100))
+        ]
+        return ToolOutcome(
+            ok=True,
+            payload={
+                "categories": [
+                    {
+                        "category_id": str(category.id),
+                        "name": category.name,
+                        "code": category.code,
+                        "usable": True,
+                        "form_fields": _form_fields(category.form_schema),
+                    }
+                    for category in categories
+                ]
+            },
+            summary=f"列出可用品类 {len(categories)} 个",
+        )
+
+    if spec.name == "preview_purchase_submission":
+        code = str(cleaned["code"]).strip()
+        record, _items, _timeline = await purchase.get_request_detail_by_code(
+            code=code,
+            actor_id=actor.id,
+            roles=actor.roles,
+            department_id=actor.department_id,
+        )
+        preview = await purchase.submission_preview(
+            request_id=record.id,
+            actor_id=actor.id,
+            roles=actor.roles,
+            department_id=actor.department_id,
+        )
+        budget = preview.get("budget")
+        return ToolOutcome(
+            ok=True,
+            payload={
+                "code": code,
+                "can_submit": bool(preview["can_submit"]),
+                "request_version": int(preview["request_version"]),
+                "policy_version": int(preview["policy_version"]),
+                "approval_steps": [
+                    {
+                        "order": int(step["order"]),
+                        "role": step["role"],
+                        "mode": step["mode"],
+                        "candidate_count": int(step["candidate_count"]),
+                        "planned_task_count": int(step["planned_task_count"]),
+                        "reason": step["reason"],
+                    }
+                    for step in preview["approval_steps"]
+                ],
+                "budget": (
+                    {
+                        "year": int(budget["year"]),
+                        "total_fen": int(budget["total_fen"]),
+                        "reserved_fen": int(budget["reserved_fen"]),
+                        "spent_fen": int(budget["spent_fen"]),
+                        "available_fen": int(budget["available_fen"]),
+                        "required_fen": int(budget["required_fen"]),
+                        "projected_available_fen": int(
+                            budget["projected_available_fen"]
+                        ),
+                    }
+                    if budget
+                    else None
+                ),
+                "issues": [
+                    {
+                        "area": issue["area"],
+                        "code": issue["code"],
+                        "message": issue["message"],
+                    }
+                    for issue in preview["issues"]
+                ],
+            },
+            summary=f"预演提交 {code}：{'可提交' if preview['can_submit'] else '有问题'}",
+        )
+
     if spec.name == "list_my_approval_todos":
         limit = int(cleaned.get("limit", 10))
         rows, total = await approval.list_todo(
@@ -476,18 +678,56 @@ async def _prepare_write(
             summary="品类 id 不是 UUID",
         )
 
+    category = await purchase.get_category(category_id)
+    if category is None or not getattr(category, "active", False):
+        return ToolOutcome(
+            ok=False,
+            payload={"error": f"品类不存在或已停用：{category_id}"},
+            summary="建草稿预检失败：品类不存在或已停用",
+        )
+    try:
+        form_data = validate_form_data(
+            category.form_schema, cleaned.get("form_data") or {}
+        )
+        needed_on = parse_needed_on(cleaned["needed_on"])
+        urgency = parse_urgency(cleaned.get("urgency"))
+        lines = parse_lines(cleaned["items"])
+    except PurchaseError as exc:
+        return ToolOutcome(
+            ok=False,
+            payload={"error": str(exc)},
+            summary=f"建草稿预检失败：{exc}",
+        )
+
+    proposal_id = str(uuid.uuid4())
     draft = {
         "title": str(cleaned["title"]).strip(),
         "category_id": str(category_id),
+        "category_name": category.name,
         "reason": (str(cleaned.get("reason")) if cleaned.get("reason") else None),
+        "needed_on": needed_on.isoformat() if needed_on else None,
+        "urgency": urgency,
+        "form_data": form_data,
+        "items": [
+            {
+                "name": line.name,
+                "spec": line.spec,
+                "quantity": line.quantity,
+                "unit": line.unit,
+                "unit_price_fen": line.unit_price_fen,
+                "amount_fen": line.amount_fen,
+            }
+            for line in lines
+        ],
     }
-    token = _confirmation_token(actor=actor, draft=draft)
+    token = _confirmation_token(actor=actor, draft=draft, proposal_id=proposal_id)
     return ToolOutcome(
         ok=True,
         payload={
             "status": "PENDING_CONFIRMATION",
             "action": "create_purchase_draft",
             "draft": draft,
+            "proposal_id": proposal_id,
             "confirmation_token": token,
             "message": (
                 "已准备好创建草稿，但**还没有创建**。"
@@ -524,7 +764,9 @@ def agent_used_tools(steps: list[dict[str, Any]] | None) -> bool:
     )
 
 
-def _confirmation_token(*, actor: Principal, draft: dict[str, Any]) -> str:
+def _confirmation_token(
+    *, actor: Principal, draft: dict[str, Any], proposal_id: str | None = None
+) -> str:
     """给人确认用的令牌。**它绑定"谁 + 要做什么"**。
 
     ⚠️ **它不是安全边界，而且它本身是可以被推算的**（见 `_CONFIRM_NAMESPACE` 的说明）：
@@ -538,7 +780,14 @@ def _confirmation_token(*, actor: Principal, draft: dict[str, Any]) -> str:
     用 `uuid5`（确定性）而不是随机串的好处：同一人同一草稿得到同一个令牌，
     于是它天然适合当**幂等键** —— 重复点确认不会造出两张单。
     """
-    seed = f"{actor.id}:{draft['title']}:{draft['category_id']}:{draft['reason'] or ''}"
+    canonical = json.dumps(
+        draft,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    seed = f"{actor.id}:{proposal_id or 'legacy'}:{canonical}"
     return str(uuid.uuid5(_CONFIRM_NAMESPACE, seed))
 
 
@@ -560,6 +809,7 @@ def verify_confirmation(
     token: str,
     draft: dict[str, Any],
     actor: Principal,
+    proposal_id: str | None = None,
 ) -> dict[str, Any]:
     """校验"确认"这一步。通过就返回**清洗后的草稿**，否则抛 `ConfirmationError`。
 
@@ -581,7 +831,16 @@ def verify_confirmation(
     if not isinstance(draft, dict):
         raise ConfirmationError("确认内容必须是一个对象", code="CONFIRM_BAD_PAYLOAD")
 
-    allowed = {"title", "category_id", "reason"}
+    allowed = {
+        "title",
+        "category_id",
+        "category_name",
+        "reason",
+        "needed_on",
+        "urgency",
+        "form_data",
+        "items",
+    }
     unknown = set(draft) - allowed
     if unknown:
         raise ConfirmationError(
@@ -600,11 +859,21 @@ def verify_confirmation(
     if category_id is None:
         raise ConfirmationError("category_id 不是合法的 UUID", code="CONFIRM_BAD_CATEGORY")
 
-    cleaned = {"title": title, "category_id": str(category_id), "reason": reason}
+    cleaned = {
+        "title": title,
+        "category_id": str(category_id),
+        "reason": reason,
+        "needed_on": draft.get("needed_on"),
+        "urgency": draft.get("urgency") or "NORMAL",
+        "form_data": draft.get("form_data") or {},
+        "items": draft.get("items") or [],
+    }
 
     # ① + ②：用**同一份内容**重算令牌，与客户端给的那个比对。
     # 逐字比对（含 reason 的 None/空串归一）是关键 —— 内容改一个字令牌就变。
-    expected = _confirmation_token(actor=actor, draft=cleaned)
+    expected = _confirmation_token(
+        actor=actor, draft=draft, proposal_id=proposal_id
+    )
     if expected != token:
         raise ConfirmationError(
             "确认令牌与当前内容不匹配（内容被改过，或令牌不属于当前用户）。"
@@ -654,3 +923,23 @@ def _request_brief(record: Any) -> dict[str, Any]:
         "created_at": _stamp(record.created_at),
         "submitted_at": _stamp(record.submitted_at),
     }
+
+
+def _form_fields(schema: Any) -> list[dict[str, Any]]:
+    if not isinstance(schema, dict):
+        return []
+    properties = schema.get("properties")
+    required = set(schema.get("required", []))
+    if not isinstance(properties, dict):
+        return []
+    return [
+        {
+            "name": name,
+            "title": definition.get("title") or name,
+            "type": definition.get("type"),
+            "format": definition.get("format"),
+            "required": name in required,
+        }
+        for name, definition in properties.items()
+        if isinstance(definition, dict)
+    ]

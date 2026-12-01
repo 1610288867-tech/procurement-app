@@ -42,6 +42,9 @@ _ALLOWED_KEYS = frozenset(
         "minLength",
         "maxLength",
         "items",
+        "minItems",
+        "maxItems",
+        "additionalProperties",
     }
 )
 
@@ -144,17 +147,7 @@ def check_schema(schema: Any, *, path: str) -> list[ArgumentProblem]:
 
     for name, spec in properties.items():
         location = f"{path}.properties.{name}"
-        if not isinstance(spec, dict):
-            problems.append(ArgumentProblem(location, "字段定义必须是对象"))
-            continue
-        bad = set(spec) - _ALLOWED_KEYS
-        if bad:
-            problems.append(ArgumentProblem(location, f"不认识的关键字 {sorted(bad)}"))
-        kind = spec.get("type")
-        if kind not in _TYPES:
-            problems.append(
-                ArgumentProblem(f"{location}.type", f"不支持的类型 {kind!r}")
-            )
+        problems.extend(_check_definition(spec, path=location))
 
     required = schema.get("required", [])
     if not isinstance(required, list):
@@ -168,6 +161,71 @@ def check_schema(schema: Any, *, path: str) -> list[ArgumentProblem]:
                         f"{name!r} 是必填但没在 properties 里声明",
                     )
                 )
+    return problems
+
+
+def _check_definition(definition: Any, *, path: str) -> list[ArgumentProblem]:
+    """递归检查字段定义，避免数组/对象内部成为校验盲区。"""
+    problems: list[ArgumentProblem] = []
+    if not isinstance(definition, dict):
+        return [ArgumentProblem(path, "字段定义必须是对象")]
+    bad = set(definition) - _ALLOWED_KEYS
+    if bad:
+        problems.append(ArgumentProblem(path, f"不认识的关键字 {sorted(bad)}"))
+    kind = definition.get("type")
+    if kind not in _TYPES:
+        problems.append(ArgumentProblem(f"{path}.type", f"不支持的类型 {kind!r}"))
+        return problems
+
+    if kind == "array":
+        item_schema = definition.get("items")
+        if not isinstance(item_schema, dict):
+            problems.append(ArgumentProblem(f"{path}.items", "数组必须声明 items"))
+        else:
+            problems.extend(_check_definition(item_schema, path=f"{path}.items"))
+        for bound in ("minItems", "maxItems"):
+            if bound in definition and (
+                isinstance(definition[bound], bool)
+                or not isinstance(definition[bound], int)
+                or definition[bound] < 0
+            ):
+                problems.append(
+                    ArgumentProblem(f"{path}.{bound}", "必须是非负整数")
+                )
+        if (
+            isinstance(definition.get("minItems"), int)
+            and isinstance(definition.get("maxItems"), int)
+            and definition["minItems"] > definition["maxItems"]
+        ):
+            problems.append(ArgumentProblem(path, "minItems 不能大于 maxItems"))
+
+    if kind == "object":
+        properties = definition.get("properties")
+        allows_extra = definition.get("additionalProperties") is True
+        if not isinstance(properties, dict) or (not properties and not allows_extra):
+            problems.append(
+                ArgumentProblem(
+                    f"{path}.properties",
+                    "对象必须声明非空 properties，或显式 additionalProperties=true",
+                )
+            )
+        else:
+            for name, child in properties.items():
+                problems.extend(
+                    _check_definition(child, path=f"{path}.properties.{name}")
+                )
+        required = definition.get("required", [])
+        if not isinstance(required, list):
+            problems.append(ArgumentProblem(f"{path}.required", "必须是数组"))
+        elif isinstance(properties, dict):
+            for name in required:
+                if name not in properties:
+                    problems.append(
+                        ArgumentProblem(
+                            f"{path}.required",
+                            f"{name!r} 是必填但没在 properties 里声明",
+                        )
+                    )
     return problems
 
 
@@ -249,6 +307,43 @@ def _check_value(
             problems.append(ArgumentProblem(path, f"小于最小值 {definition['minimum']}"))
         if "maximum" in definition and value > definition["maximum"]:
             problems.append(ArgumentProblem(path, f"大于最大值 {definition['maximum']}"))
+    if isinstance(value, list) and definition.get("type") == "array":
+        if len(value) < int(definition.get("minItems", 0)):
+            problems.append(
+                ArgumentProblem(path, f"至少需要 {definition['minItems']} 项")
+            )
+        if "maxItems" in definition and len(value) > int(definition["maxItems"]):
+            problems.append(
+                ArgumentProblem(path, f"最多允许 {definition['maxItems']} 项")
+            )
+        item_schema = definition.get("items")
+        if isinstance(item_schema, dict):
+            for index, item in enumerate(value):
+                problems.extend(
+                    _check_value(item, item_schema, path=f"{path}[{index}]")
+                )
+    if isinstance(value, dict) and definition.get("type") == "object":
+        nested_properties = definition.get("properties")
+        if isinstance(nested_properties, dict):
+            if definition.get("additionalProperties") is not True:
+                for name in sorted(set(value) - set(nested_properties)):
+                    problems.append(
+                        ArgumentProblem(
+                            f"{path}.{name}",
+                            f"未知参数；该对象接受 {sorted(nested_properties)}",
+                        )
+                    )
+            nested_required = definition.get("required", [])
+            for name in nested_required:
+                if name not in value:
+                    problems.append(
+                        ArgumentProblem(f"{path}.{name}", "缺少必填参数")
+                    )
+            for name, child in nested_properties.items():
+                if name in value:
+                    problems.extend(
+                        _check_value(value[name], child, path=f"{path}.{name}")
+                    )
     return problems
 
 

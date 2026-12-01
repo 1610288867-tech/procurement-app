@@ -43,6 +43,7 @@ export type Quotation = {
   amount_fen: number;
   currency: string;
   status: QuotationStatus;
+  selection_reason: string | null;
   valid_until: string | null;
   attachment_id: string | null;
   created_by: string;
@@ -79,6 +80,7 @@ export type OrderLine = {
   name: string;
   spec: string | null;
   quantity: number;
+  unit: string | null;
   unit_price_fen: number;
   amount_fen: number;
 };
@@ -97,6 +99,7 @@ export type Order = {
   amount_fen: number;
   status: string;
   ordered_at: string;
+  promised_on: string | null;
   request_status: string;
   request_version: number;
 };
@@ -318,7 +321,7 @@ export const fulfillmentApi = {
   /** 定标。**必须带幂等键**：它改变了主单状态，超时重试要拿回第一次的结果。 */
   award: (
     requestId: string,
-    body: { supplier_id: string; version: number },
+    body: { supplier_id: string; version: number; selection_reason?: string | null },
     idempotencyKey: string,
   ) =>
     request<AwardResult>(`/api/v1/requests/${requestId}/award`, {
@@ -339,10 +342,15 @@ export const fulfillmentApi = {
   },
 
   /** 下单（由定标结果生成订单）。金额、供应商、明细都不接受客户端传值。 */
-  placeOrder: (requestId: string, version: number, idempotencyKey: string) =>
+  placeOrder: (
+    requestId: string,
+    version: number,
+    idempotencyKey: string,
+    promisedOn?: string | null,
+  ) =>
     request<PlaceOrderResult>(`/api/v1/requests/${requestId}/orders`, {
       method: "POST",
-      body: JSON.stringify({ version }),
+      body: JSON.stringify({ version, promised_on: promisedOn ?? null }),
       headers: { "Idempotency-Key": idempotencyKey },
     }),
 

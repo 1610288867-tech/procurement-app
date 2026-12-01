@@ -155,9 +155,13 @@ export default function AdminBudgets() {
   return (
     <>
       <PageHeader
-        title="预算"
+        title="预算配置"
         description="部门 × 年度 × 品类；金额界面显示「元」，库里存「分」。"
-        breadcrumb={[{ label: "首页", to: "/" }, { label: "管理员" }, { label: "预算" }]}
+        breadcrumb={[
+          { label: "首页", to: "/" },
+          { label: "系统管理" },
+          { label: "预算配置" },
+        ]}
       />
 
       {createBudget.isError && (

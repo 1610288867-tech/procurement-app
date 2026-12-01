@@ -35,8 +35,9 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import and_, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.domain.embedding import VECTOR_DIM
 from app.domain.retrieval_fusion import CANDIDATE_MULTIPLIER
@@ -558,6 +559,52 @@ class KnowledgeRepository:
         self.session.add(record)
         await self.session.flush()
         return record
+
+    @staticmethod
+    def _references_doc(doc_id: uuid.UUID):
+        return ChatMessageRecord.sources.contains([{"doc_id": str(doc_id)}])
+
+    async def count_message_references(self, doc_id: uuid.UUID) -> int:
+        """有多少条助手回答引用了这份精确文档。
+
+        一条回答引用同一文档的多个片段仍只算 **1 条回答**。这里按不可变快照里的
+        `doc_id` 过滤，因此同一 `source_key` 的其他版本不会混入。
+        """
+        statement = select(func.count(ChatMessageRecord.id)).where(
+            ChatMessageRecord.role == ROLE_ASSISTANT,
+            self._references_doc(doc_id),
+        )
+        return int((await self.session.scalars(statement)).one())
+
+    async def recent_message_references(
+        self, doc_id: uuid.UUID, *, limit: int
+    ) -> list[tuple[ChatMessageRecord, str | None]]:
+        """最近的引用回答及对应问题；按回答时间倒序。
+
+        问题取同一会话中紧邻回答之前的用户消息。异常历史若没有配对问题，
+        仍返回该回答，但问题为 `None` —— 反查不应因一条坏数据整体失败。
+        """
+        assistant = aliased(ChatMessageRecord)
+        question = aliased(ChatMessageRecord)
+        statement = (
+            select(assistant, question.content)
+            .outerjoin(
+                question,
+                and_(
+                    question.session_id == assistant.session_id,
+                    question.seq == assistant.seq - 1,
+                    question.role == ROLE_USER,
+                ),
+            )
+            .where(
+                assistant.role == ROLE_ASSISTANT,
+                assistant.sources.contains([{"doc_id": str(doc_id)}]),
+            )
+            .order_by(assistant.created_at.desc(), assistant.seq.desc())
+            .limit(limit)
+        )
+        rows = (await self.session.execute(statement)).all()
+        return [(row[0], row[1]) for row in rows]
 
     async def list_messages(self, session_id: uuid.UUID) -> list[ChatMessageRecord]:
         statement = (

@@ -143,6 +143,17 @@ class BudgetRepository:
             statement = statement.where(BudgetTransactionRecord.budget_id == budget_id)
         return [(row[0], row[1]) for row in (await self.session.execute(statement)).all()]
 
+    async def list_transactions_for_request(
+        self, request_id: uuid.UUID
+    ) -> list[BudgetTransactionRecord]:
+        """某申请的**全部**预算流水；证据对账不能用看板的 200 条截断口径。"""
+        statement = (
+            select(BudgetTransactionRecord)
+            .where(BudgetTransactionRecord.request_id == request_id)
+            .order_by(BudgetTransactionRecord.seq.asc())
+        )
+        return list((await self.session.scalars(statement)).all())
+
     async def reserved_fen(self, request_id: uuid.UUID) -> int:
         """这笔申请**当前还占着**多少预留（分）= RESERVE − RELEASE。
 

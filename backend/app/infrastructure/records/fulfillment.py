@@ -36,11 +36,12 @@ ER 图写的是 `received_quantity, accepted_quantity` 两列（收了多少 / �
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -99,6 +100,8 @@ class PurchaseOrderRecord(Base):
     # 单位：分。= Σ(明细行金额)，由后端重算
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: 供应商承诺交期。历史订单允许 NULL，不参与准时率。
+    promised_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_by: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
@@ -135,6 +138,8 @@ class PurchaseOrderLineRecord(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     spec: Mapped[str | None] = mapped_column(String(500), nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 从申请明细复制的单位快照；历史订单允许 NULL。
+    unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # 单位：分。询价取定标成交单价，直采取申请单价
     unit_price: Mapped[int] = mapped_column(BigInteger, nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)

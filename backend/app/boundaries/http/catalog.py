@@ -15,7 +15,7 @@
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -71,6 +71,7 @@ class PerformanceOrderOut(BaseModel):
     request_id: uuid.UUID
     amount_fen: int
     ordered_at: datetime
+    promised_on: date | None
     received_at: datetime | None
     delivery_days: float | None
 
@@ -91,6 +92,9 @@ class SupplierPerformanceOut(BaseModel):
     supplier_code: str
     active: bool
     delivery: DeliveryOut
+    on_time_delivery_rate: float | None
+    promised_delivered_count: int
+    promised_overdue_open_count: int
     acceptance_rate: float | None
     accepted_quantity: int
     ordered_quantity: int
@@ -190,6 +194,9 @@ async def supplier_performance(
             p90_days=view.delivery.p90_days,
             undelivered_alert_count=view.delivery.undelivered_alert_count,
         ),
+        on_time_delivery_rate=view.promised_delivery.on_time_delivery_rate,
+        promised_delivered_count=view.promised_delivery.promised_delivered_count,
+        promised_overdue_open_count=view.promised_delivery.promised_overdue_open_count,
         acceptance_rate=view.acceptance_rate,
         accepted_quantity=view.accepted_quantity,
         ordered_quantity=view.ordered_quantity,
@@ -204,6 +211,7 @@ async def supplier_performance(
                 request_id=order.request_id,
                 amount_fen=order.amount_fen,
                 ordered_at=order.ordered_at,
+                promised_on=order.promised_on,
                 received_at=order.received_at,
                 delivery_days=order.delivery_days,
             )

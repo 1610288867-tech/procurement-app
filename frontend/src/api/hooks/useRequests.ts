@@ -28,10 +28,18 @@ export function useRequests({
   status,
   limit = 20,
   offset = 0,
-}: { status?: RequestStatus; limit?: number; offset?: number } = {}) {
+  enabled = true,
+}: {
+  status?: RequestStatus;
+  limit?: number;
+  offset?: number;
+  enabled?: boolean;
+} = {}) {
   return useQuery({
     queryKey: [...REQUESTS, { status: status ?? null, limit, offset }],
     queryFn: () => api.listRequests({ status, limit, offset }),
+    enabled,
+    staleTime: 15_000,
     placeholderData: keepPreviousData,
   });
 }
@@ -75,6 +83,7 @@ export function usePatchRequest() {
       reason?: string | null;
       urgency?: RequestUrgency;
       form_data?: Record<string, unknown>;
+      needed_on?: string | null;
     }) => api.patchRequest(id, body),
     onSuccess: (updated) => invalidate(updated.id),
   });

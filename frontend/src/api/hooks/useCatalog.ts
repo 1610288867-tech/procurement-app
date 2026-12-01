@@ -48,10 +48,12 @@ export function useBudgets() {
 }
 
 /** 预算看板（财务 / 管理员）：全部部门 × 品类的预算。**只读**。 */
-export function useBoardBudgets(year?: number) {
+export function useBoardBudgets(year?: number, enabled = true) {
   return useQuery({
     queryKey: [...BOARD_BUDGETS, year ?? "all"],
     queryFn: () => api.listBudgets({ year }),
+    enabled,
+    staleTime: 30_000,
   });
 }
 

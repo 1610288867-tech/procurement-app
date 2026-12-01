@@ -21,17 +21,16 @@
    ======================================================================= */
 
 @theme {
-  /* ---- 版面底色（暖白三阶）----
-     层次是**抬起来**的：页面最暖 → 侧边栏再深一点 → 卡片最亮。
-     反过来的话卡片会显得"陷进去"，内容区就没有承载感了。 */
-  --color-page: #fcfaf8; /* 页面底 */
+  /* ---- 版面底色（暖白工作区 + 深墨导航）----
+     页面与卡片保持暖白层级；导航是独立的深墨区，不把浅色 section 反色复用。 */
+  --color-page: #f7f5f1; /* 页面底 */
   --color-card: #ffffff; /* 卡片 / 面板 */
-  --color-section: #f4efe9; /* 分区 / 表头 / 侧边栏 */
-  --color-hover: #efe8e0; /* 悬停态 */
+  --color-section: #f0ece5; /* 分区 / 表头 */
+  --color-hover: #e9e2d8; /* 悬停态 */
 
   /* ---- 前景（三级文字）---- */
-  --color-ink: #1a1a1a; /* 标题 */
-  --color-body: #1f2329; /* 正文 */
+  --color-ink: #191d1b; /* 标题 */
+  --color-body: #252a27; /* 正文 */
   /* ⚠️ 这两级的取值是按 **WCAG AA（正文 4.5:1）** 实算出来的，不要随手调淡：
      之前 faint = rgba(0,0,0,.38) 在 #fcfaf8 上只有 **2.66:1**，而它被用在
      提示、时间戳、表格说明这些 13px 的正文上 —— 看起来"轻"，实际是看不清。
@@ -43,13 +42,22 @@
   --color-faint: rgba(0, 0, 0, 0.55); /* 提示、占位、禁用 */
 
   /* ---- 线 ---- */
-  --color-line: #e8e2da; /* 常规边框 */
-  --color-line-strong: #d9d2c8; /* 输入框边框 */
+  --color-line: #e2dcd2; /* 常规边框 */
+  --color-line-strong: #cfc7ba; /* 输入框边框 */
 
-  /* ---- 主按钮（近黑）---- */
-  --color-primary: #171717;
+  /* ---- 品牌主色与铜棕点缀 ---- */
+  --color-primary: #1d2925;
   --color-primary-fg: #fafafa;
-  --color-primary-hover: #333333;
+  --color-primary-hover: #32433c;
+  --color-accent: #a56b3f; /* 品牌流程、审批节点、装饰线 */
+  --color-accent-bg: #f3e7da;
+
+  /* ---- 深色导航专用令牌 ----
+     只在 App 外壳里使用，不把全局浅色 section 复用成深色。 */
+  --color-sidebar: #18211e;
+  --color-sidebar-active: #263430;
+  --color-sidebar-fg: #f4f1ea;
+  --color-sidebar-muted: #aab4ad;
 
   /* ---- 语义色（文字 / 底色成对）---- */
   --color-success: #15803d;
@@ -59,12 +67,10 @@
   --color-danger: #b42318;
   --color-danger-bg: #fef3f2;
 
-  /* ---- 圆角：参考站是 .625rem，文档页的按钮量到 6px，取后者 ----
-     只给 sm/md/lg 三档：按钮与输入框用 sm、卡片用 md、大面板（登录分栏、看板）用 lg。
-     再多一档就是没有区别的区别。 */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  /* ---- 圆角：控件 / 卡片 / 大面板三档 ---- */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 
   /* ---- 字号：只调 text-xs 这一档 ----
      默认 text-xs = 12px，而它承担的恰恰是**要读的**内容（表头、时间戳、
@@ -78,8 +84,11 @@
      card = 卡片静置（几乎看不见，只是把卡片从暖白底上"托"起来一点）；
      pop  = 浮起（登录面板、粘性本页导航）。
      阴影一律用主色的低透明度，不要用纯黑 —— 暖白底上纯黑会发灰。 */
-  --shadow-card: 0 1px 2px rgba(23, 23, 23, 0.04);
-  --shadow-pop: 0 8px 24px rgba(23, 23, 23, 0.08);
+  --shadow-card: 0 1px 2px rgba(29, 41, 37, 0.04);
+  --shadow-pop: 0 10px 28px rgba(29, 41, 37, 0.10);
+
+  /* ---- 动效：只服务状态反馈，不做装饰 ---- */
+  --ease-feedback: cubic-bezier(0.2, 0, 0, 1);
 
   /* ---- 字体：中文界面在 Windows 上的正确写法 ----
      本机实测装有的是：Segoe UI Variable / Segoe UI（西文）、
@@ -131,6 +140,18 @@
     color: var(--color-ink);
   }
 
+  /* 视觉动效只用于颜色 / 边框 / 阴影反馈；用户偏好减少动效时立即降级。 */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   /* 只给读屏器的文字（表头 caption、跳转链接的说明）。
      用 clip 而不是 display:none —— 后者会把元素从无障碍树里也删掉。 */
   .sr-only {
@@ -162,5 +183,99 @@
 
   .skip-link:focus {
     transform: translateY(0);
+  }
+
+  /* 页面进入只做一次短距离位移；不改变路由语义或滚动容器。 */
+  .page-enter {
+    animation: page-enter 150ms var(--ease-feedback) both;
+  }
+
+  /* 浮层与轻提示共用淡入；关闭立即移除，不为关闭结果增加等待。 */
+  .fade-enter {
+    animation: fade-enter 160ms var(--ease-feedback) both;
+  }
+
+  .dialog-enter {
+    animation: dialog-enter 160ms var(--ease-feedback) both;
+  }
+
+  .details-enter {
+    animation: details-enter 150ms var(--ease-feedback) both;
+  }
+
+  .current-highlight {
+    animation: current-highlight 420ms var(--ease-feedback) both;
+  }
+
+  /* 骨架屏用近似亮度而非深色闪烁，避免加载时页面看起来在报警。 */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-section) 0%,
+      var(--color-hover) 50%,
+      var(--color-section) 100%
+    );
+    background-size: 200% 100%;
+    animation: skeleton 1.3s linear infinite;
+  }
+}
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fade-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes details-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes current-highlight {
+  0% {
+    box-shadow: 0 0 0 4px rgba(180, 67, 9, 0.18);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(180, 67, 9, 0);
+  }
+}
+
+@keyframes skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
   }
 }

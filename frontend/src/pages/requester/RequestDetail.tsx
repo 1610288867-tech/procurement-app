@@ -20,6 +20,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import type { Category, ItemInput } from "../../api/client";
 import { useRequestFlow } from "../../api/hooks/useApprovals";
+import { useSubmissionPreview } from "../../api/hooks/useControl";
 import { useCategories } from "../../api/hooks/useCatalog";
 import { useRequestDetail } from "../../api/hooks/useRequests";
 import {
@@ -35,7 +36,9 @@ import { newIdempotencyKey } from "../../lib/idempotency";
 import { useConfirm, useToast } from "../../components/Feedback";
 import { ApprovalTimeline } from "../../components/ApprovalTimeline";
 import { AttachmentSection } from "../../components/AttachmentSection";
+import { ControlEvidence } from "../../components/ControlEvidence";
 import { RequestTimeline } from "../../components/RequestTimeline";
+import { SubmissionPreview } from "../../components/SubmissionPreview";
 import {
   Button,
   Card,
@@ -65,7 +68,13 @@ const FULFILLMENT_STATUSES = [
   "CLOSED",
 ];
 
-type LineRow = { name: string; spec: string; quantity: string; unitPriceYuan: string };
+type LineRow = {
+  name: string;
+  spec: string;
+  quantity: string;
+  unit: string;
+  unitPriceYuan: string;
+};
 
 type FormSchema = {
   properties?: Record<string, { type?: string; title?: string; format?: string }>;
@@ -109,13 +118,21 @@ export default function RequestDetail() {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
+  const [neededOn, setNeededOn] = useState("");
   const [lines, setLines] = useState<LineRow[]>([]);
   // 幂等键**不能整页复用**：保存修改会把 version +1，同一个键再提交就是
   // "同键不同载荷"（409），这张单子从此提交不了。保存成功与提交成功之后都换一把新的。
   const [submitKey, setSubmitKey] = useState(() => newIdempotencyKey());
   const [localError, setLocalError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  const [showEvidence, setShowEvidence] = useState(false);
 
   const request = detail.data?.request;
+  const preview = useSubmissionPreview(
+    request?.id ?? null,
+    request?.version ?? null,
+    request?.status === "DRAFT" && showPreview,
+  );
   const categories: Category[] = categoriesQuery.data ?? [];
   const category = request
     ? categories.find((item) => item.id === request.category_id)
@@ -125,11 +142,13 @@ export default function RequestDetail() {
     if (!detail.data) return;
     setTitle(detail.data.request.title);
     setReason(detail.data.request.reason ?? "");
+    setNeededOn(detail.data.request.needed_on ?? "");
     setLines(
       detail.data.items.map((item) => ({
         name: item.name,
         spec: item.spec ?? "",
         quantity: String(item.quantity),
+        unit: item.unit ?? "",
         unitPriceYuan: (item.unit_price_fen / 100).toFixed(2),
       })),
     );
@@ -148,10 +167,15 @@ export default function RequestDetail() {
         if (!Number.isInteger(quantity) || quantity < 1) {
           throw new Error(`第 ${index + 1} 行：数量必须是 ≥ 1 的整数`);
         }
+        const unit = line.unit.trim();
+        if (!unit) {
+          throw new Error(`第 ${index + 1} 行：单位不能为空`);
+        }
         return {
           name: line.name.trim(),
           spec: line.spec.trim() || null,
           quantity,
+          unit,
           unit_price_fen: yuanToFen(line.unitPriceYuan),
         };
       });
@@ -166,6 +190,7 @@ export default function RequestDetail() {
         version: request.version,
         title: title.trim(),
         reason: reason.trim() || null,
+        needed_on: neededOn || null,
       });
       // 明细整批覆盖：金额与明细在同一个事务里更新，题面不会和明细对不上
       await replaceItems.mutateAsync({
@@ -175,6 +200,8 @@ export default function RequestDetail() {
       });
       setEditing(false);
       setSubmitKey(newIdempotencyKey());
+      // 旧预演对应旧金额；保存后必须重新检查，不能让用户按旧快照提交。
+      setShowPreview(false);
       toast.success("修改已保存");
     } catch {
       // 错误已经落在 mutation.error 里，由 ErrorNote 原样展示（含后端 409/422 原文）
@@ -188,6 +215,7 @@ export default function RequestDetail() {
       {
         onSuccess: () => {
           setSubmitKey(newIdempotencyKey());
+            setShowEvidence(true);
           toast.success("已提交，接下来由审批人处理");
         },
         onError: (error) => toast.error((error as Error).message),
@@ -267,7 +295,9 @@ export default function RequestDetail() {
     );
   }
 
-  const formEntries = Object.entries(request.form_data ?? {});
+  const formEntries = Object.entries(request.form_data ?? {}).filter(
+    ([key]) => key !== "expected_date",
+  );
   const properties = (category?.form_schema as FormSchema | undefined)?.properties ?? {};
 
   return (
@@ -291,6 +321,10 @@ export default function RequestDetail() {
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
                   <Detail label="紧急程度" value={request.urgency === "URGENT" ? "加急" : "普通"} />
                   <Detail label="金额" value={formatFen(request.amount_total_fen)} mono />
+                  <Detail
+                    label="需求日期"
+                    value={request.needed_on ? formatDate(request.needed_on) : "—"}
+                  />
                   <Detail label="创建时间" value={formatDateTime(request.created_at)} />
                   <Detail
                     label="提交时间"
@@ -334,6 +368,13 @@ export default function RequestDetail() {
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                     maxLength={2000}
+                  />
+                </Field>
+                <Field label="需求日期">
+                  <Input
+                    type="date"
+                    value={neededOn}
+                    onChange={(event) => setNeededOn(event.target.value)}
                   />
                 </Field>
 
@@ -386,6 +427,21 @@ export default function RequestDetail() {
                             required
                           />
                         </Field>
+                        <Field label="单位" className="w-24">
+                          <Input
+                            value={line.unit}
+                            onChange={(event) =>
+                              setLines((current) =>
+                                current.map((item, i) =>
+                                  i === index ? { ...item, unit: event.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="台 / 件"
+                            required
+                            maxLength={20}
+                          />
+                        </Field>
                         <Field label="单价（元）" className="w-32">
                           <Input
                             className="text-right"
@@ -421,7 +477,13 @@ export default function RequestDetail() {
                     onClick={() =>
                       setLines([
                         ...lines,
-                        { name: "", spec: "", quantity: "1", unitPriceYuan: "" },
+                        {
+                          name: "",
+                          spec: "",
+                          quantity: "1",
+                          unit: "",
+                          unitPriceYuan: "",
+                        },
                       ])
                     }
                     className="mt-3 text-sm text-body hover:underline"
@@ -463,18 +525,30 @@ export default function RequestDetail() {
             />
           </Card>
 
+          {request.status === "DRAFT" && showPreview && (
+            <SubmissionPreview
+              query={preview}
+              onRefresh={() => void preview.refetch()}
+            />
+          )}
+
           <Card
             title="明细"
             id="section-items"
             description={`共 ${detail.data.items.length} 行；合计金额由系统按明细计算。`}
           >
-            <Table caption="申请明细" dense head={["#", "名称", "规格", "数量", "单价", "金额"]}>
+            <Table
+              caption="申请明细"
+              dense
+              head={["#", "名称", "规格", "数量", "单位", "单价", "金额"]}
+            >
               {detail.data.items.map((item) => (
                 <Row key={item.id}>
                   <Cell className="text-muted">{item.line_no}</Cell>
                   <Cell>{item.name}</Cell>
                   <Cell className="text-muted">{item.spec ?? "—"}</Cell>
                   <Cell className="text-right font-mono">{item.quantity}</Cell>
+                  <Cell>{item.unit ?? "—"}</Cell>
                   <Cell className="text-right font-mono">{formatFen(item.unit_price_fen)}</Cell>
                   <Cell className="text-right font-mono">{formatFen(item.amount_fen)}</Cell>
                 </Row>
@@ -558,6 +632,14 @@ export default function RequestDetail() {
           >
             <RequestTimeline events={detail.data.timeline} />
           </Card>
+
+          {showEvidence && (
+            <ControlEvidence
+              requestId={request.id}
+              requestCode={request.code}
+              open={showEvidence}
+            />
+          )}
         </div>
 
         {/* 右栏：概要 + 操作（第一屏给全"多少钱 / 到哪一步 / 我该做什么"），
@@ -595,6 +677,13 @@ export default function RequestDetail() {
 
             {!editing && (
               <div className="mt-4 flex flex-col gap-2 border-t border-line pt-4">
+                <Button
+                  variant="ghost"
+                  block
+                  onClick={() => setShowEvidence((visible) => !visible)}
+                >
+                  {showEvidence ? "关闭内控证据" : "展开内控证据"}
+                </Button>
                 {request.status === "DRAFT" && (
                   <>
                     <Button
@@ -603,6 +692,13 @@ export default function RequestDetail() {
                       onClick={onSubmit}
                     >
                       {submit.isPending ? "提交中…" : "提交审批"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      block
+                      onClick={() => setShowPreview((visible) => !visible)}
+                    >
+                      {showPreview ? "关闭提交前检查" : "提交前检查"}
                     </Button>
                     <Button variant="ghost" block onClick={startEditing}>
                       编辑草稿
@@ -641,6 +737,9 @@ export default function RequestDetail() {
               ...(request.status === "DRAFT"
                 ? []
                 : [{ id: "section-approval", label: "审批进度" }]),
+              ...(request.status === "DRAFT" && showPreview
+                ? [{ id: "section-preview", label: "提交前检查" }]
+                : []),
               // 履约进度只在已经进链的单子上出现 —— 目录里挂一个点了没反应的条目
               // 比不给更糟（用户会以为页面坏了）
               ...(FULFILLMENT_STATUSES.includes(request.status)
@@ -648,6 +747,9 @@ export default function RequestDetail() {
                 : []),
               { id: "section-attachments", label: "附件" },
               { id: "section-timeline", label: `时间线（${detail.data.timeline.length}）` },
+              ...(showEvidence
+                ? [{ id: "section-evidence", label: "内控证据" }]
+                : []),
             ]}
           />
         </div>

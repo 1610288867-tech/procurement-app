@@ -1,6 +1,6 @@
 """知识助手接口（M11）。
 
-五条路由：
+主要路由：
 
     POST /api/v1/chat                       问制度（非流式，给 curl / 测试用）
     POST /api/v1/chat/stream                问制度（SSE 流式，界面用）
@@ -9,6 +9,7 @@
     POST /api/v1/admin/knowledge-docs       上传制度文档（管理员）
     GET  /api/v1/admin/knowledge-docs       文档列表（管理员）
     GET  /api/v1/admin/knowledge-docs/{id}/chunks  切分结果（管理员）
+    GET  /api/v1/knowledge/docs/{id}/references    历史回答引用反查（管理员）
 
 ============================ SSE 的四条纪律（协议是前端契约） ============================
     event: meta     {"session_id", "sources", "used_model", "reason", "model"}
@@ -45,7 +46,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -326,6 +327,24 @@ class ChunkOut(BaseModel):
     length: int
 
 
+class DocReferenceItemOut(BaseModel):
+    question: str
+    answered_at: datetime
+    #: 回答当时快照里的版本与片段；异常旧数据可能为空。
+    doc_versions: list[int]
+    chunk_ids: list[str]
+
+
+class DocReferencesOut(BaseModel):
+    doc_id: str
+    source_key: str
+    title: str
+    version: int
+    #: 按回答条数计数；一条回答引用同文档多个片段仍只算 1 条。
+    reference_count: int
+    recent_references: list[DocReferenceItemOut]
+
+
 class ArchiveDocIn(BaseModel):
     """停用/归档一份制度文档。原因必填：它是审计里唯一能解释“为什么下架”的字段。"""
 
@@ -543,7 +562,8 @@ class ConfirmDraftIn(BaseModel):
     """
 
     confirmation_token: str = Field(min_length=8, max_length=64)
-    #: 与 Agent 提案里 `draft` 一模一样的内容（标题 / 品类 / 备注）
+    proposal_id: str = Field(min_length=8, max_length=64)
+    #: 与 Agent 提案里 `draft` 一模一样的内容
     draft: dict[str, Any]
 
 
@@ -586,7 +606,10 @@ async def confirm_draft(
     """
     try:
         cleaned = verify_confirmation(
-            token=payload.confirmation_token, draft=payload.draft, actor=user
+            token=payload.confirmation_token,
+            draft=payload.draft,
+            actor=user,
+            proposal_id=payload.proposal_id,
         )
     except ConfirmationError as exc:
         # 用 404 而不是 400：令牌与身份不匹配时**不告诉调用方"这份提案存在"**，
@@ -600,6 +623,10 @@ async def confirm_draft(
         category_id=uuid.UUID(cleaned["category_id"]),
         title=cleaned["title"],
         reason=cleaned["reason"],
+        needed_on=cleaned["needed_on"],
+        urgency=cleaned["urgency"],
+        form_data=cleaned["form_data"],
+        items=cleaned["items"],
         # 令牌当幂等键：同一份提案重复确认只建一张
         idempotency_key=payload.confirmation_token,
     )
@@ -714,6 +741,28 @@ async def list_chunks(doc_id: uuid.UUID, session: SessionDep) -> list[ChunkOut]:
     """
     rows = await knowledge_coordinator(session).list_chunks(doc_id=doc_id)
     return [ChunkOut.model_validate(row) for row in rows]
+
+
+@router.get(
+    "/api/v1/knowledge/docs/{doc_id}/references",
+    response_model=DocReferencesOut,
+    summary="制度文档被历史回答引用的影响范围（管理员）",
+    dependencies=[Depends(require_roles(ROLE_ADMIN))],
+    responses={404: {"description": "文档不存在"}},
+)
+async def list_doc_references(
+    doc_id: uuid.UUID,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> DocReferencesOut:
+    """只读反查精确版本的引用回答。
+
+    不返回会话 id、用户 id 或完整回答；非管理员在进入用例前即 403。
+    """
+    body = await knowledge_coordinator(session).doc_references(
+        doc_id=doc_id, limit=limit
+    )
+    return DocReferencesOut.model_validate(body)
 
 
 @router.post(

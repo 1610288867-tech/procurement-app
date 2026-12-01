@@ -32,6 +32,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     func,
@@ -74,6 +75,8 @@ class AgentRunRecord(Base):
     #: 这次的问题原文。续跑时不重新问一遍，直接用记录里这个。
     question: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    #: Worker 内部单调版本。只有续跑认领会递增，客户端不可传入。
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     #: 执行轨迹：`[{"round","kind","detail","call_id","tool","arguments"}]`。
     #: **每跑完一步就整列覆盖**（不是追加行）—— 一行就是一次运行的当前状态，
     #: 拆成多行会让"这次跑到哪了"要聚合才能答，而它每步都要问一次。

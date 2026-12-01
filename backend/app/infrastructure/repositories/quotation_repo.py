@@ -136,13 +136,19 @@ class QuotationRepository:
         # `approval_repo.cancel_pending_tasks` 的同一句注释。
         return len(list(result.scalars().all()))
 
-    async def mark_awarded(self, quotation_id: uuid.UUID) -> bool:
+    async def mark_awarded(
+        self, quotation_id: uuid.UUID, *, selection_reason: str | None = None
+    ) -> bool:
         """把选中的那条报价标成 `SELECTED`（**条件更新**）。
 
         守卫：`status = SUBMITTED`。两个人同时定标时，只有一个人能把它从
         `SUBMITTED` 推走；另一个人受影响行数为 0，会拿到 409。
         """
-        return await self._conditional_status(quotation_id, from_status=QUOTE_SUBMITTED)
+        return await self._conditional_status(
+            quotation_id,
+            from_status=QUOTE_SUBMITTED,
+            selection_reason=selection_reason,
+        )
 
     async def mark_not_selected(self, request_id: uuid.UUID, *, keep_id: uuid.UUID) -> int:
         """其余报价标成 `NOT_SELECTED`（含已过期的那些）。
@@ -164,14 +170,20 @@ class QuotationRepository:
         result = await self.session.execute(statement)
         return len(list(result.scalars().all()))
 
-    async def _conditional_status(self, quotation_id: uuid.UUID, *, from_status: str) -> bool:
+    async def _conditional_status(
+        self,
+        quotation_id: uuid.UUID,
+        *,
+        from_status: str,
+        selection_reason: str | None = None,
+    ) -> bool:
         statement = (
             update(QuotationRecord)
             .where(
                 QuotationRecord.id == quotation_id,
                 QuotationRecord.status == from_status,
             )
-            .values(status=QUOTE_SELECTED)
+            .values(status=QUOTE_SELECTED, selection_reason=selection_reason)
             .returning(QuotationRecord.id)
             .execution_options(synchronize_session=False)
         )

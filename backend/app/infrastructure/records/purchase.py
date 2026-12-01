@@ -18,11 +18,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
@@ -115,6 +116,8 @@ class PurchaseRequestRecord(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     # 动态表单的填写结果（按品类的 form_schema 渲染出来的那些字段）
     form_data: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    #: 需求日期唯一结构化来源。历史数据的 form_data.expected_date 由迁移处理。
+    needed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -155,6 +158,8 @@ class PurchaseItemRecord(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     spec: Mapped[str | None] = mapped_column(String(500), nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 新明细必填；历史数据允许 NULL，页面显示为 —。
+    unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # 单位：分
     unit_price: Mapped[int] = mapped_column(BigInteger, nullable=False)
     amount: Mapped[int] = mapped_column(BigInteger, nullable=False)

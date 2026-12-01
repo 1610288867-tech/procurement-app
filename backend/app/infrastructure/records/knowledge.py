@@ -20,13 +20,13 @@
 
 **3. `sources` 存 JSONB 而不是再开一张 `chat_sources` 表。**
    计划里列了 `chat_sources`，这里没有单独建表，理由：
-   引用来源**只有一种读法** —— "跟着某条回答一起显示"。没有任何查询是
-   "按来源反查消息"，所以拆表只会多一次 JOIN、多一处外键级联要维护。
+   引用来源的主读法是"跟着某条回答一起显示"；H-007 增加的"按来源反查回答"
+   仍然只查同一张表的 JSONB，不需要拆表后的额外 JOIN 与外键级联。
    JSONB 里存的是不可变的快照（文档标题 + 版本 + 片段号 + 打分），
    这正是审计想要的形态：**回答当时引用的是什么，事后不随文档改动而变**。
 
-   ⚠️ 代价写清楚：**不能按来源检索**（"哪些回答引用了第 5 版第 12 条"查不了）。
-   真需要时再加一张 GIN 索引或拆表 —— 那是"按需加"，不是现在预留。
+   H-007 用 `jsonb_path_ops` GIN 索引支撑 `sources @> '[{"doc_id": ...}]'`。
+   索引只按 `doc_id` 精确反查；版本与片段仍从回答当时的快照里白名单提取。
 
 ============================ 关于 `chunk_no` 与下标 ============================
 `start_offset` / `end_offset` 存的是**原文字符下标**：计划里专门点了这一条
@@ -214,6 +214,14 @@ class ChatMessageRecord(Base):
         ),
         # 同一次回答的"来源校验是否通过"也要落库：它是排障与将来收紧策略的样本
         Index("ix_chat_messages_session_seq", "session_id", "seq"),
+        # H-007：`sources @> '[{"doc_id": ...}]'` 是管理员归档前的反查路径。
+        # `jsonb_path_ops` 比默认 ops 更小、更适合纯包含查询。
+        Index(
+            "ix_chat_messages_sources_gin",
+            "sources",
+            postgresql_using="gin",
+            postgresql_ops={"sources": "jsonb_path_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

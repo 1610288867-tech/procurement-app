@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
@@ -58,6 +58,7 @@ class PurchaseRepository:
         reason: str | None,
         urgency: str,
         form_data: Mapping[str, Any],
+        needed_on: date | None = None,
     ) -> PurchaseRequestRecord:
         """建草稿。`amount_total` 先落 0 —— 明细存进来之后再重算。
 
@@ -78,6 +79,7 @@ class PurchaseRepository:
                 amount_total=0,
                 status=RequestStatus.DRAFT.value,
                 form_data=dict(form_data),
+                needed_on=needed_on,
             )
             self.session.add(record)
             try:
@@ -144,6 +146,21 @@ class PurchaseRepository:
         statement = select(PurchaseRequestRecord).where(
             PurchaseRequestRecord.code == code,
             *_scope_conditions(scope, actor_id=actor_id),
+        )
+        return (await self.session.scalars(statement)).one_or_none()
+
+    async def lock_request(
+        self, request_id: uuid.UUID, *, scope: RequestScope, actor_id: uuid.UUID
+    ) -> PurchaseRequestRecord | None:
+        """锁住申请主行并返回**锁后的最新记录**；权限范围仍写进 WHERE。"""
+        statement = (
+            select(PurchaseRequestRecord)
+            .where(
+                PurchaseRequestRecord.id == request_id,
+                *_scope_conditions(scope, actor_id=actor_id),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         return (await self.session.scalars(statement)).one_or_none()
 
@@ -296,6 +313,7 @@ class PurchaseRepository:
                     name=line.name,
                     spec=line.spec,
                     quantity=line.quantity,
+                    unit=line.unit,
                     unit_price=line.unit_price_fen,
                     amount=line.amount_fen,
                 )

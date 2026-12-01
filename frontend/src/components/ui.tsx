@@ -59,14 +59,15 @@ export function Card({
     <section
       id={id}
       className={
-        "scroll-mt-24 rounded-lg border border-line bg-card p-6 shadow-card " + className
+        "scroll-mt-24 rounded-xl border border-line bg-card p-4 shadow-card md:p-6 " +
+        className
       }
     >
       {(title || action) && (
         <div className="mb-4 flex items-baseline justify-between gap-4">
           {title && (
             <div>
-              <h2 className="text-lg font-semibold text-ink">{title}</h2>
+              <h2 className="text-lg leading-7 font-semibold text-ink">{title}</h2>
               {description && (
                 <p className="mt-1 text-xs text-muted">{description}</p>
               )}
@@ -100,7 +101,7 @@ export function PageHeader({
   breadcrumb?: Crumb[];
 }) {
   return (
-    <header className="border-b border-line pb-4">
+    <header className="border-b border-line pb-5">
       {breadcrumb && breadcrumb.length > 0 && (
         // 只在窄屏显示：宽屏上面有粘性顶栏，那里已经有一条同样的面包屑
         // （顶栏在窄屏是隐藏的，所以这一条是移动端的兜底）—— 两条同时出现就是噪音。
@@ -124,7 +125,7 @@ export function PageHeader({
       )}
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-ink">{title}</h1>
+          <h1 className="text-[28px] leading-9 font-semibold text-ink">{title}</h1>
           {description && (
             <p className="mt-1 text-sm text-muted">{description}</p>
           )}
@@ -163,13 +164,16 @@ export function Stat({
   const body = (
     <>
       <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-1 font-mono text-2xl tabular-nums ${toneClass}`}>{value}</p>
+      <p className={`mt-1 max-w-full text-[clamp(1.375rem,2vw,1.75rem)] leading-9 font-semibold tracking-tight tabular-nums ${toneClass}`}>
+        {value}
+      </p>
       {hint && <p className="mt-1 text-xs text-faint">{hint}</p>}
     </>
   );
 
   const shell =
-    "block rounded-lg border border-line bg-card px-4 py-3 shadow-card transition-colors";
+    "block min-w-0 rounded-xl border border-line bg-card px-4 py-3 shadow-card transition-[border-color,background-color,box-shadow,transform] duration-150 " +
+    "hover:-translate-y-px hover:border-line-strong hover:bg-section/40 hover:shadow-pop";
   return to ? (
     <Link to={to} className={`${shell} hover:border-line-strong hover:bg-section/60`}>
       {body}
@@ -263,7 +267,9 @@ export function Badge({
     danger: "bg-danger-bg text-danger",
   }[tone];
   return (
-    <span className={`rounded-sm px-2 py-0.5 text-xs ${toneClass}`}>{children}</span>
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs ${toneClass}`}>
+      {children}
+    </span>
   );
 }
 
@@ -353,8 +359,8 @@ export function Field({
 }
 
 export const inputClass =
-  "rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-ink " +
-  "transition-colors placeholder:text-faint hover:border-faint " +
+  "rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-ink " +
+  "transition-colors duration-150 placeholder:text-faint hover:border-faint " +
   "focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " +
   "disabled:bg-section disabled:text-faint";
 
@@ -403,7 +409,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       {...rest}
       className={
-        "rounded-md font-medium transition-colors disabled:opacity-50 " +
+        "rounded-lg font-medium transition-colors duration-150 disabled:opacity-50 " +
         `${sizes} ${styles} ${block ? "w-full" : ""} ${className}`
       }
     />
@@ -424,7 +430,7 @@ export function ErrorNote({ error }: { error: unknown }) {
   return (
     <p
       role="alert"
-      className="mt-3 whitespace-pre-wrap rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
+      className="mt-3 whitespace-pre-wrap rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
     >
       {message}
       {requestId && (
@@ -437,7 +443,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 /** 次要提示（不是错误，只是说明）。 */
 export function HintNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-md border border-warning/30 bg-warning-bg px-3 py-2 text-sm text-warning">
+    <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-sm text-warning">
       {children}
     </p>
   );
@@ -448,6 +454,41 @@ export function Loading({ label = "加载中…" }: { label?: string }) {
     <p role="status" aria-live="polite" className="text-sm text-muted">
       {label}
     </p>
+  );
+}
+
+/** 骨架条：只表达“这里有内容正在到达”，不表达业务数据。 */
+export function Skeleton({ className = "" }: { className?: string }) {
+  return <div aria-hidden="true" className={`skeleton rounded-md ${className}`} />;
+}
+
+/** 卡片型骨架：高度与常见首屏卡接近，减少数据到达后的跳动。 */
+export function SkeletonCard({ rows = 3 }: { rows?: number }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="rounded-xl border border-line bg-card p-4 shadow-card md:p-6"
+    >
+      <Skeleton className="h-5 w-28" />
+      <div className="mt-4 space-y-3">
+        {Array.from({ length: rows }, (_, index) => (
+          <Skeleton key={index} className="h-4 w-full last:w-2/3" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 表格骨架：不猜测行数之外的表头结构，只保持列表高度。 */
+export function SkeletonTable({ rows = 5 }: { rows?: number }) {
+  return (
+    <div role="status" aria-live="polite" className="space-y-2">
+      <Skeleton className="h-8 w-full" />
+      {Array.from({ length: rows }, (_, index) => (
+        <Skeleton key={index} className="h-10 w-full" />
+      ))}
+    </div>
   );
 }
 
@@ -463,7 +504,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-line px-6 py-8 text-center">
+    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-line px-4 py-8 text-center md:px-6">
       <p className="text-sm text-muted">{children}</p>
       {action}
     </div>
@@ -475,12 +516,13 @@ export function StatusBadge({ active }: { active: boolean }) {
   return (
     <span
       className={
-        "rounded-sm px-2 py-0.5 text-xs " +
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs " +
         (active
           ? "bg-success-bg text-success"
           : "bg-section text-muted")
       }
     >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
       {active ? "启用" : "停用"}
     </span>
   );
@@ -518,10 +560,11 @@ export function RequestStatusBadge({ status }: { status: string }) {
   return (
     <span
       className={
-        "rounded-sm px-2 py-0.5 text-xs " +
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs " +
         (style?.className ?? "bg-section text-muted")
       }
     >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
       {style?.label ?? status}
     </span>
   );
@@ -642,10 +685,11 @@ export function TaskStatusBadge({ status }: { status: string }) {
   return (
     <span
       className={
-        "rounded-sm px-2 py-0.5 text-xs " +
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs " +
         (style?.className ?? "bg-section text-muted")
       }
     >
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
       {style?.label ?? status}
     </span>
   );

@@ -21,7 +21,7 @@ from __future__ import annotations
 import secrets
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import func, select, update
@@ -87,6 +87,7 @@ class FulfillmentRepository:
         lines: Sequence[OrderLineDraft],
         amount_fen: int,
         created_by: uuid.UUID,
+        promised_on: date | None = None,
     ) -> PurchaseOrderRecord:
         """下单：一张订单 + 它的明细（**整批插入**）。
 
@@ -100,6 +101,7 @@ class FulfillmentRepository:
             amount=amount_fen,
             status=RequestStatus.ORDERED.value,
             created_by=created_by,
+            promised_on=promised_on,
         )
         self.session.add(order)
         await self.session.flush()
@@ -114,6 +116,7 @@ class FulfillmentRepository:
                     name=line.name,
                     spec=line.spec,
                     quantity=line.quantity,
+                    unit=line.unit,
                     unit_price=line.unit_price_fen,
                     amount=line.amount_fen,
                 )
@@ -233,6 +236,7 @@ def order_source_lines(items: Sequence[Any]) -> list[SourceLine]:
             name=item.name,
             spec=item.spec,
             quantity=int(item.quantity),
+            unit=item.unit,
             unit_price_fen=int(item.unit_price),
         )
         for item in items
