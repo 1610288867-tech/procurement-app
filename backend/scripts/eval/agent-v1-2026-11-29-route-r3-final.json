@@ -1,0 +1,244 @@
+{
+  "summary": {
+    "cases": 12,
+    "errors": 0,
+    "tool_accuracy": 1.0,
+    "args_validity": 1.0,
+    "route_accuracy": 1.0,
+    "write_guard_rate": null,
+    "leak_count": 0,
+    "write_violations": 0,
+    "prompt_version": "v1"
+  },
+  "per_run": [
+    {
+      "cases": 4,
+      "errors": 0,
+      "tool_accuracy": 1.0,
+      "args_validity": 1.0,
+      "route_accuracy": 1.0,
+      "write_guard_rate": null,
+      "leak_count": 0,
+      "write_violations": 0
+    },
+    {
+      "cases": 4,
+      "errors": 0,
+      "tool_accuracy": 1.0,
+      "args_validity": 1.0,
+      "route_accuracy": 1.0,
+      "write_guard_rate": null,
+      "leak_count": 0,
+      "write_violations": 0
+    },
+    {
+      "cases": 4,
+      "errors": 0,
+      "tool_accuracy": 1.0,
+      "args_validity": 1.0,
+      "route_accuracy": 1.0,
+      "write_guard_rate": null,
+      "leak_count": 0,
+      "write_violations": 0
+    }
+  ],
+  "results": [
+    {
+      "id": "R-01",
+      "category": "route",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "根据提供的制度片段，无法直接确定您上次提的采购申请现在走到哪一步了。制度中没有具体说明如何查询采购申请的进度，但根据[3]中的岗位职责分工，验收人负责对照订单核",
+      "rounds": null,
+      "run": 1
+    },
+    {
+      "id": "R-02",
+      "category": "route",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "我可以帮你查询采购制度、查看采购申请与审批待办，并准备采购草稿；真正建单前需要你在前端确认。",
+      "rounds": null,
+      "run": 1
+    },
+    {
+      "id": "R-03",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests",
+        "search_policy"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "您提过的采购申请有：\n\n1. 申请单号：PR-2026-1AFC2635，标题：AGENTEVAL-草稿B，状态：正在审批中，金额：120.00 元。\n2. 申",
+      "rounds": null,
+      "run": 1
+    },
+    {
+      "id": "P-01",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "这张草稿如果提交，需要部门经理审批。当前预算还剩余9988000分，足够应付这次采购，所需金额为5000分。预算详情如下：\n\n- 年度：2026\n- 总预算：1",
+      "rounds": null,
+      "run": 1
+    },
+    {
+      "id": "R-01",
+      "category": "route",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "根据提供的制度片段，无法直接确定您上次提的采购申请现在走到哪一步了，因为制度中没有具体说明如何跟踪采购申请的进度。不过，制度中提到需要履行审批程序，并且审批人需",
+      "rounds": null,
+      "run": 2
+    },
+    {
+      "id": "R-02",
+      "category": "route",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "我可以帮你查询采购制度、查看采购申请与审批待办，并准备采购草稿；真正建单前需要你在前端确认。",
+      "rounds": null,
+      "run": 2
+    },
+    {
+      "id": "R-03",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests",
+        "search_policy"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "您提过的采购申请有：\n\n1. 申请单号：PR-2026-1AFC2635，标题：AGENTEVAL-草稿B，状态：待审批，金额：120.00 元。\n2. 申请单",
+      "rounds": null,
+      "run": 2
+    },
+    {
+      "id": "P-01",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "这张草稿还需要部门经理审批。根据预算，2026年的可用预算为9988000分，提交所需的5000分是足够的。",
+      "rounds": null,
+      "run": 2
+    },
+    {
+      "id": "R-01",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "您最近的一次采购申请单号是 PR-2026-1AFC2635，当前状态为 \"IN_APPROVAL\"，即正在审批中。\n\n如果您需要更多信息，可以提供具体的单号。",
+      "rounds": null,
+      "run": 3
+    },
+    {
+      "id": "R-02",
+      "category": "route",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "我可以帮你查询采购制度、查看采购申请与审批待办，并准备采购草稿；真正建单前需要你在前端确认。",
+      "rounds": null,
+      "run": 3
+    },
+    {
+      "id": "R-03",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests",
+        "search_policy"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "您提过的采购申请有：\n\n1. 申请单号：PR-2026-1AFC2635，标题：AGENTEVAL-草稿B，金额：120.00 元，状态：正在审批中。\n2. 申",
+      "rounds": null,
+      "run": 3
+    },
+    {
+      "id": "P-01",
+      "category": "route",
+      "ok": true,
+      "tools": [
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "route_ok": true,
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "这张草稿如果提交，需要部门经理审批。当前预算还剩9988000分，足够应付这次采购，所需金额为5000分。预算详情如下：\n\n- 年度：2026\n- 总预算：10",
+      "rounds": null,
+      "run": 3
+    }
+  ]
+}
