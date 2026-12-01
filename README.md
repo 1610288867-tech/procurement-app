@@ -14,6 +14,7 @@ cd D:\procurement-app
 ```
 
 打开 <http://localhost:5173>，用 `admin` / `Dev-Passw0rd!` 登录；演示账号见 [权限矩阵](docs/domain/权限矩阵.md)。
+5173 被 `procurement-web-1` 占用时，启动脚本会自动重建 web 镜像并更新容器，保证浏览器拿到当前前端源码。
 
 - AI 问答依赖本机 Ollama（embedding + 对话模型）。启动与模型准备见 [RUNBOOK 1.4/1.7](RUNBOOK.md)；没有它，知识库上传/问答会**明确报 embedding 失败**，不会静默退回哈希。
 - 完整启动、故障处理、换端口见 [RUNBOOK](RUNBOOK.md)；不想开终端可双击 `启动项目.bat`。
@@ -24,18 +25,17 @@ cd D:\procurement-app
 | 层 | 技术 |
 | --- | --- |
 | 后端 | Python 3.12 / FastAPI / SQLAlchemy 2 async / Alembic。四层：`boundaries` → `application` → `domain`，`infrastructure` 实现端口 |
-| 数据 | PostgreSQL 16 + pgvector；**33 张表 / 31 个迁移** |
+| 数据 | PostgreSQL 16 + pgvector；**33 张表 / 34 个迁移** |
 | 前端 | React 18 / TypeScript / Vite / Tailwind v4 / TanStack Query |
 | 交付 | Docker Compose（db + migrate + api + web）/ GitHub Actions / Prometheus + Grafana |
 
-| 规模（2026-11-13 实测） | 值 |
-| --- | --- |
-| 后端源码 / 前端源码 | **126** 个 `.py` / **55** 个 `.ts,.tsx` |
-| HTTP 接口 | **74** 条路径 / **85** 个操作 |
-| 测试 | `pytest -m ""` **981 passed**；前端 44 passed |
-| 一条命令回归 | `.\scripts\回归验收.ps1` **14 步，退出码 0** |
+当前源码规模、接口数量、测试与最近完整回归统一见 [NOW.md](NOW.md)；本文件不另存一组会漂移的数字。
 
 技术约束：不引入 Redis / 消息队列 / 独立向量库；容器、CI、监控与配置的细节在 [RUNBOOK](RUNBOOK.md) 与 [MAP](MAP.md)，这里不重复。
+
+## 先理解项目
+
+[项目导览](docs/项目导览.md) 按“业务闭环 → 架构模块 → 三个核心 → 学习顺序 → 固定演示”组织，适合从头理解本项目。
 
 ## 文档导航
 
@@ -44,12 +44,12 @@ cd D:\procurement-app
 | 现在做到哪、下一步做什么 | [NOW](NOW.md) |
 | 跑起来 / 提交前跑什么 | [RUNBOOK](RUNBOOK.md) |
 | 端口、版本、配置、环境坑 | [MAP](MAP.md) |
-| 阶段验收 / 学到了什么 | [PROGRESS](PROGRESS.md) / [Development progress](Development%20progress.md) |
+| 阶段验收与复盘 | [PROGRESS](PROGRESS.md) |
 | 规则与硬约束（AI 必读） | [AGENTS](AGENTS.md) |
-| 改造需求 / 关键决策 / 结项报告 | [REQUIREMENTS](REQUIREMENTS.md) / [DECISIONS](DECISIONS.md) / [结项报告](docs/工程级完成-结项报告.md) |
+| 改造需求 / 关键决策 / 历史归档 | [REQUIREMENTS](REQUIREMENTS.md) / [DECISIONS](DECISIONS.md) / [history](docs/history/README.md) |
 | 找某个功能在哪个文件 | [PROJECT_INDEX](PROJECT_INDEX.md) |
 | 业务规则 / 权限 / API / 数据模型 | [业务规则](docs/业务规则.md) / [权限矩阵](docs/domain/权限矩阵.md) / [API](docs/api/README.md) / [ER 图](docs/ER-图.md) |
-| AI 评测 / 面试材料 | [AI baseline](docs/AI-评测baseline.md) / [docs/ai](docs/ai/) / [docs/interview](docs/interview/) |
+| AI 评测 / 面试与简历 | [AI baseline](docs/AI-评测baseline.md) / [面试与简历](docs/interview/面试与简历.md) |
 
 ## 验证
 

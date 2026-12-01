@@ -5,9 +5,9 @@
 >
 > 交互式文档：后端跑起来后 <http://127.0.0.1:8000/docs>（OpenAPI 自动生成）
 >
-> **实测规模**：**74 条路径 / 85 个操作**（`app.openapi()["paths"]`，2026-11-12 实测；H-003 加 `/health/ai`）
+> **实测规模**：**77 条路径 / 88 个操作**（`app.openapi()["paths"]`，2026-11-27 实测）
 >
-> 最后核实：2026-11-12（补知识库上传/重试审计；批次 A2/A3 + H-002）
+> 最后核实：2026-11-27（新增 H-007 制度引用反查）
 
 ## 一、通用约定
 
@@ -39,7 +39,7 @@
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
 | `GET /api/v1/suppliers` | 合格供应商（只读；过滤**写死**，不含停用与资质过期） | **登录** | ✅ M1（2026-10-03 收口） |
-| `GET /api/v1/suppliers/{id}/performance` | 供应商绩效（平均/P90 交付、验收合格率、报价偏离 + 订单下钻；**不提供"准时率"**，库里没有约定交期） | **`PROCUREMENT` / `FINANCE` / `ADMIN`** | ✅ 业务亮点 A |
+| `GET /api/v1/suppliers/{id}/performance` | 供应商绩效（平均/P90 交付、承诺交期准时率、验收合格率、报价单价偏离 + 订单下钻） | **`PROCUREMENT` / `FINANCE` / `ADMIN`** | ✅ 内控深化 A |
 | `GET /api/v1/departments`、`/categories`、`/categories/{id}`、`/budgets/mine` | 主数据（只读；第三个**含整份审批策略**，第四个的部门**只从登录态推导**） | **登录** | ✅ M2（2026-10-03 收口） |
 | `GET /api/v1/budgets`、`/budgets/transactions` | 预算看板与流水（**只读**） | **`FINANCE` / `ADMIN`** | ✅ M3 |
 | `/api/v1/admin/departments`、`/categories`、`/suppliers`、`/budgets` | 主数据写入与配置（含 `PUT /admin/categories/{id}/approval-policy`、`POST /admin/suppliers/{id}/disable`） | **`ADMIN`** | ✅ M3 |
@@ -51,6 +51,8 @@
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
 | `/api/v1/requests/*` | 建草稿 / 列表 / 详情 / 改草稿 / 存明细 / 提交 / 撤回 / 丢弃 / 时间线 | 登录 + **有部门** | ✅ M5 |
+| `GET /api/v1/requests/{id}/submission-preview` | **提交前预演**：审批链计划、候选人数量、预算快照与问题清单；只读，预演不是授权依据。仅当前用户自己的草稿；可见非本人 403、非草稿 409 | 登录 + **本人草稿** | ✅ 控制 1 |
+| `GET /api/v1/requests/{id}/control-evidence` | **内控证据包 v1.1**：新增结构化 `sourcing` / `fulfillment`，分区按角色显示 `OK / NOT_PRESENT / NOT_PERMITTED / DETACHED` | 登录 + 数据可见；定标 `PROCUREMENT/FINANCE`，履约 `PROCUREMENT/FINANCE/RECEIVER`，预算 `FINANCE/ADMIN` | ✅ 内控深化 B |
 | `GET /api/v1/approvals/tasks`、`/tasks/{id}` | 我的待办、任务详情（**只含当前级**，且**不含自己提的单**） | 登录 | ✅ M6 |
 | `POST /api/v1/approvals/tasks/{id}/claim`、`/approve`、`/reject` | 认领（或签）、通过、驳回 | 登录 + 是当前级候选人 | ✅ M6 |
 | `GET /api/v1/approvals/requests/{id}/flow` | 审批链进度（谁已批、现在轮到谁） | 登录 + 数据可见 | ✅ M6 |
@@ -69,18 +71,18 @@
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
 | `GET /api/v1/sourcing/queue` | 待询价队列（状态 = `SOURCING`） | **`PROCUREMENT`** | ✅ 8.1 |
-| `POST` / `GET /api/v1/requests/{id}/quotations` | 登记报价（同一家只能报一次）、比价表（含"还差几家"） | 写：**`PROCUREMENT`**；读：登录 + 数据可见 | ✅ 8.1 |
-| `POST /api/v1/requests/{id}/award` | 定标（条件更新抢权 + 幂等键；不满足条件 422 并列出差异） | **`PROCUREMENT`** | ✅ 8.1 |
-| `POST` / `GET /api/v1/requests/{id}/orders` | 下单（幂等；金额由后端**按明细重算**）、按申请查订单（没有返回 `null`） | 写：**`PROCUREMENT`** | ✅ 8.2 |
+| `POST` / `GET /api/v1/requests/{id}/quotations` | 登记**报价单价**（同一家只能报一次）、比价表（含"还差几家"） | 写：**`PROCUREMENT`**；读：登录 + 数据可见 | ✅ 内控深化 A |
+| `POST /api/v1/requests/{id}/award` | 定标；高于最低有效单价必须带 `selection_reason`，否则 422 `AWARD_REASON_REQUIRED` | **`PROCUREMENT`** | ✅ 内控深化 A |
+| `POST` / `GET /api/v1/requests/{id}/orders` | 下单（可带 `promised_on`，幂等；金额由后端**按明细重算**）、按申请查订单 | 写：**`PROCUREMENT`** | ✅ 内控深化 A |
 | `GET /api/v1/orders/{id}` | 订单详情（订单 + 明细 + 收货单） | 登录 + 数据可见 | ✅ 8.2 |
 | `GET /api/v1/receipts/queue` | 待收货队列（状态 = `ORDERED`） | **`RECEIVER`** / `PROCUREMENT` | ✅ 8.2 |
 | `POST /api/v1/requests/{id}/receipts` | 收货登记（逐行实收；超收或没齐 → 422 并列出差异） | **`RECEIVER`**（内控：采购不能自己收货） | ✅ 8.2 |
 | `POST` / `GET /api/v1/requests/{id}/invoices` | 登记发票（**可多张**，幂等；供应商须与订单一致）、发票列表（含已作废） | 写：**`FINANCE`**；读：登录 + 数据可见 | ✅ 8.3 |
 | `POST /api/v1/invoices/{id}/void` | 作废发票（改状态、留痕迹；作废后**不参与金额求和**，号可重新登记） | **`FINANCE`** | ✅ 8.3 |
-| `GET /api/v1/requests/{id}/match` | 三单匹配预检（三列对比 + 问题列表；**只读，不改任何状态**） | `FINANCE` / `PROCUREMENT` | ✅ 8.3 |
+| `GET /api/v1/requests/{id}/match` | 三单匹配预检（新增 `NO_RECEIPT`；**只读**） | `FINANCE` / `PROCUREMENT` | ✅ 内控深化 B |
 | `GET /api/v1/payments/queue` | 待付款队列（状态 = `INVOICED`） | **`FINANCE`** | ✅ 8.3 |
 | `POST /api/v1/requests/{id}/payments` | 创建付款单（`PENDING`，幂等；只校验"已收票 + 有有效发票"，**不跑匹配**） | **`FINANCE`** | ✅ 8.4 |
-| `POST /api/v1/payments/{id}/pay` | **执行付款**（触发三单匹配；条件更新抢付款权 → `SPEND` + `RELEASE` 两笔流水） | **`FINANCE`** | ✅ 8.4 |
+| `POST /api/v1/payments/{id}/pay` | **执行付款**（触发三单匹配；旧付款金额失效时 409 `PAYMENT_AMOUNT_STALE`） | **`FINANCE`** | ✅ 内控深化 B |
 | `POST /api/v1/payments/{id}/refunds` | **退款冲正**（支持部分退：`refunded_fen` 累计，退满才 `REFUNDED`）；**必须带 `Idempotency-Key`**，业务结果与幂等完成状态原子提交 | **`FINANCE`** | ✅ M16.2 / H-001 |
 | `POST /api/v1/payments/{id}/fail` | 标记付款失败（`FAILED` 保留痕迹，**允许重新发起**） | **`FINANCE`** | ✅ 8.4 |
 | `GET /api/v1/payments/{id}`、`/api/v1/requests/{id}/payments` | 付款单详情 / 列表（含失败的尝试） | 登录 + 数据可见 | ✅ 8.4 |
@@ -91,12 +93,13 @@
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
 | `POST /api/v1/chat`、`/api/v1/chat/stream` | 问制度（非流式 / **SSE 流式**） | 登录 | ✅ M11 |
-| `POST /api/v1/chat/confirm-draft` | **确认 Agent 准备的采购申请草稿**（见下） | 登录 | ✅ M12+ |
+| `POST /api/v1/chat/confirm-draft` | **确认 Agent 准备的完整采购草稿**（`proposal_id + confirmation_token + draft`） | 登录 | ✅ Agent V3 |
 | `GET /api/v1/chat/sessions`、`/sessions/{id}/messages` | 我的会话与历史消息（**只列自己的**） | 登录 | ✅ M11 |
 | `POST` / `GET /api/v1/admin/knowledge-docs`、`/{id}/chunks` | 上传制度（切分 + 向量化；**受理即写 `KNOWLEDGE_DOC_UPLOAD` 审计**）、列表、**看切分结果**（排障入口） | **`ADMIN`** | ✅ M11 / H-002 |
 | `POST /api/v1/admin/knowledge-docs/{id}/retry` | **重新处理失败的文档**（用已存原文重跑切分 + 向量化；非 `FAILED` → 409；**认领成功即写 `KNOWLEDGE_DOC_RETRY` 审计**） | **`ADMIN`** | ✅ 阶段 6.7 / H-002 |
 | `POST /api/v1/admin/knowledge-docs/{id}/archive` | **停用/归档**（原因必填；退出检索，保留原文/片段；已停用 → 409） | **`ADMIN`** | ✅ 批次 A3 |
 | `POST /api/v1/admin/knowledge-docs/{id}/restore` | **恢复停用文档**（重新参与检索，不重算向量；未停用 → 409） | **`ADMIN`** | ✅ 批次 A3 |
+| `GET /api/v1/knowledge/docs/{id}/references` | **历史回答引用反查**：按精确文档版本返回回答条数、最近问题、回答时间与版本/片段定位；一条回答引用多个片段仍只算 1 条 | **`ADMIN`** | ✅ H-007 |
 
 ## 七之二、内控对账与 Agent 轨迹（M15 / 阶段 4）
 
@@ -130,13 +133,14 @@ error → 出错（**不静默截断**）
 
 | 要点 | 做法 |
 | --- | --- |
-| 请求体 | `{"confirmation_token": "...", "draft": {"title","category_id","reason"}}` |
-| 令牌绑定 | `uuid5(actor + 标题 + 品类 + 备注)` —— **可被推算**，所以确认时必须**原样回传内容**并逐字比对；不匹配 → **404**（不告诉调用方"这份提案存在"） |
+| 请求体 | `{"proposal_id": "...", "confirmation_token": "...", "draft": {...完整提案...}}` |
+| 令牌绑定 | `uuid5(actor + proposal_id + 规范化 JSON)`；内容或提案 ID 改变即不匹配 → **404**。同一提案重复确认重放，独立同内容提案可分别创建 |
 | 用谁的身份执行 | **确认者自己**（不是 Agent 的）；走**同一个用例** `create_draft` |
 | 幂等键 | **令牌本身** —— 重复点确认返回 `replayed=true`，不会建第二张 |
 | 未知字段 | 一律拒绝（`**kwargs` 是注入通道） |
 
-✅ **前端已有"确认创建"按钮**（`pages/Chat.tsx`：令牌与草稿内容原样回传）。后端端点与集成测试同批存在。
+✅ 确认卡展示品类、需求日期、动态表单、全部明细、总金额，并明确标注“尚未创建”。
+Agent 品类目录与提交预演工具只供原生 Agent，不暴露到 MCP。
 
 ## 八、维护规则
 
