@@ -11,6 +11,8 @@ import pytest
 
 from app.domain.query_rewrite import (
     ConversationContext,
+    is_smalltalk,
+    needs_compound_agent,
     rewrite_retrieval_query,
 )
 
@@ -22,6 +24,19 @@ def _context(
     titles: tuple[str, ...] = ("采购管理办法",),
 ) -> ConversationContext:
     return ConversationContext(previous_question=previous_question, doc_titles=titles)
+
+
+def test_greeting_and_capability_question_are_deterministic_smalltalk() -> None:
+    assert is_smalltalk("你好，你能做什么？") is True
+    assert is_smalltalk("您好") is True
+    assert is_smalltalk("采购金额超过多少钱必须公开招标？") is False
+
+
+def test_compound_business_and_policy_question_needs_agent() -> None:
+    assert needs_compound_agent(
+        "先告诉我提过哪些申请，再查一下制度里采购金额超过多少钱必须公开招标。"
+    )
+    assert not needs_compound_agent("采购金额超过多少钱必须公开招标？")
 
 
 def test_no_context_returns_the_original_question() -> None:

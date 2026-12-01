@@ -349,8 +349,8 @@ async def _drive_to_awarded(
         json={
             "version": body["version"],
             "items": [
-                {"name": "A4 复印纸", "quantity": 10, "unit_price_fen": 2_500},
-                {"name": "订书机", "quantity": 2, "unit_price_fen": 4_000},
+                {"name": "A4 复印纸", "quantity": 10, "unit": "包", "unit_price_fen": 2_500},
+                {"name": "订书机", "quantity": 2, "unit": "台", "unit_price_fen": 4_000},
             ],
         },
     )
@@ -390,10 +390,17 @@ async def _drive_to_awarded(
     return body_out
 
 
-async def _place_order(client: AsyncClient, request_id: str, version: int, *, key: str | None = None):
+async def _place_order(
+    client: AsyncClient,
+    request_id: str,
+    version: int,
+    *,
+    key: str | None = None,
+    promised_on: str = "2026-12-20",
+):
     return await client.post(
         f"/api/v1/requests/{request_id}/orders",
-        json={"version": version},
+        json={"version": version, "promised_on": promised_on},
         headers={"Idempotency-Key": key or uuid.uuid4().hex},
     )
 
@@ -449,12 +456,14 @@ async def test_order_is_built_from_the_awarded_quotation(world: World) -> None:
     assert order["request_status"] == RequestStatus.ORDERED.value
     assert order["supplier_id"] == awarded["supplier"]["id"], "供应商必须来自定标结果"
     assert order["amount_fen"] == 24_000, "订单金额 = Σ(明细行金额)，单价取成交单价"
+    assert order["promised_on"] == "2026-12-20"
     assert order["order_no"].startswith("PO-")
 
     lines = body["lines"]
     assert [line["name"] for line in lines] == ["A4 复印纸", "订书机"]
     assert [line["unit_price_fen"] for line in lines] == [2_000, 2_000], "整单统一取成交单价"
     assert [line["quantity"] for line in lines] == [10, 2]
+    assert [line["unit"] for line in lines] == ["包", "台"]
     assert sum(line["amount_fen"] for line in lines) == order["amount_fen"], (
         "订单金额必须等于明细行金额之和 —— 这是三单匹配与预算结转的基准"
     )
@@ -517,6 +526,30 @@ async def test_order_replay_with_the_same_key_returns_the_first_response(world: 
             )
         )
     assert count == 1, "重放不该生成第二张订单"
+
+
+async def test_order_with_same_key_but_changed_promise_is_409(world: World) -> None:
+    awarded = await _drive_to_awarded(world)
+    request_id = awarded["request"]["id"]
+    key = uuid.uuid4().hex
+
+    first = await _place_order(
+        world.procurement,
+        request_id,
+        awarded["request"]["version"],
+        key=key,
+        promised_on="2026-12-20",
+    )
+    assert first.status_code == 201, first.text
+
+    changed = await _place_order(
+        world.procurement,
+        request_id,
+        awarded["request"]["version"],
+        key=key,
+        promised_on="2026-12-21",
+    )
+    assert changed.status_code == 409, changed.text
 
 
 async def test_order_requires_procurement_role(world: World) -> None:

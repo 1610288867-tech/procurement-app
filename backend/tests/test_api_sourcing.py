@@ -316,7 +316,14 @@ async def _submit(
         f"/api/v1/requests/{body['id']}/items",
         json={
             "version": body["version"],
-            "items": [{"name": "测试物资", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {
+                    "name": "测试物资",
+                    "quantity": 1,
+                    "unit": "批",
+                    "unit_price_fen": amount_fen,
+                }
+            ],
         },
     )
     assert items.status_code == 200, items.text
@@ -367,11 +374,20 @@ async def _quote(
 
 
 async def _award(
-    client: AsyncClient, request_id: str, supplier_id: str, version: int, *, key: str | None = None
+    client: AsyncClient,
+    request_id: str,
+    supplier_id: str,
+    version: int,
+    *,
+    key: str | None = None,
+    selection_reason: str | None = None,
 ):
+    payload = {"supplier_id": supplier_id, "version": version}
+    if selection_reason is not None:
+        payload["selection_reason"] = selection_reason
     return await client.post(
         f"/api/v1/requests/{request_id}/award",
-        json={"supplier_id": supplier_id, "version": version},
+        json=payload,
         headers={"Idempotency-Key": key or uuid.uuid4().hex},
     )
 
@@ -589,8 +605,44 @@ async def test_three_quotations_above_threshold_can_award(
     awarded = [event for event in timeline["events"] if event["event_type"] == "QUOTATION_AWARDED"]
     assert len(awarded) == 1
     assert awarded[0]["payload"]["deal_unit_price_fen"] == 380_000
+    effective = awarded[0]["payload"]["effective_quotes"]
+    assert {item["supplier_id"] for item in effective} == {
+        suppliers[0]["id"],
+        suppliers[1]["id"],
+        suppliers[2]["id"],
+    }
     assert awarded[0]["from_status"] == RequestStatus.SOURCING.value
     assert awarded[0]["to_status"] == RequestStatus.AWARDED.value
+
+
+async def test_non_lowest_award_requires_and_persists_a_reason(world: World) -> None:
+    request = await _drive_to_sourcing(world.requester, world, 500_000)
+    suppliers = [await world.add_supplier(f"理由{index}") for index in range(3)]
+    for supplier, amount in zip(suppliers, [400_000, 380_000, 410_000], strict=True):
+        assert (
+            await _quote(world.procurement, request["id"], supplier["id"], amount)
+        ).status_code == 201
+
+    missing = await _award(
+        world.procurement, request["id"], suppliers[2]["id"], request["version"]
+    )
+    assert missing.status_code == 422, missing.text
+    assert missing.json()["error"]["code"] == "AWARD_REASON_REQUIRED"
+
+    reason = "  交付周期与质保更符合需求。  "
+    awarded = await _award(
+        world.procurement,
+        request["id"],
+        suppliers[2]["id"],
+        request["version"],
+        selection_reason=reason,
+    )
+    assert awarded.status_code == 200, awarded.text
+    assert awarded.json()["quotation"]["selection_reason"] == reason.strip()
+
+    timeline = (await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")).json()
+    event = next(e for e in timeline["events"] if e["event_type"] == "QUOTATION_AWARDED")
+    assert event["payload"]["selection_reason"] == reason.strip()
 
 
 async def test_award_rejects_a_supplier_that_did_not_quote(world: World) -> None:

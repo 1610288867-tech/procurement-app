@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator, Callable
 
@@ -18,6 +19,7 @@ from app.database import SessionFactory
 from app.domain.agent_run import RUN_FINISHED, RUN_INTERRUPTED
 from app.infrastructure.records.agent_run import AgentRunRecord
 from app.infrastructure.records.knowledge import ChatSessionRecord
+from app.infrastructure.repositories.agent_run_repo import AgentRunRepository
 from tests.conftest import Account, UserFactory, login_as
 
 pytestmark = pytest.mark.integration
@@ -141,6 +143,94 @@ async def test_list_and_detail_expose_the_trace(
     assert steps[2]["total_tokens"] == 355
     # 工具步没有 token：给 None 而不是 0 —— 0 会被读成"这次没花 token"
     assert steps[0]["total_tokens"] is None
+
+
+async def test_two_sessions_cannot_resume_the_same_run(
+    user_factory: UserFactory, make_run: MakeRun
+) -> None:
+    actor = await user_factory(roles=["REQUESTER"])
+    run_id = await make_run(
+        actor=actor, status=RUN_INTERRUPTED, stop_reason="连接断开", answer=None
+    )
+
+    async def claim() -> int | None:
+        async with SessionFactory() as session:
+            claimed = await AgentRunRepository(session).mark_running(run_id=run_id)
+            await session.commit()
+            return claimed
+
+    first, second = await asyncio.gather(claim(), claim())
+    assert sum(value is not None for value in (first, second)) == 1
+    assert all(value is None or value >= 2 for value in (first, second))
+
+
+async def test_old_worker_cannot_write_after_a_new_resume(
+    user_factory: UserFactory, make_run: MakeRun
+) -> None:
+    actor = await user_factory(roles=["REQUESTER"])
+    run_id = await make_run(
+        actor=actor, status=RUN_INTERRUPTED, stop_reason="连接断开", answer=None
+    )
+    repo = AgentRunRepository
+
+    async with SessionFactory() as session:
+        old_version = await repo(session).mark_running(run_id=run_id)
+        await session.commit()
+    assert old_version is not None
+
+    async with SessionFactory() as session:
+        assert await repo(session).mark_interrupted(
+            run_id=run_id, reason="旧 Worker 再次断开", expected_version=old_version
+        )
+        await session.commit()
+
+    async with SessionFactory() as session:
+        new_version = await repo(session).mark_running(run_id=run_id)
+        await session.commit()
+    assert new_version is not None and new_version > old_version
+
+    async with SessionFactory() as session:
+        wrote_old = await repo(session).save_trace(
+            run_id=run_id,
+            trace=[{"kind": "answer", "detail": "旧回答"}],
+            expected_version=old_version,
+        )
+        await session.commit()
+    assert wrote_old is False
+
+    async with SessionFactory() as session:
+        wrote_new = await repo(session).save_trace(
+            run_id=run_id,
+            trace=[{"kind": "answer", "detail": "新回答"}],
+            expected_version=new_version,
+        )
+        await session.commit()
+    assert wrote_new is True
+
+    async with SessionFactory() as session:
+        old_finish = await repo(session).finish(
+            run_id=run_id,
+            status=RUN_FINISHED,
+            answer="旧 Worker 的迟到回答",
+            stop_reason="answered",
+            expected_version=old_version,
+        )
+        await session.commit()
+    assert old_finish is False
+
+    async with SessionFactory() as session:
+        new_finish = await repo(session).finish(
+            run_id=run_id,
+            status=RUN_FINISHED,
+            answer="新 Worker 的回答",
+            stop_reason="answered",
+            expected_version=new_version,
+        )
+        await session.commit()
+    assert new_finish is True
+    async with SessionFactory() as session:
+        row = await session.get(AgentRunRecord, run_id)
+    assert row is not None and row.answer == "新 Worker 的回答"
 
 
 async def test_unknown_run_is_404(admin_client: AsyncClient) -> None:

@@ -253,6 +253,20 @@ def test_precheck_without_invoices_says_so() -> None:
     assert [issue.code for issue in issues] == [ISSUE_NO_INVOICE]
 
 
+def test_precheck_without_a_receipt_says_so_even_when_amounts_match() -> None:
+    issues = precheck_three_way(
+        ordered_qty=100,
+        ordered_amount_fen=1_200_000,
+        order_supplier_id=ORDER_SUPPLIER,
+        accepted_qty=0,
+        receipt_exists=False,
+        invoice_amount_fen=1_200_000,
+        invoice_count=1,
+        all_suppliers_match=True,
+    )
+    assert [issue.code for issue in issues] == ["NO_RECEIPT"]
+
+
 def test_precheck_passes_on_a_complete_matching_triple() -> None:
     assert (
         precheck_three_way(

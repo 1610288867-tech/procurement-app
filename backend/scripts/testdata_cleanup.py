@@ -109,6 +109,7 @@ PAGE_CATEGORY_PREFIX = "TCAT-PAGE-%"
 
 #: 浏览器自检（浏览器自检.mjs）造的数据
 SELFCHECK_CATEGORY_PREFIX = "SELFCHECK-%"
+SELFCHECK_TITLE_PREFIX = "SELFCHECK-%"
 
 #: M11 页面实测（m11-知识库实测.mjs）与集成测试造的制度文档。
 #: **按 `source_key` 前缀认**，不按标题：标题是人写的（可能重名），
@@ -370,6 +371,7 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                     select(PurchaseRequestRecord.id).where(
                         or_(
                             PurchaseRequestRecord.title.like(PAGE_TITLE_PREFIX),
+                            PurchaseRequestRecord.title.like(SELFCHECK_TITLE_PREFIX),
                             PurchaseRequestRecord.category_id.in_(category_ids or [None]),
                         )
                     )
@@ -453,6 +455,17 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
             )
             for name in names:
                 print(f"    会删品类：{name}")
+            request_titles = list(
+                (
+                    await session.scalars(
+                        select(PurchaseRequestRecord.title).where(
+                            PurchaseRequestRecord.id.in_(request_ids or [None])
+                        )
+                    )
+                ).all()
+            )
+            if request_titles:
+                print(f"    会删申请：{', '.join(request_titles[:5])}")
             if department_ids:
                 doomed_codes = list(
                     (

@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.domain import sourcing_policy
 from app.domain.sourcing_policy import (
     MIN_QUOTATIONS,
     QUOTE_EXPIRED,
@@ -277,6 +278,31 @@ def test_deal_unit_price_comes_from_the_selected_quotation() -> None:
     quotes = [quote("s1", 900_000), quote("s2", 880_000)]
     assert deal_unit_price_fen(quotes, supplier_id="s2") == 880_000
     assert deal_unit_price_fen(quotes, supplier_id="unknown") is None
+
+
+def test_non_lowest_quote_requires_a_selection_reason() -> None:
+    quotes = [
+        quote("low", 950_000),
+        quote("selected", 966_800),
+        quote("tie", 950_000),
+        quote("expired-cheaper", 1, valid_until=NOW - timedelta(seconds=1)),
+    ]
+
+    assert sourcing_policy.check_selection_reason(
+        quotes, selected_supplier_id="low", reason=None, now=NOW
+    ) == []
+    assert sourcing_policy.check_selection_reason(
+        quotes, selected_supplier_id="tie", reason=None, now=NOW
+    ) == []
+    assert sourcing_policy.check_selection_reason(
+        quotes, selected_supplier_id="selected", reason="  ", now=NOW
+    )
+    assert sourcing_policy.check_selection_reason(
+        quotes,
+        selected_supplier_id="selected",
+        reason="  交付周期与质保更符合需求。  ",
+        now=NOW,
+    ) == []
 
 
 def test_usable_supplier_ids_filters_the_unusable() -> None:

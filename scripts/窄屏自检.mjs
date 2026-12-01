@@ -84,6 +84,15 @@ async function waitForCdp(timeoutMs = 20000) {
   throw new Error("Edge 的调试端口没起来（" + PORT + "）");
 }
 
+async function waitForCondition(page, expression, label, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await page.evaluate(expression)) return;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  throw new Error("等待超时：" + label);
+}
+
 async function connect(wsUrl) {
   const ws = new WebSocket(wsUrl);
   await new Promise((resolve, reject) => {
@@ -290,7 +299,7 @@ async function main() {
       nav: await page.evaluate(visibleExpr("[data-testid=app-nav]")),
       navLinks: await page.evaluate(
         "[].slice.call(document.querySelectorAll('[data-testid=app-nav] a'))"
-          + ".map(function(a){return a.textContent.trim()}).join('/')",
+          + ".map(function(a){return a.textContent.trim().replace(/[0-9]+$/,'')}).join('/')",
       ),
     };
     const shellOverflow = await page.evaluate(overflowProbe);
@@ -312,13 +321,13 @@ async function main() {
     // 能直接看出多了或少了哪一项（B1 那条自检就是这么写的，两边保持同一种写法）。
     //
     // 部门主管（dept-manager）在 M11 之后是这 5 项：
-    //   环境自检 / 我的申请 / 我的待办 / 合格供应商 / 制度助手
+    //   工作台 / 我的申请 / 我的待办 / 制度助手 / 合格供应商
     // 而**没有**「履约工作台」与「预算看板」——
     // 他没有 PROCUREMENT/RECEIVER/FINANCE 中的任何一个，也不是 FINANCE/ADMIN。
     // 这条断言因此在守两件事：菜单项齐全，以及"不该给的没给"。
     check(
       "B4 窄屏下菜单链接着色齐全（折叠不等于丢功能）",
-      shellNarrow.navLinks === "环境自检/我的申请/我的待办/合格供应商/制度助手",
+      shellNarrow.navLinks === "工作台/我的申请/我的待办/制度助手/合格供应商",
       "菜单=" + shellNarrow.navLinks,
     );
     check(
@@ -407,6 +416,28 @@ async function main() {
         existsSync(await capture(page, "窄屏-申请详情-375.png")),
         SHOTS + "/窄屏-申请详情-375.png",
       );
+    // 内控证据包在窄屏只做单列展开检查；不新增固定底栏或横向滚动。
+    const evidenceOpened = await page.evaluate(expr(
+      "return new Promise(function(resolve){" +
+      "  var buttons=[].slice.call(document.querySelectorAll('button'));" +
+      "  var button=buttons.find(function(item){return item.textContent.trim()==='展开内控证据';});" +
+      "  if(!button) return resolve(false);" +
+      "  button.click();resolve(true);" +
+      "});"
+    ));
+    if (evidenceOpened) {
+      await waitForCondition(
+        page,
+        "!!document.querySelector('[data-testid=control-evidence]')",
+        "窄屏证据包渲染",
+      );
+      const evidenceOverflow = await page.evaluate(overflowProbe);
+      check(
+        "C7+ 内控证据窄屏无横向溢出",
+        evidenceOverflow.scrollWidth <= evidenceOverflow.vw,
+        "scrollWidth=" + evidenceOverflow.scrollWidth + " vs vw=" + evidenceOverflow.vw,
+      );
+    }
 
       await setViewport(page, WIDE);
       const tocWide = await page.evaluate(visibleExpr("[data-testid=page-toc]"));

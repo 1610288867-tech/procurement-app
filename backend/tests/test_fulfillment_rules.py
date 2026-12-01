@@ -33,6 +33,7 @@ def line(
     item_id: str = "i1",
     name: str = "A4 复印纸",
     quantity: int = 10,
+    unit: str = "件",
     unit_price_fen: int = 2_500,
     spec: str | None = None,
 ) -> SourceLine:
@@ -41,6 +42,7 @@ def line(
         name=name,
         spec=spec,
         quantity=quantity,
+        unit=unit,
         unit_price_fen=unit_price_fen,
     )
 
@@ -82,7 +84,14 @@ def test_order_lines_copy_the_source_instead_of_pointing_at_it() -> None:
     订单一旦生成就是独立凭证 —— 指向申请明细的话，
     将来任何能改申请明细的流程都会把历史订单的金额一起改掉，而订单可能已经付过款。
     """
-    source = line("i1", "A4 复印纸", quantity=10, unit_price_fen=2_500, spec="70g")
+    source = line(
+        "i1",
+        "A4 复印纸",
+        quantity=10,
+        unit="包",
+        unit_price_fen=2_500,
+        spec="70g",
+    )
     drafts = build_order_lines([source], deal_unit_price_fen=None)
     draft = drafts[0]
     assert (draft.item_id, draft.name, draft.spec, draft.quantity) == (
@@ -93,6 +102,7 @@ def test_order_lines_copy_the_source_instead_of_pointing_at_it() -> None:
     )
     # 行金额也是算出来的（数量 × 单价），不是抄来的
     assert draft.amount_fen == 25_000
+    assert draft.unit == "包"
 
 
 # ---------------------------------------------------------------- 拒绝面

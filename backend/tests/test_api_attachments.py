@@ -278,7 +278,14 @@ async def _draft(client: AsyncClient, world: World, amount_fen: int = 10_000) ->
         f"/api/v1/requests/{body['id']}/items",
         json={
             "version": body["version"],
-            "items": [{"name": "测试物资", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {
+                    "name": "测试物资",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": amount_fen,
+                }
+            ],
         },
     )
     assert items.status_code == 200, items.text

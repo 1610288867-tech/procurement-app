@@ -145,7 +145,7 @@ async def _ensure_category(admin: httpx.AsyncClient) -> dict[str, Any]:
             json={
                 "name": CATEGORY_NAME,
                 "code": CATEGORY_CODE,
-                "form_schema": {"type": "object"},
+                "form_schema": {"type": "object", "properties": {}},
                 "approval_policy": POLICY,
             },
         ),
@@ -273,6 +273,7 @@ async def _create_draft(
                         "name": f"{title} 明细",
                         "spec": "演示规格",
                         "quantity": 1,
+                        "unit": "件",
                         "unit_price_fen": amount_fen,
                     }
                 ],

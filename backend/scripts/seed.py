@@ -58,7 +58,6 @@ FORM_SCHEMA = {
     "type": "object",
     "properties": {
         "purpose": {"type": "string", "title": "用途"},
-        "expected_date": {"type": "string", "format": "date", "title": "期望到货日期"},
     },
     "required": ["purpose"],
 }

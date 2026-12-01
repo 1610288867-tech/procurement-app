@@ -14,12 +14,18 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        with contextlib.suppress(OSError, ValueError):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
 
 BASE = "http://127.0.0.1:8000"
 ADMIN = ("admin", "Dev-Passw0rd!")
@@ -140,7 +146,9 @@ def submit(session: httpx.Client, category_id: str, title: str, amount_fen: int)
         f"/api/v1/requests/{draft['id']}/items",
         json={
             "version": draft["version"],
-            "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {"name": "办公用品", "quantity": 1, "unit": "件", "unit_price_fen": amount_fen}
+            ],
         },
     ).json()
     response = session.post(
@@ -230,7 +238,9 @@ def main() -> int:
             f"/api/v1/requests/{small['id']}/items",
             json={
                 "version": small["version"],
-                "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": 500_000}],
+                "items": [
+                    {"name": "办公用品", "quantity": 1, "unit": "件", "unit_price_fen": 500_000}
+                ],
             },
         ).json()
         submitted = requester.post(
@@ -319,7 +329,9 @@ def main() -> int:
             f"/api/v1/requests/{full['id']}/items",
             json={
                 "version": full["version"],
-                "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": 50_000}],
+                "items": [
+                    {"name": "办公用品", "quantity": 1, "unit": "件", "unit_price_fen": 50_000}
+                ],
             },
         ).json()
         full_submitted = requester.post(
@@ -375,7 +387,9 @@ def main() -> int:
             f"/api/v1/requests/{draft['id']}/items",
             json={
                 "version": draft["version"],
-                "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": 50_000}],
+                "items": [
+                    {"name": "办公用品", "quantity": 1, "unit": "件", "unit_price_fen": 50_000}
+                ],
             },
         ).json()
         no_approver = lonely.post(

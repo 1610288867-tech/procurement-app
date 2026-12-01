@@ -250,7 +250,14 @@ async def _draft(client: AsyncClient, world: World, title: str, amount_fen: int)
         f"/api/v1/requests/{body['id']}/items",
         json={
             "version": body["version"],
-            "items": [{"name": "测试物资", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {
+                    "name": "测试物资",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": amount_fen,
+                }
+            ],
         },
     )
     assert items.status_code == 200, items.text
@@ -424,7 +431,14 @@ async def test_missing_budget_returns_422(
         f"/api/v1/requests/{draft['id']}/items",
         json={
             "version": draft["version"],
-            "items": [{"name": "测试物资", "quantity": 1, "unit_price_fen": 10_000}],
+            "items": [
+                {
+                    "name": "测试物资",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": 10_000,
+                }
+            ],
         },
     )
     assert items.status_code == 200, items.text

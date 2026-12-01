@@ -270,7 +270,14 @@ async def _submit(
         f"/api/v1/requests/{body['id']}/items",
         json={
             "version": body["version"],
-            "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {
+                    "name": "办公用品",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": amount_fen,
+                }
+            ],
         },
     )
     assert items.status_code == 200, items.text
@@ -423,7 +430,14 @@ async def _submit_expect(
         f"/api/v1/requests/{body['id']}/items",
         json={
             "version": body["version"],
-            "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {
+                    "name": "办公用品",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": amount_fen,
+                }
+            ],
         },
     )
     response = await client.post(
@@ -969,7 +983,14 @@ async def test_missing_approver_for_a_step_returns_422(world: World) -> None:
         f"/api/v1/requests/{body['id']}/items",
         json={
             "version": body["version"],
-            "items": [{"name": "办公用品", "quantity": 1, "unit_price_fen": 500_000}],
+            "items": [
+                {
+                    "name": "办公用品",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": 500_000,
+                }
+            ],
         },
     )
 

@@ -164,7 +164,9 @@ def save_items(
         f"/api/v1/requests/{draft['id']}/items",
         json={
             "version": draft["version"],
-            "items": [{"name": "探针物资", "quantity": 1, "unit_price_fen": amount_fen}],
+            "items": [
+                {"name": "探针物资", "quantity": 1, "unit": "件", "unit_price_fen": amount_fen}
+            ],
         },
     )
     if response.status_code != 200:

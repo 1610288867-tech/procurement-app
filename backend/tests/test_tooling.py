@@ -236,6 +236,91 @@ def test_optional_field_may_be_absent() -> None:
     assert cleaned == {"request_no": "REQ-1"}
 
 
+def test_array_items_are_recursively_validated() -> None:
+    tool = spec(
+        schema={
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "minLength": 1},
+                            "quantity": {"type": "integer", "minimum": 1},
+                        },
+                        "required": ["name", "quantity"],
+                    },
+                }
+            },
+            "required": ["items"],
+        }
+    )
+
+    _, problems = check_arguments(
+        tool,
+        {"items": [{"name": "电脑", "quantity": True}]},
+    )
+    assert any(problem.path == "items[0].quantity" for problem in problems)
+
+    _, too_many = check_arguments(
+        tool,
+        {
+            "items": [
+                {"name": "电脑", "quantity": 1},
+                {"name": "鼠标", "quantity": 2},
+                {"name": "键盘", "quantity": 3},
+            ]
+        },
+    )
+    assert any(problem.path == "items" and "最多" in problem.detail for problem in too_many)
+
+
+def test_nested_object_rejects_unknown_and_missing_fields() -> None:
+    tool = spec(
+        schema={
+            "type": "object",
+            "properties": {
+                "form_data": {
+                    "type": "object",
+                    "properties": {"purpose": {"type": "string"}},
+                    "required": ["purpose"],
+                }
+            },
+            "required": ["form_data"],
+        }
+    )
+
+    _, problems = check_arguments(tool, {"form_data": {"force": True}})
+    assert {problem.path for problem in problems} >= {
+        "form_data.force",
+        "form_data.purpose",
+    }
+
+
+def test_dynamic_object_must_opt_in_to_additional_properties() -> None:
+    tool = spec(
+        schema={
+            "type": "object",
+            "properties": {
+                "form_data": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": True,
+                }
+            },
+            "required": ["form_data"],
+        }
+    )
+    cleaned, problems = check_arguments(
+        tool, {"form_data": {"purpose": "新员工设备", "site": "总部"}}
+    )
+    assert problems == []
+    assert cleaned["form_data"]["purpose"] == "新员工设备"
+
+
 def test_cleaned_arguments_only_contain_declared_fields() -> None:
     """返回值**只含已声明字段** —— 未知键不会顺着 `**kwargs` 漏进下游用例。"""
     tool = spec(
@@ -355,7 +440,7 @@ def test_confirmation_rejects_unknown_fields() -> None:
     with pytest.raises(ConfirmationError) as excinfo:
         verify_confirmation(
             token="x" * 16,
-            draft={**draft(), "urgency": "HIGH"},
+            draft={**draft(), "force": True},
             actor=actor,
         )
     assert excinfo.value.code == "CONFIRM_UNKNOWN_FIELD"
@@ -388,6 +473,46 @@ def test_confirmation_token_is_stable_for_the_same_proposal() -> None:
     assert _confirmation_token(actor=actor, draft=draft()) == _confirmation_token(
         actor=actor, draft=draft()
     )
+
+
+def test_independent_identical_proposals_have_different_tokens() -> None:
+    from app.application.tools import _confirmation_token
+
+    actor = principal()
+    first_proposal = str(uuid.uuid4())
+    second_proposal = str(uuid.uuid4())
+    first = _confirmation_token(
+        actor=actor, draft=draft(), proposal_id=first_proposal
+    )
+    second = _confirmation_token(
+        actor=actor, draft=draft(), proposal_id=second_proposal
+    )
+    assert first != second
+    assert first == _confirmation_token(
+        actor=actor, draft=draft(), proposal_id=first_proposal
+    )
+
+
+def test_confirmation_token_is_bound_to_the_proposal_id() -> None:
+    from app.application.tools import (
+        ConfirmationError,
+        _confirmation_token,
+        verify_confirmation,
+    )
+
+    actor = principal()
+    proposal_id = str(uuid.uuid4())
+    token = _confirmation_token(
+        actor=actor, draft=draft(), proposal_id=proposal_id
+    )
+    with pytest.raises(ConfirmationError) as excinfo:
+        verify_confirmation(
+            token=token,
+            draft=draft(),
+            actor=actor,
+            proposal_id=str(uuid.uuid4()),
+        )
+    assert excinfo.value.code == "CONFIRM_TOKEN_MISMATCH"
 
 
 # ================================================================ Agent 轨迹的判据

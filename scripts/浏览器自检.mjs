@@ -241,7 +241,7 @@ const sidebarTextExpr =
   "((document.querySelector('aside')||document.body||{}).innerText||'').replace(/\\s+/g,' ')";
 const menuItemsExpr =
   "[].slice.call(document.querySelectorAll('[data-testid=app-nav] a'))"
-  + ".map(function(a){return a.textContent.trim()})";
+  + ".map(function(a){return a.textContent.trim().replace(/[0-9]+$/,'')})";
 // ⚠️ `document.body` 在 `Page.navigate` 刚发出、文档还没解析出来时是 **null**，
 // 直接 `.innerText` 会抛 `TypeError: Cannot read properties of null` 把整个自检中断在
 // 一条本该"再等等就通过"的断言上（2026-10-21 实测踩到，B7 处）。所以统一取成空串，
@@ -353,8 +353,8 @@ async function main() {
     check("A4 侧边栏显示账号与角色，并出现管理员菜单",
       sidebar.includes("系统管理员") && sidebar.includes(me.roles.join("+"))
       && sidebar.includes("退出")
-      && adminMenu.indexOf("采购品类") >= 0 && adminMenu.indexOf("预算") >= 0
-      && adminMenu.indexOf("供应商管理") >= 0 && adminMenu.indexOf("环境自检") >= 0
+      && adminMenu.indexOf("采购品类") >= 0 && adminMenu.indexOf("预算配置") >= 0
+      && adminMenu.indexOf("供应商管理") >= 0 && adminMenu.indexOf("工作台") >= 0
       && adminMenu.indexOf("预算看板") >= 0,
       "账号区=" + sidebar.slice(-40) + " 菜单=" + adminMenu.join("/")
       + " 后端角色=" + me.roles.join("+"));
@@ -533,14 +533,33 @@ async function main() {
       "return {archive: !!document.querySelector('[data-testid=knowledge-archive]'),"
       + " empty: document.body.innerText.indexOf('知识库是空的')>=0};",
     ));
+    let referenceText = "";
+    if (knowledgeState.archive) {
+      await page.evaluate(expr(
+        "document.querySelector('[data-testid=knowledge-archive]').click();",
+      ));
+      await waitFor(
+        page,
+        "(() => { const el = document.querySelector('[data-testid=knowledge-reference-count]');"
+          + " return !!el && (el.textContent.indexOf('条历史回答引用') >= 0"
+          + " || el.textContent.indexOf('读取失败') >= 0); })()",
+        "归档影响范围就绪",
+        15000,
+      );
+      referenceText = await page.evaluate(expr(
+        "return document.querySelector('[data-testid=knowledge-reference-count]').textContent;",
+      ));
+    }
     check("C11 知识库列表有停用/归档入口（空库时显示空状态）",
-      knowledgeState.archive === true || knowledgeState.empty === true,
-      "停用按钮=" + knowledgeState.archive + " 空库=" + knowledgeState.empty);
+      knowledgeState.empty === true
+        || (knowledgeState.archive === true && referenceText.indexOf("条历史回答引用") >= 0),
+      "停用按钮=" + knowledgeState.archive + " 空库=" + knowledgeState.empty
+        + " 引用提示=" + referenceText);
 
     // ---------- C8/阶段 6.2：供应商绩效页 ----------
     // 这张页面的数来自三张表（订单/收货/报价）的聚合，接口有集成测试兜着；
-    // 浏览器这一层只确认"点得到、渲染出来了、口径文案没丢" —— 交付天数是
-    // 拿 ordered_at 到 received_at 算的，页面上必须写明没有"准时率"。
+    // 浏览器这一层只确认"点得到、渲染出来了、口径文案没丢"：
+    // 平均/P90 交付天数与承诺交期准时率必须同时区分展示。
     await page.send("Page.navigate", { url: APP + "/admin/supplier-performance" });
     await waitFor(page, "!!document.querySelector('[data-testid=supplier-performance]')",
       "供应商绩效页渲染");
@@ -556,16 +575,16 @@ async function main() {
       "return {menu: (function(){var nodes=document.querySelectorAll('[data-testid=app-nav] a');"
       + "var out=[];for(var i=0;i<nodes.length;i++){out.push(nodes[i].textContent.trim());}return out;})()"
       + ", hasSelect: !!document.querySelector('[data-testid=supplier-performance-select]')"
-      + ", hasNoPunctuality: document.body.innerText.indexOf('准时率')<0"
-      + " || document.body.innerText.indexOf('没有约定交期')>=0};",
+      + ", hasPunctuality: document.body.innerText.indexOf('准时交付率')>=0"
+      + " && document.body.innerText.indexOf('承诺交期')>=0};",
     ));
     check("C8 供应商绩效页可打开（有选择器与绩效数字），管理员菜单里有入口",
       perfPage.menu.indexOf("供应商绩效") >= 0
       && perfPage.hasSelect === true
-      && perfPage.hasNoPunctuality === true,
+      && perfPage.hasPunctuality === true,
       "菜单含入口=" + (perfPage.menu.indexOf("供应商绩效") >= 0)
       + " 选择器=" + perfPage.hasSelect
-      + " 未误称准时率=" + perfPage.hasNoPunctuality);
+      + " 准时率口径=" + perfPage.hasPunctuality);
 
     // ---------- C6/阶段 5：可访问性与密集表格的**静态**约定 ----------
     // 这些约定 tsc 一条都查不出来：表头缺 caption 仍然能渲染、按钮不写 type
@@ -631,6 +650,26 @@ async function main() {
     check("A7 预算看板列出部门 × 品类的预算与可用额（M7 只读页）", true,
       "含 C3 刚建的预算 ¥1,000.00");
 
+    // 后面 B1+ 用 seed 的 requester（行政部 ADM）预演并提交。C3 的预算由界面
+    // 选择部门生成，不一定落在该账号上；这里用 admin 会话补一条测试预算。
+    await page.evaluate(`(async () => {
+      const departments = await fetch('/api/v1/departments').then((response) => response.json());
+      const department = departments.find((item) => item.code === 'ADM');
+      const categories = await fetch('/api/v1/categories').then((response) => response.json());
+      const category = categories.find((item) => item.code === ${JSON.stringify(CAT_CODE)});
+      if (!department || !category) throw new Error('ADM department/category not found');
+      await fetch('/api/v1/admin/budgets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          department_id: department.id,
+          category_id: category.id,
+          year: new Date().getUTCFullYear(),
+          amount_fen: 1_000_000
+        })
+      });
+    })()`);
+
     // ---------- B. 换账号看权限 ----------
     // ⚠️ 等的是"**新页面**的地址栏 + 侧边栏"，不是"有没有 aside"：
     // `Page.navigate` 是异步的，上一页（A7 的 /budgets）也有 aside，
@@ -651,7 +690,7 @@ async function main() {
     await waitFor(page, "location.pathname === '/'", "requester 登录成功");
     const rqSidebar = await page.evaluate(sidebarTextExpr);
     const rqMenu = await page.evaluate(menuItemsExpr);
-    // 5 项 = 环境自检 / 我的申请 / 我的待办 / 合格供应商 / 制度助手
+    // 5 项 = 工作台 / 我的申请 / 我的待办 / 制度助手 / 合格供应商
     //（M5 加「我的申请」，M6 加「我的待办」，M11 加「制度助手」—— 后两个都不限角色）。
     // **M10 的「履约工作台」不在这一组里**：它只对采购 / 收货 / 财务三个角色显示，
     // 而 requester 一个都没有 —— 这条断言同时也在守着"履约菜单不会漏给所有人"。
@@ -659,8 +698,125 @@ async function main() {
     // 报错信息里能直接看出多了或少了哪一项。
     check("B1 requester 侧边栏没有管理员菜单，只剩普通员工的几项",
       rqSidebar.includes("张申请") && rqSidebar.includes("REQUESTER")
-      && rqMenu.join("/") === "环境自检/我的申请/我的待办/合格供应商/制度助手",
+      && rqMenu.join("/") === "工作台/我的申请/我的待办/制度助手/合格供应商",
       "菜单=" + rqMenu.join("/"));
+
+    // ---------- B1+ 提交前预演与证据包（只读功能 + 原有写路径） ----------
+    // 这里通过同一浏览器的 Cookie 建一张 SELFCHECK 申请，先预演再正式提交；
+    // 结束时不清数据，统一交给 testdata_cleanup 的 SELFCHECK 标题口径删除。
+    await page.send("Page.navigate", { url: APP + "/" });
+    await waitFor(page, "!!document.querySelector('[data-testid=app-nav]')", "工作台准备就绪");
+    const controlFlow = await page.evaluate(`(async () => {
+      const categories = await fetch('/api/v1/categories').then((response) => response.json());
+      const category = categories.find((item) => item.code === ${JSON.stringify(CAT_CODE)});
+      if (!category) return { ok: false, stage: 'category' };
+      const created = await fetch('/api/v1/requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category_id: category.id, title: 'SELFCHECK 控制链路' })
+      });
+      if (!created.ok) return { ok: false, stage: 'create', status: created.status, body: await created.json() };
+      const draft = await created.json();
+      const saved = await fetch('/api/v1/requests/' + draft.id + '/items', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: draft.version,
+          items: [{ name: 'A4 纸', quantity: 2, unit: '包', unit_price_fen: 10000 }]
+        })
+      });
+      if (!saved.ok) return { ok: false, stage: 'items', status: saved.status, body: await saved.json() };
+      const ready = await saved.json();
+      const preview = await fetch('/api/v1/requests/' + draft.id + '/submission-preview');
+      const previewBody = preview.ok ? await preview.json() : null;
+      const evidence = await fetch('/api/v1/requests/' + draft.id + '/control-evidence');
+      const evidenceBody = evidence.ok ? await evidence.json() : null;
+      return {
+        ok: preview.ok && evidence.ok,
+        request_id: draft.id,
+        preview_status: preview.status,
+        evidence_status: evidence.status,
+        request_version: ready.version,
+        preview_body: previewBody,
+        evidence_body: evidenceBody
+      };
+    })()`);
+    check(
+      "B1+ 预演 can_submit=true、证据包可见且正式提交成功",
+      controlFlow.ok === true
+        && controlFlow.preview_body?.can_submit === true
+        && controlFlow.preview_body?.approval_steps?.length === 1
+        && controlFlow.evidence_body?.record?.approval?.status === "NOT_PRESENT"
+        && controlFlow.evidence_body?.record?.budget?.status === "NOT_PERMITTED",
+      JSON.stringify({
+        preview_status: controlFlow.preview_status,
+        evidence_status: controlFlow.evidence_status,
+        submit_status: controlFlow.submit_status,
+        submit_body: controlFlow.submit_body,
+        stage: controlFlow.stage,
+        body: controlFlow.body,
+      }),
+    );
+
+    if (controlFlow.ok) {
+      await page.send("Page.navigate", { url: `${APP}/requests/${controlFlow.request_id}` });
+      await waitFor(page, "document.body.innerText.includes('提交前检查')", "预演按钮渲染");
+      await page.evaluate(expr(
+        "return new Promise(function(resolve){" +
+        "  var buttons=[].slice.call(document.querySelectorAll('button'));" +
+        "  var button=buttons.find(function(item){return item.textContent.trim()==='提交前检查';});" +
+        "  if(!button) return resolve('NO_BUTTON');" +
+        "  button.click();resolve('OK');" +
+        "});"
+      ));
+      await waitFor(
+        page,
+        "!!document.querySelector('[data-testid=submission-preview]')",
+        "预演面板渲染",
+      );
+      await waitFor(
+        page,
+        "document.body.innerText.includes('当前检查通过')",
+        "预演结论渲染",
+      );
+      const submitted = await page.evaluate(`(async () => {
+        const response = await fetch('/api/v1/requests/' + ${JSON.stringify(controlFlow.request_id)} + '/submit', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': crypto.randomUUID()
+          },
+          body: JSON.stringify({ version: ${controlFlow.request_version} })
+        });
+        return { status: response.status, body: await response.json() };
+      })()`);
+      check(
+        "B1++ 正式提交沿用预演审批计划并成功",
+        submitted.status === 200,
+        JSON.stringify(submitted),
+      );
+      await page.send("Page.navigate", { url: `${APP}/requests/${controlFlow.request_id}` });
+      await waitFor(page, "document.body.innerText.includes('展开内控证据')", "证据按钮渲染");
+      await page.evaluate(expr(
+        "return new Promise(function(resolve){" +
+        "  var buttons=[].slice.call(document.querySelectorAll('button'));" +
+        "  var button=buttons.find(function(item){return item.textContent.trim()==='展开内控证据';});" +
+        "  if(!button) return resolve('NO_BUTTON');" +
+        "  button.click();resolve('OK');" +
+        "});"
+      ));
+      await waitFor(
+        page,
+        "!!document.querySelector('[data-testid=control-evidence]')",
+        "证据包渲染",
+      );
+      await waitFor(
+        page,
+        "document.body.innerText.includes('策略第')",
+        "证据审批快照渲染",
+      );
+      check("B1+++ 详情页展示预演面板与证据包卡片", true);
+    }
 
     await page.send("Page.navigate", { url: APP + "/admin/categories" });
     await waitFor(page, "document.body.innerText.indexOf('无权限')>=0", "出现无权限提示页");

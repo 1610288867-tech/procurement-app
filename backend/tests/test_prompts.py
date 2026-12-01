@@ -43,6 +43,16 @@ def test_default_is_v1_for_both_prompts() -> None:
     assert select_prompt("agent").version == "v1"
 
 
+def test_agent_v3_is_registered_but_not_default_yet() -> None:
+    v1 = get_prompt("agent", "v1")
+    v3 = get_prompt("agent", "v3")
+    assert v1.text != v3.text
+    assert "list_purchase_categories" in v3.text
+    assert "preview_purchase_submission" in v3.text
+    assert "不得声称已创建、已提交或已付款" in v3.text
+    assert DEFAULT_PROMPT_VERSIONS["agent"] == "v1"
+
+
 def test_override_switches_both_prompts_and_resets() -> None:
     token = set_prompt_version_override("v2")
     try:

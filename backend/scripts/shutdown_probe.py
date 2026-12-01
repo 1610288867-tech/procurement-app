@@ -261,6 +261,7 @@ def main() -> int:
                                 {
                                     "name": f"停机探针物资-{n}",
                                     "quantity": 1,
+                                    "unit": "件",
                                     "unit_price_fen": 100,
                                 }
                                 for n in range(ITEMS_PER_REQUEST)

@@ -375,8 +375,18 @@ async def _drive_to_received(world: World, *, deal_unit_price_fen: int = 2_000) 
         json={
             "version": body["version"],
             "items": [
-                {"name": "A4 复印纸", "quantity": 10, "unit_price_fen": 50_000},
-                {"name": "订书机", "quantity": 2, "unit_price_fen": 50_000},
+                {
+                    "name": "A4 复印纸",
+                    "quantity": 10,
+                    "unit": "包",
+                    "unit_price_fen": 50_000,
+                },
+                {
+                    "name": "订书机",
+                    "quantity": 2,
+                    "unit": "台",
+                    "unit_price_fen": 50_000,
+                },
             ],
         },
     )

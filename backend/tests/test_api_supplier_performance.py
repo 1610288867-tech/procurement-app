@@ -31,7 +31,7 @@ from app.infrastructure.records.fulfillment import (
     PurchaseOrderLineRecord,
     PurchaseOrderRecord,
 )
-from app.infrastructure.records.purchase import PurchaseRequestRecord
+from app.infrastructure.records.purchase import PurchaseRequestRecord, RequestEventRecord
 from app.infrastructure.records.sourcing import QuotationRecord
 from tests.conftest import login_as
 
@@ -91,6 +91,13 @@ async def performance_world(
     assert peer.status_code == 201, peer.text
     peer_row = peer.json()
 
+    expired_peer = await admin_client.post(
+        "/api/v1/admin/suppliers",
+        json={"name": f"过期同行 {stamp}", "code": f"EXPIREDPEER-{stamp}"},
+    )
+    assert expired_peer.status_code == 201, expired_peer.text
+    expired_peer_row = expired_peer.json()
+
     requester = await user_factory(roles=["REQUESTER"])
     me = await admin_client.get("/api/v1/auth/me")
     assert me.status_code == 200, me.text
@@ -133,6 +140,7 @@ async def performance_world(
             status="RECEIVED",
             created_by=admin_id,
             ordered_at=now - timedelta(days=5),
+            promised_on=(now - timedelta(days=3)).date(),
         )
         session.add(order)
         await session.flush()
@@ -143,6 +151,7 @@ async def performance_world(
             name="绩效物料",
             spec=None,
             quantity=10,
+            unit="件",
             unit_price=10_000,
             amount=100_000,
         )
@@ -164,12 +173,12 @@ async def performance_world(
                 accepted_quantity=9,
             )
         )
-        # 同行报 12 万，这家中标 10 万 → 偏离度 (10-12)/12 = -0.1667
+        # 同行报价单价 120 元，这家中标单价 100 元 → (100-120)/120 = -0.1667
         session.add(
             QuotationRecord(
                 request_id=request.id,
                 supplier_id=uuid.UUID(supplier_row["id"]),
-                amount=100_000,
+                amount=10_000,
                 currency="CNY",
                 status="SELECTED",
                 created_by=admin_id,
@@ -180,11 +189,42 @@ async def performance_world(
             QuotationRecord(
                 request_id=request.id,
                 supplier_id=uuid.UUID(peer_row["id"]),
-                amount=120_000,
+                amount=12_000,
                 currency="CNY",
                 status="SUBMITTED",
                 created_by=admin_id,
                 valid_until=None,
+            )
+        )
+        # 这条报价在定标时已经失效；当前仍存在只是历史记录。
+        session.add(
+            QuotationRecord(
+                request_id=request.id,
+                supplier_id=uuid.UUID(expired_peer_row["id"]),
+                amount=30_000,
+                currency="CNY",
+                status="NOT_SELECTED",
+                created_by=admin_id,
+                valid_until=now - timedelta(days=2),
+            )
+        )
+        session.add(
+            RequestEventRecord(
+                request_id=request.id,
+                event_type="QUOTATION_AWARDED",
+                from_status="SOURCING",
+                to_status="AWARDED",
+                actor_id=admin_id,
+                payload={
+                    "supplier_id": supplier_row["id"],
+                    "effective_quotes": [
+                        {
+                            "supplier_id": peer_row["id"],
+                            "amount_fen": 12_000,
+                            "valid_until": None,
+                        }
+                    ],
+                },
             )
         )
         await session.commit()
@@ -207,7 +247,11 @@ async def performance_world(
             await session.execute(
                 delete(SupplierRecord).where(
                     SupplierRecord.id.in_(
-                        [uuid.UUID(supplier_row["id"]), uuid.UUID(peer_row["id"])]
+                        [
+                            uuid.UUID(supplier_row["id"]),
+                            uuid.UUID(peer_row["id"]),
+                            uuid.UUID(expired_peer_row["id"]),
+                        ]
                     )
                 )
             )
@@ -238,16 +282,20 @@ async def test_performance_aggregates_delivery_acceptance_and_price(
     assert body["delivery"]["delivered_count"] == 1
     assert body["delivery"]["avg_days"] == 2.0
     assert body["delivery"]["undelivered_alert_count"] == 0
+    assert body["on_time_delivery_rate"] == 1.0
+    assert body["promised_delivered_count"] == 1
+    assert body["promised_overdue_open_count"] == 0
     assert body["accepted_quantity"] == 9
     assert body["ordered_quantity"] == 10
     assert body["acceptance_rate"] == 0.9
-    # 中标 10 万 vs 同行 12 万
+    # 中标单价 100 元 vs 同行单价 120 元
     assert body["price_deviation"] == -0.1667
     assert body["peer_quote_count"] == 1
     assert body["qualification_state"] == "EXPIRING"
     assert body["days_until_expiry"] in (9, 10)
     assert len(body["orders"]) == 1
     assert body["orders"][0]["delivery_days"] == 2.0
+    assert body["orders"][0]["promised_on"] == (datetime.now(UTC) - timedelta(days=3)).date().isoformat()
 
 
 async def test_performance_is_not_visible_to_requesters(

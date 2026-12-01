@@ -516,7 +516,12 @@ def main() -> int:
             json={
                 "version": body["version"],
                 "items": [
-                    {"name": "压测物资", "quantity": 1, "unit_price_fen": SUBMIT_AMOUNT_FEN}
+                    {
+                        "name": "压测物资",
+                        "quantity": 1,
+                        "unit": "件",
+                        "unit_price_fen": SUBMIT_AMOUNT_FEN,
+                    }
                 ],
             },
         )
@@ -533,7 +538,12 @@ def main() -> int:
         json={
             "version": replay_created["version"],
             "items": [
-                {"name": "压测物资", "quantity": 1, "unit_price_fen": REPLAY_AMOUNT_FEN}
+                {
+                    "name": "压测物资",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": REPLAY_AMOUNT_FEN,
+                }
             ],
         },
     ).json()

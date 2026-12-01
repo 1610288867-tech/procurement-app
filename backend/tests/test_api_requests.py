@@ -25,14 +25,16 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.database import SessionFactory
 from app.domain.enums import RequestStatus
 from app.domain.permissions import ROLE_ADMIN, ROLE_DEPT_MANAGER, ROLE_REQUESTER
+from app.infrastructure.records.approval import ApprovalFlowRecord
 from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.catalog import (
     BudgetRecord,
+    BudgetTransactionRecord,
     DepartmentRecord,
     PurchaseCategoryRecord,
 )
@@ -42,6 +44,7 @@ from app.infrastructure.records.purchase import (
     PurchaseRequestRecord,
     RequestEventRecord,
 )
+from app.infrastructure.repositories.idempotency_repo import IdempotencyRepository
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
 
@@ -224,6 +227,7 @@ async def _create_draft(client: AsyncClient, world: dict, *, title: str = "办�
             "title": title,
             "reason": "本月补充",
             "urgency": "NORMAL",
+            "needed_on": "2026-12-08",
         },
     )
     assert response.status_code == 201, response.text
@@ -258,15 +262,16 @@ async def test_draft_with_three_lines_computes_amount_on_the_server(
     assert draft["status"] == RequestStatus.DRAFT.value
     assert draft["version"] == 1
     assert draft["amount_total_fen"] == 0, "还没填明细，金额应当是 0"
+    assert draft["needed_on"] == "2026-12-08"
 
     updated = await _put_items(
         client,
         draft["id"],
         draft["version"],
         [
-            {"name": "打印纸", "quantity": 2, "unit_price_fen": 10_000},
-            {"name": "回形针", "quantity": 1, "unit_price_fen": 1},
-            {"name": "文件夹", "quantity": 3, "unit_price_fen": 3_333},
+            {"name": "打印纸", "quantity": 2, "unit": "包", "unit_price_fen": 10_000},
+            {"name": "回形针", "quantity": 1, "unit": "盒", "unit_price_fen": 1},
+            {"name": "文件夹", "quantity": 3, "unit": "个", "unit_price_fen": 3_333},
         ],
     )
     # 20000 + 1 + 9999 = 30000 分
@@ -276,6 +281,7 @@ async def test_draft_with_three_lines_computes_amount_on_the_server(
     detail = (await client.get(f"/api/v1/requests/{draft['id']}")).json()
     assert [item["line_no"] for item in detail["items"]] == [1, 2, 3]
     assert [item["amount_fen"] for item in detail["items"]] == [20_000, 1, 9_999]
+    assert [item["unit"] for item in detail["items"]] == ["包", "盒", "个"]
 
     # 直接查库核对：金额真的落盘了，不是只在响应里算了一下
     async with SessionFactory() as session:
@@ -304,6 +310,22 @@ async def test_client_supplied_amount_is_ignored(world: dict, fixture: Fixture) 
     assert "amount_total" in response.json()["error"]["message"]
 
 
+async def test_expected_date_cannot_be_written_back_into_form_data(
+    world: dict, fixture: Fixture
+) -> None:
+    client = world["client"]
+    response = await client.post(
+        "/api/v1/requests",
+        json={
+            "category_id": world["category"]["id"],
+            "title": "重复日期字段",
+            "form_data": {"expected_date": "2026-12-08"},
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "EXPECTED_DATE_MOVED"
+
+
 async def test_patch_draft_changes_title_and_bumps_version(
     world: dict, fixture: Fixture
 ) -> None:
@@ -318,6 +340,212 @@ async def test_patch_draft_changes_title_and_bumps_version(
     assert patched.status_code == 200, patched.text
     assert patched.json()["title"] == "改过的标题"
     assert patched.json()["version"] == draft["version"] + 1
+
+
+async def test_patch_category_and_form_data_uses_the_new_category_schema(
+    world: dict,
+    fixture: Fixture,
+    admin_client: AsyncClient,
+) -> None:
+    old_category = (
+        await admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "旧表单",
+                "code": _code("TCAT"),
+                "form_schema": {
+                    "type": "object",
+                    "properties": {"purpose": {"type": "string"}},
+                    "required": ["purpose"],
+                },
+                "approval_policy": VALID_POLICY,
+            },
+        )
+    ).json()
+    new_category = (
+        await admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "新表单",
+                "code": _code("TCAT"),
+                "form_schema": {
+                    "type": "object",
+                    "properties": {"asset_tag": {"type": "string"}},
+                    "required": ["asset_tag"],
+                },
+                "approval_policy": VALID_POLICY,
+            },
+        )
+    ).json()
+    fixture.categories.extend(
+        [uuid.UUID(old_category["id"]), uuid.UUID(new_category["id"])]
+    )
+
+    draft_response = await world["client"].post(
+        "/api/v1/requests",
+        json={
+            "category_id": old_category["id"],
+            "title": "换品类校验",
+            "form_data": {"purpose": "旧字段"},
+        },
+    )
+    assert draft_response.status_code == 201, draft_response.text
+    draft = draft_response.json()
+    fixture.requests.append(uuid.UUID(draft["id"]))
+
+    patched = await world["client"].patch(
+        f"/api/v1/requests/{draft['id']}",
+        json={
+            "version": draft["version"],
+            "category_id": new_category["id"],
+            "form_data": {"asset_tag": "IT-001"},
+        },
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["category_id"] == new_category["id"]
+    assert patched.json()["form_data"] == {"asset_tag": "IT-001"}
+
+
+async def test_submit_and_preview_validate_the_saved_dynamic_form(
+    world: dict,
+    fixture: Fixture,
+    admin_client: AsyncClient,
+) -> None:
+    category = (
+        await admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "带必填表单",
+                "code": _code("TCAT"),
+                "form_schema": {
+                    "type": "object",
+                    "properties": {"purpose": {"type": "string"}},
+                    "required": ["purpose"],
+                },
+                "approval_policy": VALID_POLICY,
+            },
+        )
+    ).json()
+    fixture.categories.append(uuid.UUID(category["id"]))
+    budget = await create_budget(
+        admin_client,
+        department_id=world["department"]["id"],
+        category_id=category["id"],
+    )
+    fixture.budgets.append(uuid.UUID(budget["id"]))
+
+    created = await world["client"].post(
+        "/api/v1/requests",
+        json={
+            "category_id": category["id"],
+            "title": "历史草稿缺表单",
+            "form_data": {"purpose": "创建时合法"},
+        },
+    )
+    draft = created.json()
+    fixture.requests.append(uuid.UUID(draft["id"]))
+    ready = await _put_items(
+        world["client"],
+        draft["id"],
+        draft["version"],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 10_000}],
+    )
+
+    # 模拟历史草稿：绕过创建校验，直接把已存表单清空。
+    async with SessionFactory() as session:
+        await session.execute(
+            update(PurchaseRequestRecord)
+            .where(PurchaseRequestRecord.id == uuid.UUID(draft["id"]))
+            .values(form_data={})
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+    preview = await world["client"].get(
+        f"/api/v1/requests/{draft['id']}/submission-preview"
+    )
+    assert preview.status_code == 200, preview.text
+    preview_body = preview.json()
+    assert preview_body["can_submit"] is False
+    assert any(
+        issue["code"] == "INVALID_FORM_DATA" for issue in preview_body["issues"]
+    )
+
+    submitted = await _submit(
+        world["client"], draft["id"], ready["version"], uuid.uuid4().hex
+    )
+    assert submitted.status_code == 422, submitted.text
+    assert submitted.json()["error"]["code"] == "INVALID_FORM_DATA"
+
+
+async def test_disabled_category_cannot_create_preview_or_submit(
+    world: dict,
+    fixture: Fixture,
+    admin_client: AsyncClient,
+) -> None:
+    category = (
+        await admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "即将停用",
+                "code": _code("TCAT"),
+                "approval_policy": VALID_POLICY,
+            },
+        )
+    ).json()
+    category_id = uuid.UUID(category["id"])
+    fixture.categories.append(category_id)
+    budget = await create_budget(
+        admin_client,
+        department_id=world["department"]["id"],
+        category_id=category["id"],
+    )
+    fixture.budgets.append(uuid.UUID(budget["id"]))
+
+    created = await world["client"].post(
+        "/api/v1/requests",
+        json={"category_id": category["id"], "title": "停用品类旧草稿"},
+    )
+    draft = created.json()
+    fixture.requests.append(uuid.UUID(draft["id"]))
+    ready = await _put_items(
+        world["client"],
+        draft["id"],
+        draft["version"],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 10_000}],
+    )
+
+    async with SessionFactory() as session:
+        await session.execute(
+            update(PurchaseCategoryRecord)
+            .where(PurchaseCategoryRecord.id == category_id)
+            .values(active=False)
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+    blocked_create = await world["client"].post(
+        "/api/v1/requests",
+        json={"category_id": category["id"], "title": "停用品类再建单"},
+    )
+    assert blocked_create.status_code == 422, blocked_create.text
+    assert blocked_create.json()["error"]["code"] == "CATEGORY_NOT_FOUND"
+
+    preview = await world["client"].get(
+        f"/api/v1/requests/{draft['id']}/submission-preview"
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["can_submit"] is False
+    assert any(
+        issue["code"] == "CATEGORY_NOT_FOUND"
+        for issue in preview.json()["issues"]
+    )
+
+    submitted = await _submit(
+        world["client"], draft["id"], ready["version"], uuid.uuid4().hex
+    )
+    assert submitted.status_code == 422, submitted.text
+    assert submitted.json()["error"]["code"] == "CATEGORY_NOT_FOUND"
 
 
 # ---------------------------------------------------------------- 2. 乐观锁
@@ -381,7 +609,7 @@ async def test_same_key_twice_only_submits_once(world: dict, fixture: Fixture) -
         client,
         draft["id"],
         draft["version"],
-        [{"name": "打印纸", "quantity": 1, "unit_price_fen": 5_000}],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
     )
 
     key = uuid.uuid4().hex
@@ -428,7 +656,7 @@ async def test_same_key_different_payload_returns_409(
         client,
         draft["id"],
         draft["version"],
-        [{"name": "打印纸", "quantity": 1, "unit_price_fen": 5_000}],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
     )
 
     key = uuid.uuid4().hex
@@ -457,7 +685,7 @@ async def test_concurrent_same_key_submits_once(world: dict, fixture: Fixture) -
         client,
         draft["id"],
         draft["version"],
-        [{"name": "打印纸", "quantity": 2, "unit_price_fen": 12_345}],
+        [{"name": "打印纸", "quantity": 2, "unit": "包", "unit_price_fen": 12_345}],
     )
 
     key = uuid.uuid4().hex
@@ -495,6 +723,77 @@ async def test_concurrent_same_key_submits_once(world: dict, fixture: Fixture) -
         assert len(events) == 1, "并发提交只该写一条提交事件"
 
 
+async def test_submit_rolls_back_when_idempotency_completion_fails(
+    world: dict,
+    fixture: Fixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """**H-006 第二批：幂等完成写入失败 → 状态/事件/审批链/预算一起回滚。**
+
+    旧实现（`run`）先提交业务再回填 `COMPLETED`；进程死在这两步之间时，
+    同键重试会二次提交。改成 `run_atomic` 后，业务与 `COMPLETED` 只有一次提交机会。
+    """
+    client = world["client"]
+    draft = await _create_draft(client, world)
+    fixture.requests.append(uuid.UUID(draft["id"]))
+    ready = await _put_items(
+        client,
+        draft["id"],
+        draft["version"],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
+    )
+    key = uuid.uuid4().hex
+
+    calls = 0
+    original = IdempotencyRepository.complete
+
+    async def fail_once(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("simulated idempotency completion failure")
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(IdempotencyRepository, "complete", fail_once)
+
+    with pytest.raises(RuntimeError, match="simulated idempotency completion failure"):
+        await _submit(client, draft["id"], ready["version"], key)
+
+    detail = (await client.get(f"/api/v1/requests/{draft['id']}")).json()["request"]
+    assert detail["status"] == RequestStatus.DRAFT.value
+    assert detail["version"] == ready["version"]
+
+    async with SessionFactory() as session:
+        flow_count = await session.scalar(
+            select(func.count())
+            .select_from(ApprovalFlowRecord)
+            .where(ApprovalFlowRecord.request_id == uuid.UUID(draft["id"]))
+        )
+        assert flow_count == 0, "审批流必须随业务一起回滚"
+
+        tx_kinds = list(
+            await session.scalars(
+                select(BudgetTransactionRecord.kind).where(
+                    BudgetTransactionRecord.request_id == uuid.UUID(draft["id"])
+                )
+            )
+        )
+        assert "RESERVE" not in tx_kinds, "预算预留必须随业务一起回滚"
+
+        event_types = list(
+            await session.scalars(
+                select(RequestEventRecord.event_type).where(
+                    RequestEventRecord.request_id == uuid.UUID(draft["id"])
+                )
+            )
+        )
+        assert "REQUEST_SUBMITTED" not in event_types
+
+    retry = await _submit(client, draft["id"], ready["version"], key)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["status"] == RequestStatus.IN_APPROVAL.value
+
+
 # ---------------------------------------------------------------- 6. 事件流
 
 
@@ -512,7 +811,7 @@ async def test_submit_sets_status_and_writes_two_events(
         client,
         draft["id"],
         draft["version"],
-        [{"name": "打印纸", "quantity": 1, "unit_price_fen": 5_000}],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
     )
 
     response = await _submit(client, draft["id"], ready["version"], uuid.uuid4().hex)
@@ -554,7 +853,7 @@ async def test_timeline_is_append_only_across_actions(
         client,
         draft["id"],
         draft["version"] + 1,
-        [{"name": "打印纸", "quantity": 1, "unit_price_fen": 5_000}],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
     )
     await _submit(client, draft["id"], ready["version"], uuid.uuid4().hex)
 
@@ -580,7 +879,7 @@ async def test_submitted_request_cannot_be_patched(world: dict, fixture: Fixture
         client,
         draft["id"],
         draft["version"],
-        [{"name": "打印纸", "quantity": 1, "unit_price_fen": 5_000}],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
     )
     submitted = await _submit(client, draft["id"], ready["version"], uuid.uuid4().hex)
     assert submitted.status_code == 200
@@ -597,7 +896,14 @@ async def test_submitted_request_cannot_be_patched(world: dict, fixture: Fixture
         f"/api/v1/requests/{draft['id']}/items",
         json={
             "version": current_version,
-            "items": [{"name": "偷偷加一行", "quantity": 1, "unit_price_fen": 100}],
+            "items": [
+                {
+                    "name": "偷偷加一行",
+                    "quantity": 1,
+                    "unit": "件",
+                    "unit_price_fen": 100,
+                }
+            ],
         },
     )
     assert items.status_code == 409
@@ -626,7 +932,7 @@ async def test_withdraw_then_cannot_resubmit(world: dict, fixture: Fixture) -> N
         client,
         draft["id"],
         draft["version"],
-        [{"name": "打印纸", "quantity": 1, "unit_price_fen": 5_000}],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
     )
     submitted = await _submit(client, draft["id"], ready["version"], uuid.uuid4().hex)
     version = submitted.json()["version"]
@@ -644,6 +950,64 @@ async def test_withdraw_then_cannot_resubmit(world: dict, fixture: Fixture) -> N
         client, draft["id"], withdrawn.json()["version"], uuid.uuid4().hex
     )
     assert again.status_code == 409
+
+
+async def test_withdraw_rolls_back_when_idempotency_completion_fails(
+    world: dict, fixture: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**H-006：撤回时幂等完成写入失败 → 状态与事件一起回滚；同键重试可成功。**"""
+    client = world["client"]
+    draft = await _create_draft(client, world)
+    fixture.requests.append(uuid.UUID(draft["id"]))
+    ready = await _put_items(
+        client,
+        draft["id"],
+        draft["version"],
+        [{"name": "打印纸", "quantity": 1, "unit": "包", "unit_price_fen": 5_000}],
+    )
+    submitted = await _submit(client, draft["id"], ready["version"], uuid.uuid4().hex)
+    assert submitted.status_code == 200, submitted.text
+    version = submitted.json()["version"]
+    key = uuid.uuid4().hex
+
+    calls = 0
+    original = IdempotencyRepository.complete
+
+    async def fail_once(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("simulated idempotency completion failure")
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(IdempotencyRepository, "complete", fail_once)
+
+    def withdraw():
+        return client.post(
+            f"/api/v1/requests/{draft['id']}/withdraw",
+            json={"version": version},
+            headers={"Idempotency-Key": key},
+        )
+
+    with pytest.raises(RuntimeError, match="simulated idempotency completion failure"):
+        await withdraw()
+
+    detail = (await client.get(f"/api/v1/requests/{draft['id']}")).json()["request"]
+    assert detail["status"] == RequestStatus.IN_APPROVAL.value
+    assert detail["version"] == version
+    async with SessionFactory() as session:
+        types = list(
+            await session.scalars(
+                select(RequestEventRecord.event_type).where(
+                    RequestEventRecord.request_id == uuid.UUID(draft["id"])
+                )
+            )
+        )
+    assert "REQUEST_WITHDRAWN" not in types
+
+    retry = await withdraw()
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["status"] == RequestStatus.WITHDRAWN.value
 
 
 async def test_discard_only_works_on_draft(world: dict, fixture: Fixture) -> None:

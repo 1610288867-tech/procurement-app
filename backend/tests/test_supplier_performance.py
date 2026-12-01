@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from app.domain import supplier_performance
 from app.domain.supplier_performance import (
     QUALIFICATION_EXPIRED,
     QUALIFICATION_EXPIRING,
@@ -67,6 +68,31 @@ class TestSummarize:
         stats = summarize_delivery([], order_count=2, undelivered_alert_count=2)
         assert stats.avg_days is None
         assert stats.p90_days is None
+
+
+class TestPromisedDelivery:
+    def test_rates_only_orders_with_a_promise_and_receipt(self) -> None:
+        stats = supplier_performance.summarize_promised_delivery(
+            [
+                (date(2026, 12, 10), date(2026, 12, 9)),
+                (date(2026, 12, 10), date(2026, 12, 11)),
+                (None, date(2026, 12, 9)),
+                (date(2026, 12, 10), None),
+                (date(2027, 1, 1), None),
+            ],
+            today=date(2026, 12, 20),
+        )
+
+        assert stats.on_time_delivery_rate == 0.5
+        assert stats.promised_delivered_count == 2
+        assert stats.promised_overdue_open_count == 1
+
+    def test_no_promised_delivery_sample_has_no_rate(self) -> None:
+        stats = supplier_performance.summarize_promised_delivery(
+            [(None, date(2026, 12, 11))], today=date(2026, 12, 20)
+        )
+        assert stats.on_time_delivery_rate is None
+        assert stats.promised_delivered_count == 0
 
 
 class TestAcceptanceRate:

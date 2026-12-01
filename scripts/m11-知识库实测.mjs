@@ -525,8 +525,8 @@ async function main() {
 
     // ================================================================
     // 转到制度助手页。**从这里到验收 6 结束都不再整页导航** ——
-    // 会话是页面里的本地状态（Chat.tsx 没有"读历史消息"的调用），
-    // 一刷新就没了，而验收 6 要看的正是"历史还在不在"。
+    // 当前轮次是页面里的本地状态，一刷新就没了；验收 6 要看同一页面内
+    // 切换会话、只读回放历史，再继续追问。
     // ================================================================
     await page.send("Page.navigate", { url: `${APP}/chat` });
     await waitFor(
@@ -731,7 +731,8 @@ async function main() {
       return 'clicked';
     })()`);
     await waitFor(
-      "document.body.innerText.indexOf('新会话（还没落库）') >= 0",
+      "document.querySelector('[data-testid=chat-new-session]')?.disabled === true"
+        + " && document.querySelector('[data-testid=chat-history]') === null",
       "点「新会话」后当前会话回到未落库状态",
       10000,
     );
@@ -801,13 +802,10 @@ async function main() {
     // ================================================================
     // 【验收 6】在会话列表里点开验收 3 那个会话 → 追问复用同一个会话，历史仍在
     // ================================================================
-    // ⚠️ 先把口径写清楚（免得断言看起来比实际更强）：
-    //   这一页**不负责回放历史正文** —— Chat.tsx 的提示语明说"不假装能回放"，
-    //   它压根没有调用 `GET /chat/sessions/{id}/messages`，选中一个会话的语义是
-    //   **在它下面继续追问**。所以"历史还在不在"要分两处看：
-    //     ① 页面上：本页从提问到现在没刷新过，前几轮的问答仍在（`chat-turn` 逐条核对）；
-    //     ② 会话里：追问之后，服务端那个会话里"我问 + 助手回答"是否成对齐全。
-    //   ①+② 合起来才是"追问复用了同一个会话，历史没丢"。
+    // 口径分两层：
+    //   ① 页面：选中会话后渲染只读历史，新追问只进入当前轮次（`chat-turn`）；
+    //   ② 服务端：追问之后，"我问 + 助手回答"成对齐全。
+    //   两层合起来才证明追问复用了同一个会话，历史没丢。
     await waitFor(
       "!!document.querySelector('[data-testid=chat-session]')",
       "验收 3 的会话出现在历史会话列表里",
@@ -831,8 +829,10 @@ async function main() {
       return 'clicked';
     })()`);
     await waitFor(
-      `document.body.innerText.indexOf(${JSON.stringify(`当前：${sessionId8}`)}) >= 0`,
-      "点开会话后它的 id 出现在「当前：」上",
+      `[].slice.call(document.querySelectorAll('[data-testid=chat-session]'))
+        .some((button) => button.getAttribute('aria-pressed') === 'true'
+          && button.textContent.indexOf(${JSON.stringify(POLICY_KEY)}) >= 0)`,
+      "点开的会话在历史列表里进入选中状态",
       10000,
     );
 

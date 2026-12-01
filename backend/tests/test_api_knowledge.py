@@ -35,7 +35,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, text
 
 from app.application.coordinators.auth import Principal
 from app.config import get_settings
@@ -57,6 +57,7 @@ from app.infrastructure.records.purchase import (
     PurchaseRequestRecord,
     RequestEventRecord,
 )
+from app.infrastructure.repositories.idempotency_repo import IdempotencyRepository
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 from app.main import app
 from tests.conftest import Account, UserFactory, login_as
@@ -261,8 +262,13 @@ class ToolCallingChat:
     supports_tools = True
     name = "fake-tool-calling"
 
-    def __init__(self, tool_name: str = "list_my_purchase_requests") -> None:
+    def __init__(
+        self,
+        tool_name: str = "list_my_purchase_requests",
+        arguments: str = '{"limit": 3}',
+    ) -> None:
         self._tool_name = tool_name
+        self._arguments = arguments
         self.calls = 0
 
     async def stream_turn(self, *, messages, tools, on_usage=None):  # type: ignore[no-untyped-def]
@@ -273,7 +279,7 @@ class ToolCallingChat:
             yield TurnResult(
                 text="",
                 tool_calls=(
-                    ToolCall(id="c1", name=self._tool_name, arguments='{"limit": 3}'),
+                    ToolCall(id="c1", name=self._tool_name, arguments=self._arguments),
                 ),
             )
         else:
@@ -322,7 +328,8 @@ async def test_confirm_draft_creates_once_and_replays_on_second_click(
     # 取一个真实品类（创建草稿也必须给它）
     categories = (await world.admin_client.get("/api/v1/admin/categories")).json()
     assert categories, "测试数据里应当至少有一个品类"
-    category_id = str(categories[0]["id"])
+    category = categories[0]
+    category_id = str(category["id"])
 
     actor = Principal(
         id=account.id,
@@ -332,30 +339,76 @@ async def test_confirm_draft_creates_once_and_replays_on_second_click(
         roles=(ROLE_REQUESTER,),
     )
     title = f"打印纸采购（Agent 建议）-{uuid.uuid4().hex[:6]}"
-    draft = {"title": title, "category_id": category_id, "reason": None}
-    token = _confirmation_token(actor=actor, draft=draft)
+    draft = {
+        "title": title,
+        "category_id": category_id,
+        "reason": None,
+        "needed_on": "2026-12-20",
+        "urgency": "NORMAL",
+        "form_data": (
+            {"purpose": "Agent 完整草稿测试"}
+            if "purpose" in (category.get("form_schema") or {}).get("properties", {})
+            else {}
+        ),
+        "items": [
+            {
+                "name": "打印纸",
+                "spec": "A4",
+                "quantity": 2,
+                "unit": "箱",
+                "unit_price_fen": 10_000,
+                "amount_fen": 20_000,
+            }
+        ],
+    }
+    proposal_id = str(uuid.uuid4())
+    token = _confirmation_token(
+        actor=actor, draft=draft, proposal_id=proposal_id
+    )
 
     try:
         # ② 内容被改 → 拒绝（404：不告诉调用方"这份提案存在"，与可见范围外一律 404 同一条纪律）
         changed = await requester.post(
             "/api/v1/chat/confirm-draft",
-            json={"confirmation_token": token, "draft": {**draft, "title": "改过的标题"}},
+            json={
+                "confirmation_token": token,
+                "proposal_id": proposal_id,
+                "draft": {**draft, "title": "改过的标题"},
+            },
         )
         assert changed.status_code == 404, f"内容与令牌不符应当拒绝：{changed.text}"
 
         # ① + ③ 原样确认 → 建成功
         first = await requester.post(
-            "/api/v1/chat/confirm-draft", json={"confirmation_token": token, "draft": draft}
+            "/api/v1/chat/confirm-draft",
+            json={
+                "confirmation_token": token,
+                "proposal_id": proposal_id,
+                "draft": draft,
+            },
         )
         assert first.status_code == 200, first.text
         created = first.json()
         assert created["status"] == "DRAFT"
         assert created["replayed"] is False
         assert created["code"].startswith("PR-")
+        detail = (
+            await requester.get(f"/api/v1/requests/{created['request_id']}")
+        ).json()
+        assert detail["request"]["needed_on"] == "2026-12-20"
+        assert detail["request"]["urgency"] == "NORMAL"
+        assert detail["request"]["form_data"] == draft["form_data"]
+        assert detail["items"][0]["unit"] == "箱"
+        assert detail["items"][0]["amount_fen"] == 20_000
 
         # 再点一次 → 重放，而不是又建一张
         second = await requester.post(
-            "/api/v1/chat/confirm-draft", json={"confirmation_token": token, "draft": draft}
+            "/api/v1/chat/confirm-draft",
+            json={
+                "confirmation_token": token,
+                "proposal_id": proposal_id,
+                "draft": draft,
+            },
         )
         assert second.status_code == 200, second.text
         assert second.json()["replayed"] is True, "重复确认必须重放"
@@ -383,6 +436,138 @@ async def test_confirm_draft_creates_once_and_replays_on_second_click(
                 delete(PurchaseRequestRecord).where(
                     PurchaseRequestRecord.id.in_(request_ids)
                 )
+            )
+            await session.execute(
+                delete(IdempotencyRecord).where(IdempotencyRecord.key == token)
+            )
+            await session.commit()
+    finally:
+        await requester.aclose()
+
+
+async def test_confirm_draft_rolls_back_when_idempotency_completion_fails(
+    world: World,
+    user_factory: UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """**H-006：确认建草稿时幂等完成写入失败 → 草稿与事件一起回滚；同键重试可成功。**"""
+    from app.application.tools import _confirmation_token
+
+    department = (
+        await world.admin_client.post(
+            "/api/v1/admin/departments",
+            json={"name": "Agent 原子用例部门", "code": f"TAGT-{uuid.uuid4().hex[:6]}"},
+        )
+    ).json()
+    world.departments.append(uuid.UUID(department["id"]))
+    account = await user_factory(
+        roles=[ROLE_REQUESTER], department_id=uuid.UUID(department["id"])
+    )
+    world.actors.append(account.id)
+    requester = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    await login_as(requester, account)
+
+    categories = (await world.admin_client.get("/api/v1/admin/categories")).json()
+    category = categories[0]
+    category_id = str(category["id"])
+    actor = Principal(
+        id=account.id,
+        username=account.username,
+        full_name="有部门的申请人",
+        department_id=uuid.UUID(department["id"]),
+        roles=(ROLE_REQUESTER,),
+    )
+    title = f"打印纸采购（原子确认）-{uuid.uuid4().hex[:6]}"
+    draft = {
+        "title": title,
+        "category_id": category_id,
+        "reason": None,
+        "needed_on": "2026-12-20",
+        "urgency": "NORMAL",
+        "form_data": (
+            {"purpose": "Agent 原子确认测试"}
+            if "purpose" in (category.get("form_schema") or {}).get("properties", {})
+            else {}
+        ),
+        "items": [
+            {
+                "name": "打印纸",
+                "spec": "A4",
+                "quantity": 1,
+                "unit": "箱",
+                "unit_price_fen": 10_000,
+                "amount_fen": 10_000,
+            }
+        ],
+    }
+    proposal_id = str(uuid.uuid4())
+    token = _confirmation_token(
+        actor=actor, draft=draft, proposal_id=proposal_id
+    )
+
+    calls = 0
+    original = IdempotencyRepository.complete
+
+    async def fail_once(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("simulated idempotency completion failure")
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(IdempotencyRepository, "complete", fail_once)
+
+    try:
+        with pytest.raises(RuntimeError, match="simulated idempotency completion failure"):
+            await requester.post(
+                "/api/v1/chat/confirm-draft",
+                json={
+                    "confirmation_token": token,
+                    "proposal_id": proposal_id,
+                    "draft": draft,
+                },
+            )
+
+        async with SessionFactory() as session:
+            rows = (
+                await session.scalars(
+                    select(PurchaseRequestRecord).where(
+                        PurchaseRequestRecord.title == title
+                    )
+                )
+            ).all()
+            assert rows == [], "草稿必须随幂等完成失败一起回滚"
+            claim = await session.scalar(
+                select(IdempotencyRecord).where(IdempotencyRecord.key == token)
+            )
+            assert claim is None, "失败后占位行要删掉，否则同键重试永远 409"
+
+        retry = await requester.post(
+            "/api/v1/chat/confirm-draft",
+            json={
+                "confirmation_token": token,
+                "proposal_id": proposal_id,
+                "draft": draft,
+            },
+        )
+        assert retry.status_code == 200, retry.text
+        assert retry.json()["replayed"] is False
+
+        async with SessionFactory() as session:
+            rows = (
+                await session.scalars(
+                    select(PurchaseRequestRecord).where(
+                        PurchaseRequestRecord.title == title
+                    )
+                )
+            ).all()
+            assert len(rows) == 1, f"重试成功后只该有一张，实际 {len(rows)} 张"
+            ids = [row.id for row in rows]
+            await session.execute(
+                delete(RequestEventRecord).where(RequestEventRecord.request_id.in_(ids))
+            )
+            await session.execute(
+                delete(PurchaseRequestRecord).where(PurchaseRequestRecord.id.in_(ids))
             )
             await session.execute(
                 delete(IdempotencyRecord).where(IdempotencyRecord.key == token)
@@ -449,6 +634,56 @@ async def test_agent_path_uses_caller_identity_and_records_usage() -> None:
     # ④ Agent 轨迹要落下来（`_finish` 已经把它并进 support_details）
     assert body["agent_steps"], "非流式也要给出 Agent 轨迹"
     assert any(step["kind"] == "tool_call" for step in body["agent_steps"])
+
+
+async def test_agent_tool_not_found_returns_answer_instead_of_404() -> None:
+    """**H-009 回归（RISKS #20）：工具查不到单号时，回答不能变成 404。**
+
+    旧行为：`get_purchase_request` 的 `NotFoundError` 从 `run_tool` 冒泡，
+    整个 `/chat` 返回 404 —— 模型连"我没找到这张单"都说不出来。
+    修法：工具层捕获 `BusinessError`，转成 `ToolOutcome(ok=False)`，交回模型。
+    """
+    from app.boundaries.http.approvals import approval_coordinator
+    from app.boundaries.http.knowledge import build_knowledge_coordinator
+    from app.boundaries.http.requests import purchase_coordinator
+    from app.infrastructure.embeddings import LocalHashEmbedding
+    from app.infrastructure.object_store import LocalObjectStore
+
+    fake = ToolCallingChat(
+        tool_name="get_purchase_request",
+        arguments='{"code": "REQ-9999-9999"}',
+    )
+    async with SessionFactory() as session:
+        coordinator = build_knowledge_coordinator(
+            session,
+            object_store=LocalObjectStore("uploads"),
+            chat_model=fake,
+            embedder=LocalHashEmbedding(),
+            top_k=5,
+            min_score=0.15,
+            purchase=purchase_coordinator(session),
+            approval=approval_coordinator(session),
+        )
+        actor = (await session.scalars(select(UserRecord).limit(1))).one()
+        principal = Principal(
+            id=actor.id,
+            username=actor.username,
+            full_name=actor.full_name,
+            department_id=actor.department_id,
+            roles=("REQUESTER",),
+        )
+        body = await coordinator.ask(
+            user_id=actor.id,
+            question="帮我查一下单号 REQ-9999-9999 的采购申请。",
+            session_id=None,
+            actor=principal,
+        )
+
+    assert body["agent_stop_reason"] == "answered", body
+    assert body["answer"], "工具失败后仍要给出回答，而不是抛错"
+    tool_results = [step for step in body["agent_steps"] if step.get("kind") == "tool_result"]
+    assert tool_results, "工具失败也要记录在轨迹里"
+    assert "不存在" in tool_results[0]["detail"] or "没找到" in tool_results[0]["detail"]
 
 
 # ================================================================ 1. 文档入库与切分
@@ -927,6 +1162,129 @@ async def test_archived_version_leaves_retrieval_and_restore_brings_it_back(
     async with SessionFactory() as session:
         ids = await KnowledgeRepository(session).current_doc_ids()
     assert doc_id in ids, "恢复后应重新参与检索"
+
+
+async def test_document_reference_lookup_counts_exact_version_and_requires_admin(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """引用反查只认回答当时的精确文档版本，并且只有管理员能看。"""
+    monkeypatch.setenv("KNOWLEDGE_MIN_SCORE", "0.15")
+    get_settings.cache_clear()
+
+    v1 = await upload(
+        world, version=1, text="第二条 采购金额超过十万元的，应当进行公开招标。"
+    )
+    assert v1.status_code == 201, v1.text
+    v1_id = uuid.UUID(v1.json()["id"])
+    first_answer = await world.asker.post(
+        "/api/v1/chat", json={"question": "采购金额超过十万元应当怎么做？"}
+    )
+    assert first_answer.status_code == 200, first_answer.text
+    assert any(source["doc_id"] == str(v1_id) for source in first_answer.json()["sources"])
+
+    v2 = await upload(
+        world, version=2, text="第二条 采购金额超过二十万元的，应当进行公开招标。"
+    )
+    assert v2.status_code == 201, v2.text
+    v2_id = uuid.UUID(v2.json()["id"])
+    for _ in range(2):
+        answer = await world.asker.post(
+            "/api/v1/chat", json={"question": "采购金额超过二十万元应当怎么做？"}
+        )
+        assert answer.status_code == 200, answer.text
+        assert any(source["doc_id"] == str(v2_id) for source in answer.json()["sources"])
+
+    v1_refs = await world.admin_client.get(
+        f"/api/v1/knowledge/docs/{v1_id}/references"
+    )
+    assert v1_refs.status_code == 200, v1_refs.text
+    assert v1_refs.json()["reference_count"] == 1, "第 2 版的回答不能混进第 1 版"
+
+    v2_refs = await world.admin_client.get(
+        f"/api/v1/knowledge/docs/{v2_id}/references"
+    )
+    assert v2_refs.status_code == 200, v2_refs.text
+    body = v2_refs.json()
+    assert body["reference_count"] == 2
+    assert len(body["recent_references"]) == 2
+    latest = body["recent_references"][0]
+    assert latest["question"] == "采购金额超过二十万元应当怎么做？"
+    assert latest["doc_versions"] == [2]
+    assert latest["chunk_ids"], "反查结果应能定位到引用片段"
+    assert "session_id" not in latest
+    assert "user_id" not in latest
+
+    forbidden = await world.asker.get(
+        f"/api/v1/knowledge/docs/{v2_id}/references"
+    )
+    assert forbidden.status_code == 403, "非管理员不能借反查读取历史问答"
+
+    missing = await world.admin_client.get(
+        f"/api/v1/knowledge/docs/{uuid.uuid4()}/references"
+    )
+    assert missing.status_code == 404
+
+
+async def test_document_reference_lookup_skips_malformed_sources_and_uses_gin(
+    world: World,
+) -> None:
+    """空来源、非对象来源和异常字段不能让反查变成 500。"""
+    uploaded = await upload(world, version=1)
+    assert uploaded.status_code == 201, uploaded.text
+    doc_id = uuid.UUID(uploaded.json()["id"])
+
+    async with SessionFactory() as session:
+        chat_session = ChatSessionRecord(
+            user_id=world.asker_user_id,
+            title="异常来源反查用例",
+        )
+        session.add(chat_session)
+        await session.flush()
+        session.add_all(
+            [
+                ChatMessageRecord(
+                    session_id=chat_session.id,
+                    role="ASSISTANT",
+                    content="空来源",
+                    seq=1,
+                    sources=[],
+                ),
+                ChatMessageRecord(
+                    session_id=chat_session.id,
+                    role="ASSISTANT",
+                    content="非对象来源",
+                    seq=2,
+                    sources=[None, "bad"],
+                ),
+                ChatMessageRecord(
+                    session_id=chat_session.id,
+                    role="ASSISTANT",
+                    content="异常字段",
+                    seq=3,
+                    sources=[{"doc_id": str(doc_id), "doc_version": "bad", "chunk_id": None}],
+                ),
+            ]
+        )
+        await session.commit()
+
+    response = await world.admin_client.get(
+        f"/api/v1/knowledge/docs/{doc_id}/references"
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["reference_count"] == 1
+    assert response.json()["recent_references"][0]["doc_versions"] == []
+    assert response.json()["recent_references"][0]["chunk_ids"] == []
+
+    async with SessionFactory() as session:
+        indexdef = await session.scalar(
+            text(
+                "SELECT indexdef FROM pg_indexes "
+                "WHERE tablename = 'chat_messages' "
+                "AND indexname = 'ix_chat_messages_sources_gin'"
+            )
+        )
+    assert indexdef is not None, "H-007 迁移必须建立来源反查 GIN 索引"
+    assert "jsonb_path_ops" in indexdef
 
 
 # ================================================================ 4. 流式

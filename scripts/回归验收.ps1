@@ -255,7 +255,7 @@ Invoke-Step "静默失败与接缝探针 regression_probes.py（22 项，跑完�
   if ($LASTEXITCODE -ne 0) { throw "探针有未通过项" }
 } $backendDir
 
-Invoke-Step "浏览器自检 浏览器自检.mjs（25 项，无窗口 Edge）" {
+Invoke-Step "浏览器自检 浏览器自检.mjs（28 项，无窗口 Edge）" {
   node "scripts\浏览器自检.mjs"
   if ($LASTEXITCODE -ne 0) { throw "浏览器自检有未通过项" }
 }
@@ -271,7 +271,7 @@ Invoke-Step "知识库实测 m11-知识库实测.mjs（6 项，无窗口 Edge）
 # 窄屏（375×812）：验的是"窄屏不塌"——横向不溢出、侧边栏折叠成横条、
 # 面包屑/本页导航按断点隐藏。它自起一个 Edge（端口 9222，与浏览器自检同一个口，
 # 所以两步在入口里是串行的、不会互相抢浏览器）并设视口，所以能连着跑。
-Invoke-Step "窄屏自检 窄屏自检.mjs（20 项，375×812）" {
+Invoke-Step "窄屏自检 窄屏自检.mjs（21 项，375×812）" {
   node "scripts\窄屏自检.mjs"
   if ($LASTEXITCODE -ne 0) { throw "窄屏自检有未通过项" }
 }

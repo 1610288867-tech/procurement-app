@@ -17,8 +17,11 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
+from app.application.coordinators.knowledge import KnowledgeCoordinator
 from app.domain.agent_run import (
     RUN_FINISHED,
     RUN_INTERRUPTED,
@@ -29,6 +32,7 @@ from app.domain.agent_run import (
     recorded_sources_for,
     should_reuse,
 )
+from app.errors import ConflictError
 
 #: 纯函数档：不连数据库、不调模型，毫秒级（`pytest` 默认只跑这一档）
 pytestmark = pytest.mark.unit
@@ -220,3 +224,54 @@ def test_finished_and_interrupted_are_never_stale() -> None:
     """终态与"已经中断"都不该被 sweep 再动一次。"""
     for status in (RUN_FINISHED, RUN_INTERRUPTED):
         assert is_stale(status=status, age_seconds=99999, stale_after_seconds=1) is False
+
+
+# ---------------------------------------------------------------- ④.5 续跑抢锁
+
+
+class _ResumeRepo:
+    def __init__(self) -> None:
+        self.run_id = uuid.uuid4()
+        self.actor_id = uuid.uuid4()
+        self.yielded = False
+
+    async def sweep_stale_running(self) -> int:
+        return 0
+
+    async def get(self, run_id: uuid.UUID):
+        from types import SimpleNamespace
+
+        assert run_id == self.run_id
+        return SimpleNamespace(
+            id=self.run_id,
+            actor_id=self.actor_id,
+            status=RUN_INTERRUPTED,
+            trace=[],
+        )
+
+    async def mark_running(self, *, run_id: uuid.UUID) -> None:
+        assert run_id == self.run_id
+        return None
+
+
+class _Uow:
+    async def commit(self) -> None:
+        return None
+
+
+async def test_resume_stops_when_mark_running_loses_the_claim() -> None:
+    coordinator = object.__new__(KnowledgeCoordinator)
+    repo = _ResumeRepo()
+    coordinator._run_repo = repo  # type: ignore[attr-defined]
+    coordinator._uow = _Uow()  # type: ignore[attr-defined]
+
+    with pytest.raises(ConflictError, match="已被其他请求接续"):
+        async with coordinator._agent_run(
+            session_id=uuid.uuid4(),
+            actor_id=repo.actor_id,
+            question="继续",
+            run_id=repo.run_id,
+            prompt_version="v1",
+        ):
+            repo.yielded = True
+    assert repo.yielded is False

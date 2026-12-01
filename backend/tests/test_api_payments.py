@@ -25,8 +25,10 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.application.coordinators.settlement import build_settlement_coordinator
 from app.database import SessionFactory
 from app.domain.enums import PAYMENT_REFUNDED, TX_REFUND, TX_RELEASE, TX_SPEND, RequestStatus
 from app.domain.permissions import (
@@ -36,7 +38,9 @@ from app.domain.permissions import (
     ROLE_PROCUREMENT,
     ROLE_RECEIVER,
     ROLE_REQUESTER,
+    RequestScope,
 )
+from app.errors import BusinessError, ConflictError
 from app.infrastructure.records.approval import ApprovalFlowRecord, ApprovalTaskRecord
 from app.infrastructure.records.attachment import AttachmentRecord
 from app.infrastructure.records.auth import UserRecord
@@ -63,6 +67,7 @@ from app.infrastructure.records.purchase import (
 )
 from app.infrastructure.records.sourcing import QuotationRecord
 from app.infrastructure.repositories.idempotency_repo import IdempotencyRepository
+from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
 
@@ -418,8 +423,18 @@ async def _drive_to_invoiced(
         json={
             "version": body["version"],
             "items": [
-                {"name": "A4 复印纸", "quantity": 10, "unit_price_fen": ITEM_UNIT_PRICE_FEN},
-                {"name": "订书机", "quantity": 2, "unit_price_fen": ITEM_UNIT_PRICE_FEN},
+                {
+                    "name": "A4 复印纸",
+                    "quantity": 10,
+                    "unit": "包",
+                    "unit_price_fen": ITEM_UNIT_PRICE_FEN,
+                },
+                {
+                    "name": "订书机",
+                    "quantity": 2,
+                    "unit": "台",
+                    "unit_price_fen": ITEM_UNIT_PRICE_FEN,
+                },
             ],
         },
     )
@@ -494,10 +509,16 @@ async def _drive_to_invoiced(
     }
 
 
-async def _create_payment(world: World, request_id: str, *, client: AsyncClient | None = None):
+async def _create_payment(
+    world: World,
+    request_id: str,
+    *,
+    client: AsyncClient | None = None,
+    key: str | None = None,
+):
     return await (client or world.finance).post(
         f"/api/v1/requests/{request_id}/payments",
-        headers={"Idempotency-Key": uuid.uuid4().hex},
+        headers={"Idempotency-Key": key or uuid.uuid4().hex},
     )
 
 
@@ -520,6 +541,199 @@ async def _close(world: World, request_id: str, version: int, *, client: AsyncCl
     return await (client or world.finance).post(
         f"/api/v1/requests/{request_id}/close", json={"version": version}
     )
+
+
+async def test_invoice_and_payment_writers_serialize_on_the_request_row(
+    world: World,
+) -> None:
+    driven = await _drive_to_invoiced(world)
+    request_id = uuid.UUID(driven["request_id"])
+    scope = RequestScope(sees_all=True)
+
+    first = SessionFactory()
+    second = SessionFactory()
+    try:
+        first_locked = await PurchaseRepository(first).lock_request(
+            request_id, scope=scope, actor_id=world.actors[0]
+        )
+        assert first_locked is not None
+        assert first_locked.status == RequestStatus.INVOICED.value
+
+        async def contend() -> PurchaseRequestRecord | None:
+            return await PurchaseRepository(second).lock_request(
+                request_id, scope=scope, actor_id=world.actors[0]
+            )
+
+        blocked = asyncio.create_task(contend())
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(blocked), timeout=0.2)
+        await first.rollback()
+        assert await asyncio.wait_for(blocked, timeout=2) is not None
+    finally:
+        await first.rollback()
+        await second.rollback()
+        await first.close()
+        await second.close()
+
+
+async def _stale_finance_context(
+    world: World, request_id: uuid.UUID
+) -> tuple[AsyncSession, uuid.UUID, uuid.UUID | None, int]:
+    """在一个独立会话里预读 INVOICED，模拟“拿到锁之前”的旧状态。"""
+    me = (await world.finance.get("/api/v1/auth/me")).json()
+    actor_id = uuid.UUID(me["id"])
+    department_id = uuid.UUID(me["department_id"]) if me.get("department_id") else None
+    session = SessionFactory()
+    stale = await PurchaseRepository(session).get_request(
+        request_id,
+        scope=RequestScope(sees_all=True),
+        actor_id=actor_id,
+    )
+    assert stale is not None
+    assert stale.status == RequestStatus.INVOICED.value
+    return session, actor_id, department_id, stale.version
+
+
+async def test_payment_committed_first_invalidates_void_lock_holder(
+    world: World,
+) -> None:
+    """付款先提交后，已经预读过 INVOICED 的作废会话必须重读到 PAID 并拒绝。"""
+    driven = await _drive_to_invoiced(world)
+    created = await _create_payment(world, driven["request_id"])
+    assert created.status_code == 201, created.text
+    payment = created.json()["payment"]
+
+    stale_session, actor_id, department_id, _ = await _stale_finance_context(
+        world, uuid.UUID(driven["request_id"])
+    )
+    session = stale_session
+    try:
+        paid = await _pay(world, payment["id"], created.json()["request_version"])
+        assert paid.status_code == 200, paid.text
+
+        invoices = (
+            await world.finance.get(
+                f"/api/v1/requests/{driven['request_id']}/invoices"
+            )
+        ).json()
+        invoice_id = uuid.UUID(invoices[0]["id"])
+        coordinator = build_settlement_coordinator(
+            session, claim_session_factory=SessionFactory
+        )
+        with pytest.raises(ConflictError):
+            await coordinator.void_invoice(
+                invoice_id=invoice_id,
+                actor_id=actor_id,
+                roles=[ROLE_FINANCE],
+                department_id=department_id,
+                reason="付款后不应允许作废",
+            )
+
+        after = (
+            await world.finance.get(
+                f"/api/v1/requests/{driven['request_id']}/invoices"
+            )
+        ).json()
+        assert next(row for row in after if row["id"] == str(invoice_id))["status"] == "ACTIVE"
+    finally:
+        await session.rollback()
+        await session.close()
+
+
+async def test_payment_committed_first_invalidates_add_invoice_lock_holder(
+    world: World,
+) -> None:
+    """付款先提交后，已经预读过 INVOICED 的补票会话不能再向 PAID 单补票。"""
+    driven = await _drive_to_invoiced(world)
+    created = await _create_payment(world, driven["request_id"])
+    payment = created.json()["payment"]
+
+    stale_session, actor_id, department_id, stale_version = await _stale_finance_context(
+        world, uuid.UUID(driven["request_id"])
+    )
+    session = stale_session
+    try:
+        paid = await _pay(world, payment["id"], created.json()["request_version"])
+        assert paid.status_code == 200, paid.text
+
+        coordinator = build_settlement_coordinator(
+            session, claim_session_factory=SessionFactory
+        )
+        with pytest.raises(ConflictError, match="不能登记发票"):
+            await coordinator.add_invoice(
+                request_id=uuid.UUID(driven["request_id"]),
+                actor_id=actor_id,
+                roles=[ROLE_FINANCE],
+                department_id=department_id,
+                supplier_id=uuid.UUID(driven["supplier"]["id"]),
+                invoice_no=_code("LATEINV"),
+                amount_fen=ORDER_AMOUNT_FEN,
+                tax_amount_fen=0,
+                issued_on=None,
+                attachment_id=None,
+                expected_version=stale_version,
+            )
+
+        listed = (
+            await world.finance.get(
+                f"/api/v1/requests/{driven['request_id']}/invoices"
+            )
+        ).json()
+        assert len(listed) == 1
+    finally:
+        await session.rollback()
+        await session.close()
+
+
+async def test_void_committed_first_invalidates_pay_lock_holder(
+    world: World,
+) -> None:
+    """作废先提交后，已经预读过 INVOICED 的付款会话仍必须按最新有效发票拒绝。"""
+    driven = await _drive_to_invoiced(world)
+    created = await _create_payment(world, driven["request_id"])
+    payment = created.json()["payment"]
+    invoices = (
+        await world.finance.get(
+            f"/api/v1/requests/{driven['request_id']}/invoices"
+        )
+    ).json()
+
+    stale_session, actor_id, department_id, stale_version = await _stale_finance_context(
+        world, uuid.UUID(driven["request_id"])
+    )
+    session = stale_session
+    try:
+        voided = await world.finance.post(
+            f"/api/v1/invoices/{invoices[0]['id']}/void",
+            json={"reason": "先作废，再尝试付款"},
+        )
+        assert voided.status_code == 200, voided.text
+
+        coordinator = build_settlement_coordinator(
+            session, claim_session_factory=SessionFactory
+        )
+        with pytest.raises(BusinessError, match="三单匹配未通过"):
+            await coordinator.pay(
+                payment_id=uuid.UUID(payment["id"]),
+                actor_id=actor_id,
+                roles=[ROLE_FINANCE],
+                department_id=department_id,
+                expected_version=stale_version,
+            )
+
+        current = (
+            await world.finance.get(
+                f"/api/v1/payments/{payment['id']}"
+            )
+        ).json()
+        assert current["status"] == "PENDING"
+        assert all(
+            kind not in {TX_SPEND, TX_RELEASE}
+            for kind, _ in await _transactions(driven["request_id"])
+        )
+    finally:
+        await session.rollback()
+        await session.close()
 
 
 # ================================================================ 1. 创建付款单
@@ -674,6 +888,16 @@ async def test_pay_settles_budget_and_releases_the_difference(world: World) -> N
     assert (TX_SPEND, ORDER_AMOUNT_FEN) in kinds
     assert (TX_RELEASE, REQUEST_AMOUNT_FEN - ORDER_AMOUNT_FEN) in kinds
 
+    evidence = (
+        await world.finance.get(f"/api/v1/requests/{request_id}/control-evidence")
+    ).json()
+    assert evidence["schema_version"] == "1.1"
+    assert evidence["record"]["sourcing"]["status"] == "OK"
+    assert evidence["record"]["sourcing"]["data"]["quotation_count"] == 1
+    assert evidence["record"]["fulfillment"]["status"] == "OK"
+    assert evidence["record"]["fulfillment"]["data"]["order"]["amount_fen"] == ORDER_AMOUNT_FEN
+    assert evidence["record"]["fulfillment"]["data"]["lines"][0]["unit"] == "包"
+
 
 async def test_pay_moves_status_and_writes_the_event(world: World) -> None:
     """付款把主单推到 `PAID`，事件里记下**实付与释放的差额两个数**。"""
@@ -727,6 +951,66 @@ async def test_pay_is_refused_when_the_match_fails(world: World) -> None:
             )
         ).one()
     assert status_after == "PENDING", "匹配没过不该把付款单标成已付"
+
+
+async def test_stale_payment_amount_is_refused_after_invoice_correction(
+    world: World,
+) -> None:
+    driven = await _drive_to_invoiced(world, invoice_amount_fen=30_000)
+    request_id = driven["request_id"]
+    supplier_id = driven["supplier"]["id"]
+    old = await _create_payment(world, request_id)
+    assert old.status_code == 201, old.text
+    old_payment_id = old.json()["payment"]["id"]
+
+    blocked = await _pay(world, old_payment_id, await _version(request_id))
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json()["error"]["code"] == "MATCH_FAILED"
+
+    invoices = (await world.finance.get(f"/api/v1/requests/{request_id}/invoices")).json()
+    voided = await world.finance.post(
+        f"/api/v1/invoices/{invoices[0]['id']}/void",
+        json={"reason": "金额录错"},
+    )
+    assert voided.status_code == 200, voided.text
+
+    replacement = await world.finance.post(
+        f"/api/v1/requests/{request_id}/invoices",
+        json={
+            "supplier_id": supplier_id,
+            "invoice_no": _code("INV-CORRECT"),
+            "amount_fen": ORDER_AMOUNT_FEN,
+            "tax_amount_fen": 0,
+            "issued_on": None,
+            "attachment_id": None,
+            "version": await _version(request_id),
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert replacement.status_code == 201, replacement.text
+
+    before = await _budget_numbers(world.budget_id)  # type: ignore[arg-type]
+    stale = await _pay(world, old_payment_id, await _version(request_id))
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "PAYMENT_AMOUNT_STALE"
+    assert (await _budget_numbers(world.budget_id)) == before  # type: ignore[arg-type]
+
+    failed = await world.finance.post(
+        f"/api/v1/payments/{old_payment_id}/fail",
+        json={"reason": "付款金额已过期，重新建单"},
+    )
+    assert failed.status_code == 200, failed.text
+
+    fresh = await _create_payment(world, request_id)
+    assert fresh.status_code == 201, fresh.text
+    assert fresh.json()["payment"]["attempt_no"] == 2
+    paid = await _pay(
+        world,
+        fresh.json()["payment"]["id"],
+        await _version(request_id),
+    )
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["amount_fen"] == ORDER_AMOUNT_FEN
 
 
 async def test_two_finance_users_paying_at_once_only_one_wins(world: World) -> None:
@@ -1320,3 +1604,295 @@ async def test_refund_requires_finance_role(world: World) -> None:
         world, driven["payment_id"], 1_000, client=world.requester
     )
     assert response.status_code == 403, response.text
+
+
+# ================================================================ 付款的幂等原子性（H-006）
+
+
+async def _payment_rows(request_id: str) -> int:
+    async with SessionFactory() as session:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(PaymentRecord)
+            .where(PaymentRecord.request_id == uuid.UUID(request_id))
+        )
+    return int(count or 0)
+
+
+async def test_create_payment_rolls_back_when_idempotency_completion_fails(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """**验收：幂等完成写入失败 → 付款单与事件一起回滚；同键重试可成功。**
+
+    这条用例直接撞 H-006 要关的窗口：业务已 flush、`COMPLETED` 还没写。
+    旧实现（`run`）先提交业务再回填，崩溃后重试会多建一张付款单；
+    改成 `run_atomic` 后，两件事只有一次提交机会。
+    """
+    driven = await _drive_to_invoiced(world)
+    request_id = driven["request_id"]
+    key = uuid.uuid4().hex
+
+    calls = 0
+    original = IdempotencyRepository.complete
+
+    async def fail_once(self, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("simulated idempotency completion failure")
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(IdempotencyRepository, "complete", fail_once)
+
+    with pytest.raises(RuntimeError, match="simulated idempotency completion failure"):
+        await _create_payment(world, request_id, key=key)
+
+    assert await _payment_rows(request_id) == 0, "业务必须随幂等完成失败一起回滚"
+    async with SessionFactory() as session:
+        event_types = list(
+            await session.scalars(
+                select(RequestEventRecord.event_type).where(
+                    RequestEventRecord.request_id == uuid.UUID(request_id)
+                )
+            )
+        )
+    assert "PAYMENT_CREATED" not in event_types
+
+    retry = await _create_payment(world, request_id, key=key)
+    assert retry.status_code == 201, retry.text
+    assert await _payment_rows(request_id) == 1
+
+
+async def test_create_payment_same_key_replays_without_second_row(world: World) -> None:
+    """**同键重放返回第一次的结果，库里只有一张付款单。**"""
+    driven = await _drive_to_invoiced(world)
+    request_id = driven["request_id"]
+    key = uuid.uuid4().hex
+
+    first = await _create_payment(world, request_id, key=key)
+    second = await _create_payment(world, request_id, key=key)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert first.json()["payment"]["id"] == second.json()["payment"]["id"]
+    assert await _payment_rows(request_id) == 1
+
+
+async def test_concurrent_same_payment_key_creates_once(world: World) -> None:
+    """**同键并发：一个 201、一个 409；重放 201；最终只有一张付款单。**"""
+    driven = await _drive_to_invoiced(world)
+    request_id = driven["request_id"]
+    key = uuid.uuid4().hex
+
+    responses = await asyncio.gather(
+        _create_payment(world, request_id, key=key),
+        _create_payment(world, request_id, key=key),
+    )
+    assert sorted(response.status_code for response in responses) == [201, 409]
+
+    replay = await _create_payment(world, request_id, key=key)
+    assert replay.status_code == 201, replay.text
+    assert await _payment_rows(request_id) == 1
+
+
+async def _six_computer_case_to_received(world: World, label: str) -> dict:
+    """计划中的六台电脑案例：3 家报价、非最低价定标、下单并整单收货。"""
+    assert world.budget_id is not None
+    async with SessionFactory() as session:
+        await session.execute(
+            update(BudgetRecord)
+            .where(BudgetRecord.id == world.budget_id)
+            .values(
+                amount_total=20_000_000,
+                version=BudgetRecord.version + 1,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+
+    draft = await world.requester.post(
+        "/api/v1/requests",
+        json={
+            "category_id": world.category["id"],
+            "title": f"六台电脑-{label}",
+            "needed_on": "2026-12-20",
+            "form_data": {},
+        },
+    )
+    assert draft.status_code == 201, draft.text
+    request = draft.json()
+    world.requests.append(uuid.UUID(request["id"]))
+
+    items = await world.requester.put(
+        f"/api/v1/requests/{request['id']}/items",
+        json={
+            "version": request["version"],
+            "items": [
+                {
+                    "name": "笔记本电脑",
+                    "spec": "i7/32G",
+                    "quantity": 6,
+                    "unit": "台",
+                    "unit_price_fen": 1_000_000,
+                }
+            ],
+        },
+    )
+    assert items.status_code == 200, items.text
+    submitted = await world.requester.post(
+        f"/api/v1/requests/{request['id']}/submit",
+        json={"version": items.json()["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert submitted.status_code == 200, submitted.text
+    await _approve_my_level(world.manager, request["id"])
+    await _approve_my_level(world.head, request["id"])
+
+    suppliers = [await world.add_supplier(f"{label}-{index}") for index in range(3)]
+    for supplier, unit_price in zip(
+        suppliers, [983_500, 966_800, 950_000], strict=True
+    ):
+        quoted = await world.procurement.post(
+            f"/api/v1/requests/{request['id']}/quotations",
+            json={"supplier_id": supplier["id"], "amount_fen": unit_price},
+        )
+        assert quoted.status_code == 201, quoted.text
+
+    awarded = await world.procurement.post(
+        f"/api/v1/requests/{request['id']}/award",
+        json={
+            "supplier_id": suppliers[1]["id"],
+            "version": await _version(request["id"]),
+            "selection_reason": "交付周期与质保更符合需求。",
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert awarded.status_code == 200, awarded.text
+    assert awarded.json()["deal_unit_price_fen"] == 966_800
+
+    placed = await world.procurement.post(
+        f"/api/v1/requests/{request['id']}/orders",
+        json={"version": await _version(request["id"]), "promised_on": "2026-12-15"},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert placed.status_code == 201, placed.text
+    assert placed.json()["order"]["amount_fen"] == 5_800_800
+    assert placed.json()["lines"][0]["unit"] == "台"
+
+    received = await world.receiver.post(
+        f"/api/v1/requests/{request['id']}/receipts",
+        json={
+            "accepted": {
+                placed.json()["lines"][0]["id"]: 6,
+            },
+            "note": "六台全部验收",
+            "version": await _version(request["id"]),
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert received.status_code == 201, received.text
+    return {
+        "request_id": request["id"],
+        "supplier_id": suppliers[1]["id"],
+        "order": placed.json()["order"],
+    }
+
+
+async def test_six_computer_normal_chain(world: World) -> None:
+    case = await _six_computer_case_to_received(world, "正常")
+    request_id = case["request_id"]
+    invoice = await world.finance.post(
+        f"/api/v1/requests/{request_id}/invoices",
+        json={
+            "supplier_id": case["supplier_id"],
+            "invoice_no": _code("INV-NORMAL"),
+            "amount_fen": 5_750_000,
+            "tax_amount_fen": 0,
+            "issued_on": None,
+            "attachment_id": None,
+            "version": await _version(request_id),
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert invoice.status_code == 201, invoice.text
+
+    payment = await _create_payment(world, request_id)
+    assert payment.status_code == 201, payment.text
+    paid = await _pay(
+        world, payment.json()["payment"]["id"], await _version(request_id)
+    )
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["amount_fen"] == 5_750_000
+    assert paid.json()["released_fen"] == 250_000
+
+    evidence = (
+        await world.finance.get(f"/api/v1/requests/{request_id}/control-evidence")
+    ).json()
+    assert evidence["schema_version"] == "1.1"
+    assert evidence["record"]["sourcing"]["data"]["selected"]["selection_reason"] == (
+        "交付周期与质保更符合需求。"
+    )
+    assert evidence["record"]["fulfillment"]["data"]["order"]["amount_fen"] == 5_800_800
+    assert evidence["record"]["fulfillment"]["data"]["order"]["promised_on"] == "2026-12-15"
+    assert evidence["record"]["fulfillment"]["data"]["lines"][0]["unit"] == "台"
+
+
+async def test_six_computer_invoice_correction_chain(world: World) -> None:
+    case = await _six_computer_case_to_received(world, "异常")
+    request_id = case["request_id"]
+
+    wrong = await world.finance.post(
+        f"/api/v1/requests/{request_id}/invoices",
+        json={
+            "supplier_id": case["supplier_id"],
+            "invoice_no": _code("INV-WRONG"),
+            "amount_fen": 6_200_000,
+            "tax_amount_fen": 0,
+            "issued_on": None,
+            "attachment_id": None,
+            "version": await _version(request_id),
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert wrong.status_code == 201, wrong.text
+    old = await _create_payment(world, request_id)
+    old_id = old.json()["payment"]["id"]
+    blocked = await _pay(world, old_id, await _version(request_id))
+    assert blocked.status_code == 422
+    assert blocked.json()["error"]["code"] == "MATCH_FAILED"
+
+    voided = await world.finance.post(
+        f"/api/v1/invoices/{wrong.json()['invoice']['id']}/void",
+        json={"reason": "金额录错"},
+    )
+    assert voided.status_code == 200, voided.text
+    replacement = await world.finance.post(
+        f"/api/v1/requests/{request_id}/invoices",
+        json={
+            "supplier_id": case["supplier_id"],
+            "invoice_no": _code("INV-RIGHT"),
+            "amount_fen": 5_750_000,
+            "tax_amount_fen": 0,
+            "issued_on": None,
+            "attachment_id": None,
+            "version": await _version(request_id),
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert replacement.status_code == 201, replacement.text
+
+    stale = await _pay(world, old_id, await _version(request_id))
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "PAYMENT_AMOUNT_STALE"
+    failed = await world.finance.post(
+        f"/api/v1/payments/{old_id}/fail",
+        json={"reason": "旧金额失效，重新建单"},
+    )
+    assert failed.status_code == 200, failed.text
+    fresh = await _create_payment(world, request_id)
+    paid = await _pay(
+        world, fresh.json()["payment"]["id"], await _version(request_id)
+    )
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["amount_fen"] == 5_750_000
