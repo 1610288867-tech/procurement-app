@@ -9,9 +9,9 @@
     引擎没跑就启动它并等它就绪，然后 docker compose up -d 起数据库，
     最后等到容器 healthy 才返回。
 
-    加 -WithApi / -WithFrontend 会顺便把后端 / 前端也拉起来。
+    加 -WithApi / -WithFrontend 会顺便把应用进程也拉起来。
     **这部分逻辑只有一份，在 start.ps1 里** —— 本脚本只做转发，
-    所以也会一并得到"等到就绪 + 检查数据库连接"。
+    所以也会一并得到"等到就绪 + 检查数据库连接"。应用镜像不在这里构建。
 
 .PARAMETER TimeoutSeconds
     等待 Docker 引擎 / 数据库就绪的上限秒数，默认 180。
@@ -119,16 +119,13 @@ if (Test-DockerEngine) {
 # 通过仓库根目录的薄封装起库，与 README 里的命令走同一条路径
 Push-Location $repoRoot
 try {
-    # migrate 与 api 是两个独立镜像。只更新 api 会在迁移变更后留下旧
-    # migrate 镜像，表现为 Can't locate revision identified by '<新的 head>'。
-    docker compose build migrate api
-    if ($LASTEXITCODE -ne 0) { throw "api/migrate 镜像构建失败。" }
-
-    docker compose up -d
+    # 只处理基础设施。全容器启动/迁移走 RUNBOOK 1.5 的
+    # docker compose up -d --build；本机应用进程由 start.ps1 启动。
+    docker compose up -d db
     if ($LASTEXITCODE -ne 0) {
-        # 失败原因通常只在 migrate 容器日志里；先打出来，避免只看到 exit 255。
-        docker compose logs --no-color --tail 200 migrate
-        throw "docker compose up 失败。"
+        # 失败原因通常在 db 容器日志里；先打出来，避免只看到简短报错。
+        docker compose logs --no-color --tail 200 db
+        throw "数据库容器启动失败。"
     }
 } finally {
     Pop-Location

@@ -66,32 +66,6 @@ function Test-PortBusy {
     return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
 }
 
-function Test-ComposeWebOnPort {
-    <#
-        区分两种 5173：
-        1) 本地 Vite：源码热更新，跳过即可。
-        2) procurement-web-1：Docker 镜像是构建时源码快照，必须重建后再重建容器。
-           否则 start.ps1 会把"端口被旧镜像占用"误判成"前端已经在跑"。
-    #>
-    param([Parameter(Mandatory)][int]$Port)
-    $line = docker ps --filter 'name=procurement-web-1' --format '{{.Names}} {{.Ports}}' 2>$null
-    return ($LASTEXITCODE -eq 0 -and $line -match [regex]::Escape(":$Port->"))
-}
-
-function Update-ComposeWebImage {
-    Write-Host "      5173 由 procurement-web-1 占用；重建 web 镜像并更新容器…"
-    Push-Location $repoRoot
-    try {
-        docker compose build web
-        if ($LASTEXITCODE -ne 0) { throw "web 镜像构建失败。" }
-
-        docker compose up -d --no-deps web
-        if ($LASTEXITCODE -ne 0) { throw "web 容器更新失败。" }
-    } finally {
-        Pop-Location
-    }
-}
-
 function Start-InNewWindow {
     <#
         在新窗口里跑一个脚本（后端 / 前端）。
@@ -114,54 +88,51 @@ function Start-InNewWindow {
 }
 
 function Wait-HttpOk {
-    param([Parameter(Mandatory)][string]$Url)
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][ValidateSet('Api', 'Web')][string]$Service
+    )
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        if (Test-HttpResponding -Url $Url) { return $true }
+        if (Test-ServiceResponding -Url $Url -Service $Service) { return $true }
         Start-Sleep -Milliseconds 500
     }
     return $false
 }
 
-function Test-HttpResponding {
+function Test-ServiceResponding {
     <#
-        探测一次"这个地址有没有 HTTP 服务在应答"。
+        探测一次"这个地址是不是预期服务"。
 
         **不要用 -SkipHttpErrorCheck** —— 那是 PowerShell 7 才有的参数。
         在 Windows PowerShell 5.1 下它会直接报"找不到参数"，又被 catch 吞掉，
         于是探测永远失败：表现为等满 60 秒后假报"未就绪"，而服务其实是好的（实测踩过）。
 
-        5.1 的兼容做法：4xx/5xx 会抛异常，但**抛异常本身就说明服务在监听**，
-        从异常里把状态码取出来判断即可 —— 那和"连接被拒绝"是两回事。
+        5.1 的兼容做法：非 2xx 会抛异常；catch 统一按未就绪处理，
+        不再把"有服务监听"误判成"预期服务已可用"。
     #>
-    param([Parameter(Mandatory)][string]$Url)
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][ValidateSet('Api', 'Web')][string]$Service
+    )
     try {
         # -UseBasicParsing：5.1 上没有它会去依赖 IE 引擎，可能直接报错；
         # PowerShell 7 也接受这个参数（只为向后兼容而保留）。
         $response = Invoke-WebRequest -Uri $Url -TimeoutSec 3 -UseBasicParsing
-        return ($response.StatusCode -lt 500)
-    } catch {
-        $status = Get-HttpStatusCode -ErrorRecord $_
-        if ($null -eq $status) { return $false }
-        return ($status -lt 500)
-    }
-}
+        if ($response.StatusCode -lt 200 -or $response.StatusCode -ge 300) {
+            return $false
+        }
+        if ($Service -eq 'Api') {
+            $payload = [string]$response.Content | ConvertFrom-Json
+            return ($payload.status -eq 'ok')
+        }
 
-function Get-HttpStatusCode {
-    <#
-        从 Invoke-WebRequest 抛出的异常里取 HTTP 状态码；取不到返回 $null。
-
-        "取不到"= 连接被拒 / DNS 失败 / 超时 —— 那才是真的没起来。
-        注意别写成 [int]$null：PowerShell 里 [int]$null 等于 0，
-        0 比 500 小，会把"连不上"误判成"已就绪"。
-    #>
-    param([Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$ErrorRecord)
-    try {
-        $response = $ErrorRecord.Exception.Response
-        if ($null -eq $response -or $null -eq $response.StatusCode) { return $null }
-        return [int]$response.StatusCode
+        # 根路径只认两个稳定 HTML 标记：开发版与 nginx 构建版都保留它们。
+        # 这能区分前端页面和占住 5173 的 JSON/其他 HTTP 服务。
+        $html = [string]$response.Content
+        return ($html -match 'id="root"' -or $html -match '企业采购审批系统')
     } catch {
-        return $null
+        return $false
     }
 }
 
@@ -176,17 +147,21 @@ try {
 }
 
 if (-not $dbHealthy) {
-    Write-Warning "数据库容器 $container 不是 healthy（可能 Docker 没启动）。"
-    Write-Warning "先跑一次：.\scripts\dev-up.ps1"
-    Write-Warning "仍然继续启动前后端，但后端会连不上库。"
+    Write-Error "数据库容器 $container 未就绪。先执行 .\scripts\dev-up.ps1。"
     Write-Host ""
+    exit 1
 }
 
 # ---- 启动后端 ----
 
 if ($startApi) {
     if (Test-PortBusy -Port $apiPort) {
-        Write-Host "[1/2] 后端已在 $apiPort 运行，跳过"
+        if (Test-ServiceResponding -Url "http://127.0.0.1:$apiPort/health/live" -Service 'Api') {
+            Write-Host "[1/2] 后端已在 $apiPort 运行，跳过"
+        } else {
+            Write-Error "端口 $apiPort 已被非后端服务占用；请先停止该服务。"
+            exit 1
+        }
     } else {
         Start-InNewWindow -Script 'run-api.ps1'
         Write-Host "[1/2] 后端已在新窗口启动（uvicorn --reload）"
@@ -197,12 +172,11 @@ if ($startApi) {
 
 if ($startWeb) {
     if (Test-PortBusy -Port $webPort) {
-        if (Test-ComposeWebOnPort -Port $webPort) {
-            Write-Host "[2/2] 前端 5173 由 web 容器占用，先同步最新源码"
-            Update-ComposeWebImage
-            Write-Host "[2/2] 前端容器已按最新源码更新"
-        } else {
+        if (Test-ServiceResponding -Url "http://localhost:$webPort/" -Service 'Web') {
             Write-Host "[2/2] 前端已在 $webPort 运行，跳过"
+        } else {
+            Write-Error "端口 $webPort 已被非前端服务占用；请先停止该服务。"
+            exit 1
         }
     } else {
         Start-InNewWindow -Script 'run-web.ps1'
@@ -221,10 +195,10 @@ if ($SkipWait) {
 Write-Host ""
 Write-Host "等待就绪（最多 $TimeoutSeconds 秒）…"
 
-$apiOk = if ($startApi) { Wait-HttpOk -Url "http://127.0.0.1:$apiPort/health/live" } else { $null }
+$apiOk = if ($startApi) { Wait-HttpOk -Url "http://127.0.0.1:$apiPort/health/live" -Service 'Api' } else { $null }
 # 前端必须用 localhost 而不是 127.0.0.1：Vite 默认只监听 IPv6 的 ::1，
 # 用 IPv4 地址探测会一直失败（实测踩过）。
-$webOk = if ($startWeb) { Wait-HttpOk -Url "http://localhost:$webPort/" } else { $null }
+$webOk = if ($startWeb) { Wait-HttpOk -Url "http://localhost:$webPort/" -Service 'Web' } else { $null }
 
 Write-Host ""
 if ($startApi) {
@@ -239,17 +213,29 @@ if ($startWeb) {
 # ---- 后端对数据库的真实就绪状态 ----
 
 # 数据库就绪只有在真的起了后端、且后端活着时才查得到
+$requestedServicesOk = $true
+if ($startApi -and -not $apiOk) { $requestedServicesOk = $false }
+if ($startWeb -and -not $webOk) { $requestedServicesOk = $false }
+$readyOk = $true
 if ($startApi -and $apiOk) {
     try {
         $ready = Invoke-RestMethod -Uri "http://127.0.0.1:$apiPort/health/ready" -TimeoutSec 5
         Write-Host "  数据库连接 ${container} 对应的库          [$($ready.database)]"
         if ($ready.database -ne 'up') {
+            $readyOk = $false
             Write-Host ""
-            Write-Host "  数据库不可用 —— 跑一次 .\scripts\dev-up.ps1 再刷新页面。"
+            Write-Host "  数据库不可用 —— 跑一次 .\scripts\dev-up.ps1 后重试。"
         }
     } catch {
+        $readyOk = $false
         Write-Host "  数据库连接                               [检查失败：$($_.Exception.Message)]"
     }
+}
+
+if (-not ($requestedServicesOk -and $readyOk)) {
+    Write-Host ""
+    Write-Error "启动失败：请求的服务未全部就绪。"
+    exit 1
 }
 
 Write-Host ""
