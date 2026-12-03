@@ -58,10 +58,12 @@
    - **第 0 步 ✅ 完成**：REQUIREMENTS 阶段二对齐 + 可达性遗留行移除；RISKS/RUNBOOK 按性质记账（沙箱 TEMP、WAL PANIC、归档卡死修复）；`.vitest` 已 ignore、`frontend/public/favicon.svg` 核对为自有图标保留入库；`D:\procurement-app_next` 已删；改动按七组提交完毕（07424c3 → 94c4090，共 8 个本地提交，**未推送**）；提交态完整回归退出码 0（14:56 实测）。
    - **附带修复 ✅**：C3 根因（预算列表排序 year+随机 uuid）修复；浏览器自检 C3/C9/A7 三处弱断言改按行（toast 先于 refetch 落地会假通过，实测踩到）；WAL 归档器自迁移起被旧 timeline 段+陈旧 `.ready` 卡死，已修复并恢复推进（`data/archive/premigration/` 存旧段，950 个积压 `.ready` 随 60s 超时逐步排干）。
    - **第 1 步 ✅ 完成（fbefaf2，12-03）**：import-linter 2.17 装通（默认索引直连会挂死，走清华源 + 离线 wheel 方案）；基线绿（182 文件/1066 依赖，domain 契约 KEPT）；必然违约样本探针 `scripts/import_linter_probe.py` PASS；lock 钉版 import-linter==2.17；CI 后端作业 mypy 后加 `lint-imports`；RUNBOOK 2.3.1 记录用法与 GBK 编码坑（INI 必须纯 ASCII）。
-   - **第 2 步 ✅ 完成（12-03）**：端口审计结论 = 全部 84 个端口方法 Protocol/View 隔离、零 ORM/Session 泄漏（分类：已隔离，保持不变，不机械复制 DTO）；补行为证据 `tests/test_port_isolation.py`（Session 关闭后创建/列表返回值读全部协议字段零语句，2 passed）；查询数不随明细增长已有 test_query_plans 证据。第 3-5 步未启动：OpenAPI 逐域切换 → 焦点环浏览器自验 → Next.js 试点。
+   - **第 2 步 ✅ 完成（12-03）**：端口审计结论 = 全部 84 个端口方法 Protocol/View 隔离、零 ORM/Session 泄漏（分类：已隔离，保持不变，不机械复制 DTO）；补行为证据 `tests/test_port_isolation.py`（Session 关闭后创建/列表返回值读全部协议字段零语句，2 passed）；查询数不随明细增长已有 test_query_plans 证据。
+   - **第 3 步 🔶 批次 1/5 完成（a96cb58 + 8f2f016 + 回归退出码 0，12-03）**：Catalog/Budgets 类型改由生成供给；后端契约同步收紧（version 必填、kind Literal、approval_policy 结构化、parent_id 必填可空、看板行补真实 version）；tracking 入约（78 路径/89 操作）。⚠️ 运维事实：回合长空闲会回收 DSH 后台作业——Ollama 改为脱离会话的独立进程启动。
+   - **批次 2（Requests/Approvals）审计结论（已盘点，待实施）**：手写侧有精确词表（RequestStatus 12 值、RequestUrgency、ApprovalTaskStatus 5 值、ApprovalMode、AttachmentKind、ApprovalRole），生成侧全是裸 string——根因是后端响应模型用 str。需先收紧 requests.py/approvals.py/attachments 的响应模型（status/urgency/mode/role/kind Literal、可空字段必填化），再 export+regen，然后把 PurchaseRequest/PurchaseItem/RequestEvent/RequestDetail/Attachment/ApprovalTask/RequestSummary/TodoItem/TaskDetail/ApprovalFlow/DecisionResult 换成生成别名（ItemInput≈ItemIn）。批次 3-5 与第 4-5 步未启动。
 1. **阶段二已完成（2026-12-03）**：阻断解除 + 完整 14 步回归退出码 0；复盘见 [PROGRESS.md](PROGRESS.md)。
 2. 用户侧待办：按 [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md) 做人工判定（自动化证据已在 `browser-screenshots/焦点环/`）。
-3. 未提交：阶段一+二全部改动在工作树，等待用户验收后决定提交/推送。
+3. 提交基线：阶段一+二已分组提交（`07424c3` → `8f2f016`，12 个本地提交，**未推送**——推送等用户指示）。
 
 ## 五、运行与证据入口
 
