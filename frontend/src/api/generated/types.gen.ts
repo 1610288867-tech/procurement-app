@@ -311,7 +311,7 @@ export type ApprovalStepPreviewOut = {
     /**
      * Mode
      */
-    mode: string;
+    mode: 'SINGLE' | 'ALL';
     /**
      * Order
      */
@@ -327,11 +327,11 @@ export type ApprovalStepPreviewOut = {
     /**
      * Role
      */
-    role: string;
+    role: 'DEPT_MANAGER' | 'DEPT_HEAD' | 'PROCUREMENT' | 'FINANCE' | 'GM';
     /**
      * Source
      */
-    source: string;
+    source: 'POLICY' | 'URGENCY';
 };
 
 /**
@@ -468,7 +468,7 @@ export type AttachmentOut = {
     /**
      * Kind
      */
-    kind: string;
+    kind: 'QUOTATION' | 'CONTRACT' | 'INVOICE' | 'RECEIPT' | 'OTHER';
     /**
      * Original Filename
      */
@@ -1245,11 +1245,8 @@ export type DecisionOut = {
     /**
      * Flow Status
      */
-    flow_status: string;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    flow_status: 'RUNNING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+    request_status: RequestStatus;
     /**
      * Step Completed
      */
@@ -1526,10 +1523,7 @@ export type EventOut = {
      * Event Type
      */
     event_type: string;
-    /**
-     * From Status
-     */
-    from_status?: string | null;
+    from_status?: RequestStatus | null;
     /**
      * Id
      */
@@ -1540,10 +1534,7 @@ export type EventOut = {
     payload?: {
         [key: string]: unknown;
     };
-    /**
-     * To Status
-     */
-    to_status?: string | null;
+    to_status?: RequestStatus | null;
 };
 
 /**
@@ -1589,7 +1580,7 @@ export type FlowOut = {
     /**
      * Status
      */
-    status: string;
+    status: 'RUNNING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
     /**
      * Steps
      */
@@ -2653,10 +2644,7 @@ export type RequestOut = {
      * Requester Id
      */
     requester_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Submitted At
      */
@@ -2672,7 +2660,7 @@ export type RequestOut = {
     /**
      * Urgency
      */
-    urgency: string;
+    urgency: 'NORMAL' | 'URGENT';
     /**
      * Version
      */
@@ -2734,6 +2722,17 @@ export type RequestPatchIn = {
      */
     version: number;
 };
+
+/**
+ * RequestStatus
+ *
+ * 主单状态。
+ *
+ * 用 `StrEnum` 而不是普通 `Enum`：它的成员**本身就是 str**，
+ * 直接进 SQL 参数、直接做 JSON 字段都不用再 `.value` 一次，
+ * 少一层转换就少一处写错的机会。
+ */
+export type RequestStatus = 'DRAFT' | 'IN_APPROVAL' | 'DISCARDED' | 'WITHDRAWN' | 'SOURCING' | 'REJECTED' | 'AWARDED' | 'ORDERED' | 'RECEIVED' | 'INVOICED' | 'PAID' | 'CLOSED';
 
 /**
  * SessionOut
@@ -3053,7 +3052,7 @@ export type TaskOut = {
     /**
      * Mode
      */
-    mode: string;
+    mode: 'SINGLE' | 'ALL';
     /**
      * Request Id
      */
@@ -3061,11 +3060,11 @@ export type TaskOut = {
     /**
      * Role
      */
-    role: string;
+    role: 'DEPT_MANAGER' | 'DEPT_HEAD' | 'PROCUREMENT' | 'FINANCE' | 'GM';
     /**
      * Status
      */
-    status: string;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SKIPPED' | 'CANCELLED';
     /**
      * Step Order
      */
@@ -3260,10 +3259,7 @@ export type AppBoundariesHttpApprovalsRequestSummaryOut = {
      * Requester Id
      */
     requester_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Submitted At
      */
@@ -3275,7 +3271,7 @@ export type AppBoundariesHttpApprovalsRequestSummaryOut = {
     /**
      * Urgency
      */
-    urgency: string;
+    urgency: 'NORMAL' | 'URGENT';
 };
 
 /**

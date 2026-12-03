@@ -127,7 +127,7 @@ function TodoCard({
   todoTotal: number;
   todoItems: {
     task: { id: string };
-    request: { title: string; amount_total_fen: number; submitted_at: string | null };
+    request: { title: string; amount_total_fen: number; submitted_at?: string | null };
   }[];
   todoAmountShown: number;
   todoAmountLabel: string;

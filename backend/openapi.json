@@ -515,6 +515,10 @@
             "title": "Clause Key"
           },
           "mode": {
+            "enum": [
+              "SINGLE",
+              "ALL"
+            ],
             "title": "Mode",
             "type": "string"
           },
@@ -531,10 +535,21 @@
             "type": "string"
           },
           "role": {
+            "enum": [
+              "DEPT_MANAGER",
+              "DEPT_HEAD",
+              "PROCUREMENT",
+              "FINANCE",
+              "GM"
+            ],
             "title": "Role",
             "type": "string"
           },
           "source": {
+            "enum": [
+              "POLICY",
+              "URGENCY"
+            ],
             "title": "Source",
             "type": "string"
           }
@@ -797,6 +812,13 @@
             "type": "string"
           },
           "kind": {
+            "enum": [
+              "QUOTATION",
+              "CONTRACT",
+              "INVOICE",
+              "RECEIPT",
+              "OTHER"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -1921,12 +1943,17 @@
             "title": "Current Step Order"
           },
           "flow_status": {
+            "enum": [
+              "RUNNING",
+              "APPROVED",
+              "REJECTED",
+              "CANCELLED"
+            ],
             "title": "Flow Status",
             "type": "string"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "step_completed": {
             "anyOf": [
@@ -2367,13 +2394,12 @@
           "from_status": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/RequestStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "From Status"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -2388,13 +2414,12 @@
           "to_status": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/RequestStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "To Status"
+            ]
           }
         },
         "required": [
@@ -2459,6 +2484,12 @@
             "type": "string"
           },
           "status": {
+            "enum": [
+              "RUNNING",
+              "APPROVED",
+              "REJECTED",
+              "CANCELLED"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -4135,8 +4166,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "submitted_at": {
             "anyOf": [
@@ -4160,6 +4190,10 @@
             "type": "string"
           },
           "urgency": {
+            "enum": [
+              "NORMAL",
+              "URGENT"
+            ],
             "title": "Urgency",
             "type": "string"
           },
@@ -4296,6 +4330,25 @@
         ],
         "title": "RequestPatchIn",
         "type": "object"
+      },
+      "RequestStatus": {
+        "description": "主单状态。\n\n用 `StrEnum` 而不是普通 `Enum`：它的成员**本身就是 str**，\n直接进 SQL 参数、直接做 JSON 字段都不用再 `.value` 一次，\n少一层转换就少一处写错的机会。",
+        "enum": [
+          "DRAFT",
+          "IN_APPROVAL",
+          "DISCARDED",
+          "WITHDRAWN",
+          "SOURCING",
+          "REJECTED",
+          "AWARDED",
+          "ORDERED",
+          "RECEIVED",
+          "INVOICED",
+          "PAID",
+          "CLOSED"
+        ],
+        "title": "RequestStatus",
+        "type": "string"
       },
       "SessionOut": {
         "properties": {
@@ -4821,6 +4874,10 @@
             "type": "string"
           },
           "mode": {
+            "enum": [
+              "SINGLE",
+              "ALL"
+            ],
             "title": "Mode",
             "type": "string"
           },
@@ -4830,10 +4887,24 @@
             "type": "string"
           },
           "role": {
+            "enum": [
+              "DEPT_MANAGER",
+              "DEPT_HEAD",
+              "PROCUREMENT",
+              "FINANCE",
+              "GM"
+            ],
             "title": "Role",
             "type": "string"
           },
           "status": {
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SKIPPED",
+              "CANCELLED"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -5141,8 +5212,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "submitted_at": {
             "anyOf": [
@@ -5161,6 +5231,10 @@
             "type": "string"
           },
           "urgency": {
+            "enum": [
+              "NORMAL",
+              "URGENT"
+            ],
             "title": "Urgency",
             "type": "string"
           }

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal, cast
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Response, UploadFile
@@ -51,7 +51,7 @@ class AttachmentOut(BaseModel):
 
     id: uuid.UUID
     request_id: uuid.UUID
-    kind: str
+    kind: Literal["QUOTATION", "CONTRACT", "INVOICE", "RECEIPT", "OTHER"]
     original_filename: str
     content_type: str
     size_bytes: int
@@ -64,7 +64,7 @@ class AttachmentOut(BaseModel):
         return cls(
             id=view.id,
             request_id=view.request_id,
-            kind=view.kind,
+            kind=cast(Literal["QUOTATION", "CONTRACT", "INVOICE", "RECEIPT", "OTHER"], view.kind),  # 入库时已按词表校验
             original_filename=view.original_filename,
             content_type=view.content_type,
             size_bytes=view.size_bytes,

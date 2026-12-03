@@ -345,13 +345,29 @@ export type Account = {
  *  不再靠人眼对字段 —— 这是契约改造后第一个改由契约供给的类型（2026-12）。
  *  名字保持 `Supplier`，页面导入处一行不用动。 */
 import type {
+  AppBoundariesHttpApprovalsRequestSummaryOut,
   ApprovalStepIn,
+  ApprovalStepPreviewOut,
+  AttachmentOut,
   BudgetBoardOut,
   BudgetOut,
+  BudgetPreviewOut,
   BudgetTransactionOut,
   CategoryOut,
+  DecisionOut,
   DepartmentOut,
+  EventOut,
+  FlowOut,
+  ItemIn,
+  ItemOut,
+  RequestDetailOut,
+  RequestOut,
+  SubmissionIssueOut,
+  SubmissionPreviewOut,
   SupplierOut,
+  TaskDetailOut,
+  TaskOut,
+  TodoItemOut,
 } from "./generated/types.gen";
 
 export type Supplier = SupplierOut;
@@ -416,53 +432,16 @@ export type RequestStatus =
 
 export type RequestUrgency = "NORMAL" | "URGENT";
 
-/** 申请主单。金额一律「分」—— 名字里带 _fen，界面上的「元」只在 money.ts 换算。 */
-export type PurchaseRequest = {
-  id: string;
-  code: string;
-  requester_id: string;
-  department_id: string;
-  category_id: string;
-  title: string;
-  reason: string | null;
-  amount_total_fen: number;
-  urgency: RequestUrgency;
-  status: RequestStatus;
-  version: number;
-  form_data: Record<string, unknown>;
-  needed_on: string | null;
-  created_at: string;
-  updated_at: string;
-  submitted_at: string | null;
-  closed_at: string | null;
-};
+/** 申请主单/明细/事件/详情：类型改由 OpenAPI 生成供给（2026-12-03 批次 2）。
+ *  金额一律「分」—— 名字里带 _fen，界面上的「元」只在 money.ts 换算。
+ *  status/urgency 的字面量联合来自后端 Literal 收紧后的生成结果。 */
+export type PurchaseRequest = RequestOut;
 
-export type PurchaseItem = {
-  id: string;
-  line_no: number;
-  name: string;
-  spec: string | null;
-  quantity: number;
-  unit: string | null;
-  unit_price_fen: number;
-  amount_fen: number;
-};
+export type PurchaseItem = ItemOut;
 
-export type RequestEvent = {
-  id: string;
-  event_type: string;
-  from_status: RequestStatus | null;
-  to_status: RequestStatus | null;
-  actor_id: string;
-  payload: Record<string, unknown>;
-  created_at: string;
-};
+export type RequestEvent = EventOut;
 
-export type RequestDetail = {
-  request: PurchaseRequest;
-  items: PurchaseItem[];
-  timeline: RequestEvent[];
-};
+export type RequestDetail = RequestDetailOut;
 
 // ------------------------------------------------ 附件（M9）
 
@@ -488,26 +467,9 @@ export const ATTACHMENT_KIND_LABEL: Record<AttachmentKind, string> = {
  * 磁盘上的文件名由服务端生成（UUID），与 `original_filename` 无关 ——
  * 后者只用来显示。
  */
-export type Attachment = {
-  id: string;
-  request_id: string;
-  kind: AttachmentKind;
-  original_filename: string;
-  content_type: string;
-  size_bytes: number;
-  sha256: string;
-  uploaded_by: string;
-  created_at: string;
-};
+export type Attachment = AttachmentOut;
 
-export type ItemInput = {
-  name: string;
-  spec?: string | null;
-  quantity: number;
-  unit: string;
-  /** 单价，单位：分（界面填「元」，由 money.ts 换算） */
-  unit_price_fen: number;
-};
+export type ItemInput = ItemIn;
 
 // ------------------------------------------------ 审批（M6）
 
@@ -526,111 +488,30 @@ export type ApprovalTaskStatus =
 
 export type ApprovalMode = "SINGLE" | "ALL";
 
-export type ApprovalTask = {
-  id: string;
-  request_id: string;
-  step_order: number;
-  role: ApprovalRole;
-  mode: ApprovalMode;
-  status: ApprovalTaskStatus;
-  /** NULL = 未认领（只有或签会这样）；会签在建任务时就预分配 */
-  assignee_id: string | null;
-  decided_by: string | null;
-  decided_at: string | null;
-  comment: string | null;
-  version: number;
-  created_at: string;
-};
+export type ApprovalTask = TaskOut;
 
-/** 待办列表里的申请摘要（金额、申请人、品类一次 JOIN 带出）。 */
-export type RequestSummary = {
-  id: string;
-  code: string;
-  title: string;
-  requester_id: string;
-  category_id: string;
-  category_name: string;
-  amount_total_fen: number;
-  urgency: RequestUrgency;
-  status: RequestStatus;
-  submitted_at: string | null;
-};
+/** 待办列表里的申请摘要（金额、申请人、品类一次 JOIN 带出）——契约供给（批次 2）。 */
+export type RequestSummary = AppBoundariesHttpApprovalsRequestSummaryOut;
 
-export type TodoItem = { task: ApprovalTask; request: RequestSummary };
+export type TodoItem = TodoItemOut;
 
-export type TaskDetail = {
-  task: ApprovalTask;
-  request: RequestSummary;
-  /** 审批链全貌：界面上的"已完成 / 当前 / 未开始"由它 + current_step_order 推出 */
-  steps: ApprovalTask[];
-  current_step_order: number;
-  /** 这条任务分配给谁（未认领时为 null） */
-  assignee_name: string | null;
-};
+export type TaskDetail = TaskDetailOut;
 
-export type ApprovalFlow = {
-  request_id: string;
-  status: "RUNNING" | "APPROVED" | "REJECTED" | "CANCELLED";
-  current_step_order: number;
-  /** 提交那一刻的策略原件 —— 事后解释"为什么只走了两级"的依据 */
-  policy_snapshot: Record<string, unknown>;
-  policy_version: number;
-  started_at: string;
-  completed_at: string | null;
-  steps: ApprovalTask[];
-};
+export type ApprovalFlow = FlowOut;
 
-export type DecisionResult = {
-  approved: boolean;
-  flow_status: string;
-  request_status: RequestStatus;
-  step_completed: boolean | null;
-  current_step_order: number | null;
-  comment: string | null;
-};
+export type DecisionResult = DecisionOut;
 
 // ------------------------------------------------ 预算看板（M7）
 
-export type SubmissionIssueArea = "REQUEST" | "APPROVAL" | "BUDGET";
+export type SubmissionIssueArea = SubmissionIssueOut["area"];
 
-export type SubmissionIssue = {
-  area: SubmissionIssueArea;
-  code: string;
-  message: string;
-};
+export type SubmissionIssue = SubmissionIssueOut;
 
-export type SubmissionPreviewStep = {
-  order: number;
-  role: string;
-  mode: "SINGLE" | "ALL";
-  source: "POLICY" | "URGENCY";
-  clause_key: string | null;
-  candidate_count: number;
-  planned_task_count: number;
-  reason: string;
-};
+export type SubmissionPreviewStep = ApprovalStepPreviewOut;
 
-export type SubmissionPreviewBudget = {
-  budget_id: string;
-  year: number;
-  total_fen: number;
-  reserved_fen: number;
-  spent_fen: number;
-  available_fen: number;
-  required_fen: number;
-  projected_available_fen: number;
-};
+export type SubmissionPreviewBudget = BudgetPreviewOut;
 
-export type SubmissionPreview = {
-  request_id: string;
-  request_version: number;
-  previewed_at: string;
-  can_submit: boolean;
-  policy_version: number;
-  approval_steps: SubmissionPreviewStep[];
-  budget: SubmissionPreviewBudget | null;
-  issues: SubmissionIssue[];
-};
+export type SubmissionPreview = SubmissionPreviewOut;
 
 export type ControlSectionStatus =
   | "OK"

@@ -30,6 +30,7 @@ from app.boundaries.deps import CurrentUser, SessionDep
 from app.boundaries.http.approvals import approval_coordinator
 from app.config import get_settings
 from app.database import SessionFactory
+from app.domain.enums import RequestStatus
 from app.errors import BusinessError
 from app.infrastructure.image_probe import decode_image
 from app.infrastructure.object_store import LocalObjectStore
@@ -195,8 +196,8 @@ class EventOut(BaseModel):
 
     id: uuid.UUID
     event_type: str
-    from_status: str | None = None
-    to_status: str | None = None
+    from_status: RequestStatus | None = None
+    to_status: RequestStatus | None = None
     actor_id: uuid.UUID
     payload: dict = Field(default_factory=dict)
     created_at: datetime
@@ -213,8 +214,8 @@ class RequestOut(BaseModel):
     title: str
     reason: str | None = None
     amount_total_fen: int = Field(validation_alias="amount_total")
-    urgency: str
-    status: str
+    urgency: Literal["NORMAL", "URGENT"]
+    status: RequestStatus
     version: int
     form_data: dict = Field(default_factory=dict)
     needed_on: date | None = None
@@ -243,9 +244,9 @@ class SubmissionIssueOut(BaseModel):
 
 class ApprovalStepPreviewOut(BaseModel):
     order: int
-    role: str
-    mode: str
-    source: str
+    role: Literal["DEPT_MANAGER", "DEPT_HEAD", "PROCUREMENT", "FINANCE", "GM"]
+    mode: Literal["SINGLE", "ALL"]
+    source: Literal["POLICY", "URGENCY"]
     clause_key: str | None = None
     candidate_count: int
     planned_task_count: int

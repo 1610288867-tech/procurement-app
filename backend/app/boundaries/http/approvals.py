@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,6 +32,7 @@ from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import ApprovalTaskView
 from app.boundaries.deps import CurrentUser, SessionDep
 from app.database import SessionFactory
+from app.domain.enums import RequestStatus
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.budget_repo import BudgetRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
@@ -94,9 +95,9 @@ class TaskOut(BaseModel):
     id: uuid.UUID
     request_id: uuid.UUID
     step_order: int
-    role: str
-    mode: str
-    status: str
+    role: Literal["DEPT_MANAGER", "DEPT_HEAD", "PROCUREMENT", "FINANCE", "GM"]
+    mode: Literal["SINGLE", "ALL"]
+    status: Literal["PENDING", "APPROVED", "REJECTED", "SKIPPED", "CANCELLED"]
     assignee_id: uuid.UUID | None = None
     decided_by: uuid.UUID | None = None
     decided_at: datetime | None = None
@@ -116,8 +117,8 @@ class RequestSummaryOut(BaseModel):
     category_id: uuid.UUID
     category_name: str
     amount_total_fen: int
-    urgency: str
-    status: str
+    urgency: Literal["NORMAL", "URGENT"]
+    status: RequestStatus
     submitted_at: datetime | None = None
 
 
@@ -143,7 +144,7 @@ class TaskDetailOut(BaseModel):
 
 class FlowOut(BaseModel):
     request_id: uuid.UUID
-    status: str
+    status: Literal["RUNNING", "APPROVED", "REJECTED", "CANCELLED"]
     current_step_order: int
     #: 提交那一刻的策略原件与它的版本 —— "为什么只走了两级"的依据就在这里
     policy_snapshot: dict
@@ -155,8 +156,8 @@ class FlowOut(BaseModel):
 
 class DecisionOut(BaseModel):
     approved: bool
-    flow_status: str
-    request_status: str
+    flow_status: Literal["RUNNING", "APPROVED", "REJECTED", "CANCELLED"]
+    request_status: RequestStatus
     step_completed: bool | None = None
     current_step_order: int | None = None
     comment: str | None = None
