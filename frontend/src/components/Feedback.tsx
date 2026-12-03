@@ -23,14 +23,13 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 
-import { Button } from "./ui";
+import { Button, Dialog } from "./ui";
 
 // ------------------------------------------------------------------ Toast
 
@@ -210,62 +209,29 @@ function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const restoreFocus = useRef<Element | null>(null);
-
-  // 打开时记住"从哪来的"，关闭时把焦点还回去 —— 否则键盘用户会被扔回页面顶部。
-  useEffect(() => {
-    restoreFocus.current = document.activeElement;
-    cancelRef.current?.focus();
-    return () => {
-      if (restoreFocus.current instanceof HTMLElement) restoreFocus.current.focus();
-    };
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCancel();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
-
+  // 2026-12：确认框改坐共享 Dialog 原语（Radix）。焦点锁定、Esc、关闭后焦点
+  // 返回都由它处理，不再自己维护一份遮罩与键盘逻辑 —— 两套动画/两套焦点
+  // 迟早漂移。确认键文案仍然写动作本身（见 ConfirmOptions 注释）。
   return (
-    <div
-      className="fade-enter fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel();
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onCancel();
       }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={options.description ? descriptionId : undefined}
-        className="w-full max-w-md rounded-xl border border-line bg-card p-6 shadow-pop dialog-enter"
-      >
-        <h2 id={titleId} className="text-lg font-semibold text-ink">
-          {options.title}
-        </h2>
-        {options.description && (
-          <div id={descriptionId} className="mt-2 space-y-2 text-sm text-body">
-            {options.description}
-          </div>
-        )}
-        <div className="mt-6 flex justify-end gap-3">
-          <Button ref={cancelRef} variant="ghost" onClick={onCancel}>
+      title={options.title}
+      description={options.description}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onCancel}>
             {options.cancelLabel ?? "取消"}
           </Button>
           <Button variant={options.danger ? "danger" : "primary"} onClick={onConfirm}>
             {options.confirmLabel ?? "确认"}
           </Button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {/* 正文与按钮都在 Dialog 的 description / footer 区承载。 */}
+    </Dialog>
   );
 }

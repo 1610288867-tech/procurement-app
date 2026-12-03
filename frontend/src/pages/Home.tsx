@@ -1,22 +1,24 @@
-/** 首页：工作台。
+/** 首页：工作台 —— 按「总结 → 行动 → 明细」重排（2026-12 改版）。
  *
- * ============================ 这一页回答三个问题 ============================
- * 主流后台首页的顺序都是「现在要做什么 → 最近发生了什么 → 还有哪些入口」，
- * 而不是先摆一排数字。所以这里按同样的顺序排：
+ * ============================ 这一页的新顺序 ============================
+ *   1. **紧凑标题行** —— 工作台 + 姓名/日期做次要信息；右侧只留一个主按钮（新建申请）；
+ *   2. **一条指标带** —— 待办、草稿、审批中、已驳回与履约队列放进同一个平面容器，
+ *      用发丝分隔线区分，不再每个数字各套一张悬浮卡片；点击进入对应筛选列表；
+ *   3. **主次双栏** —— 左 2/3 最近申请（主要工作区），右 1/3 有待办时是「待你处理」、
+ *      无待办时只留少量高频操作；「概况」卡与重复的「申请状态」卡已删除；
+ *   4. **角色卡下沉** —— 预算（财务/管理员）与经营检查（管理员）放在双栏之下；
+ *   5. 系统状态继续折叠在页尾。
  *
- *   1. **待你处理** —— 有审批任务时置顶，直接列出是哪几张、多少钱（不是只给一个数字）；
- *   2. **我的最近申请** —— 自己提的单子走到哪了；
- *   3. **快捷入口 + 概况** —— 右侧，给"没事要点"的人一个去处。
+ * 长句「姓名 + 完整日期 + 工作提示」拆开：工作提示回到待办卡（数量 / 最早等待 /
+ * 金额 + 去处理），不再挤在页面标题里。
  *
- * 环境自检收进页面底部的一段折叠区：它对排障有用，但业务用户每天打开工作台
- * 不需要先读 uvicorn 与数据库状态（原来它占着首屏第二块）。
- *
- * 一条纪律：业务数字与列表**不新开接口**，都来自已有的
+ * 一条纪律不变：业务数字与列表**不新开接口**，都来自已有的
  * `/requests`、`/approvals/tasks`、`/suppliers`；环境自检的 `/health/ai`
  * 只做只读探测，不在业务数据链路里。
  */
 
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
@@ -41,23 +43,149 @@ import {
 } from "../components/ui";
 import { formatRelative, formatSmartTime } from "../lib/datetime";
 import { formatFen } from "../lib/money";
-import { canFulfill as canFulfillByRole, canSeeBudgets as canSeeBudgetsByRole } from "../lib/roles";
+import { canSeeBudgets as canSeeBudgetsByRole } from "../lib/roles";
 
-/** 快捷入口：一个链接 + 一句"点进去干什么"。 */
+/** 快捷入口：一个链接 + 一句「点进去干什么」。
+ *  悬停背景覆盖**完整点击区域**（含左右内边距），文字不贴边。 */
 function Shortcut({ to, title, detail }: { to: string; title: string; detail: string }) {
   return (
     <Link
       to={to}
-      className="group flex items-start justify-between gap-3 border-b border-line py-3 transition-colors duration-150 last:border-0 hover:bg-section/40"
+      className="group flex min-h-[52px] items-center justify-between gap-3 rounded-lg px-2 transition-colors duration-150 hover:bg-section/70"
     >
       <span className="min-w-0">
-        <span className="block text-sm font-medium text-ink group-hover:underline">{title}</span>
+        <span className="block text-sm font-medium text-ink">{title}</span>
         <span className="mt-0.5 block text-xs text-muted">{detail}</span>
       </span>
-      <span aria-hidden="true" className="text-muted transition-transform duration-150 group-hover:translate-x-0.5">
+      <span
+        aria-hidden="true"
+        className="shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5"
+      >
         →
       </span>
     </Link>
+  );
+}
+
+/** 指标带的单元格数据。 */
+type MetricCellData = {
+  label: string;
+  value: ReactNode;
+  to: string;
+  tone?: "warning" | "danger";
+  /** 待办清零时的小状态，只出现在「我的待办」一格旁边。 */
+  chip?: string;
+};
+
+/** 指标带：一个平面容器 + 发丝分隔线，取代"每个数字套一张卡"。 */
+function MetricBand({ cells }: { cells: MetricCellData[] }) {
+  return (
+    <section aria-label="工作指标" className="overflow-hidden rounded-xl border border-line bg-card">
+      {/* 列数跟实际指标数量走：auto-fit 会收掉空轨道，4 个指标就四等分填满，
+          不再给"不足 6 个"的格子留灰底。窄屏两列，落单的最后一块自然占满整行。 */}
+      <div className="grid grid-cols-2 gap-px bg-line md:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(140px,1fr))] [&>*:last-child:nth-child(odd)]:max-md:col-span-2">
+        {cells.map((cell) => (
+          <Link
+            key={cell.label}
+            to={cell.to}
+            className="block bg-card px-4 py-3.5 transition-colors duration-150 hover:bg-section/60"
+          >
+            <span className="flex items-center gap-2 text-xs text-muted">
+              {cell.label}
+              {cell.chip && (
+                <span className="rounded-full bg-success-bg px-1.5 py-0.5 text-[11px] font-medium text-success">
+                  {cell.chip}
+                </span>
+              )}
+            </span>
+            <span
+              className={
+                "mt-1 block text-[22px] leading-7 font-semibold tabular-nums " +
+                (cell.tone === "warning"
+                  ? "text-warning"
+                  : cell.tone === "danger"
+                    ? "text-danger"
+                    : "text-ink")
+              }
+            >
+              {cell.value}
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** 「待你处理」：真正的行动提醒 —— 数量、最早等待、金额和去处理。 */
+function TodoCard({
+  todoTotal,
+  todoItems,
+  todoAmountShown,
+  todoAmountLabel,
+}: {
+  todoTotal: number;
+  todoItems: {
+    task: { id: string };
+    request: { title: string; amount_total_fen: number; submitted_at: string | null };
+  }[];
+  todoAmountShown: number;
+  todoAmountLabel: string;
+}) {
+  return (
+    <Card
+      title="待你处理"
+      description="只显示现在轮到您这一级的申请。"
+      action={
+        <Link
+          to="/approvals/tasks"
+          className="inline-flex h-8 shrink-0 items-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-fg transition-colors duration-150 hover:bg-primary-hover"
+        >
+          去处理
+        </Link>
+      }
+    >
+      <dl className="grid grid-cols-3 gap-3">
+        <div>
+          <dt className="text-xs text-muted">待处理数量</dt>
+          <dd className="mt-1 text-xl leading-7 font-semibold tabular-nums text-warning">
+            {todoTotal}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">最早等待</dt>
+          <dd className="mt-1 text-xl leading-7 font-semibold text-ink">
+            {todoItems[0]?.request.submitted_at
+              ? formatRelative(todoItems[0].request.submitted_at)
+              : "—"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">{todoAmountLabel}</dt>
+          <dd className="mt-1 text-xl leading-7 font-semibold tabular-nums text-ink">
+            {formatFen(todoAmountShown)}
+          </dd>
+        </div>
+      </dl>
+
+      {todoItems.length > 0 && (
+        <ul className="mt-3 space-y-0.5 border-t border-line pt-2">
+          {todoItems.slice(0, 3).map((item) => (
+            <li key={item.task.id}>
+              <Link
+                to={"/approvals/tasks/" + item.task.id}
+                className="flex min-h-[40px] items-center justify-between gap-3 rounded-lg px-2 text-sm transition-colors duration-150 hover:bg-section/60"
+              >
+                <span className="truncate">{item.request.title}</span>
+                <span className="shrink-0 tabular-nums text-xs text-muted">
+                  {formatFen(item.request.amount_total_fen)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
@@ -71,7 +199,6 @@ function Workbench() {
   const canRequest = Boolean(me.data?.department_id);
   const isFinanceOrAdmin = canSeeBudgetsByRole(me.data?.roles);
   const isAdmin = Boolean(me.data?.roles.includes("ADMIN"));
-  const canFulfill = canFulfillByRole(me.data?.roles);
   const isProcurement = roles.includes("PROCUREMENT");
   const isReceiver = roles.includes("RECEIVER");
   const isFinance = roles.includes("FINANCE");
@@ -102,7 +229,7 @@ function Workbench() {
   );
   const todoAmountLabel =
     todoTotal > todoItems.length
-      ? `已列 ${todoItems.length} 条合计`
+      ? "已列 " + todoItems.length + " 条合计"
       : "待办金额合计";
   const budgetRows = budgets.data ?? [];
   const budgetTotals = budgetRows.reduce(
@@ -118,90 +245,153 @@ function Workbench() {
     }),
     { total: 0, reserved: 0, spent: 0, available: 0 },
   );
-  const today = new Intl.DateTimeFormat("zh-CN", { dateStyle: "full" }).format(new Date());
-  const workTip =
-    todoTotal > 0
-      ? `${todoTotal} 条审批事项正等待您处理。`
-      : isProcurement && (sourcing.data?.total ?? 0) > 0
-        ? `${sourcing.data?.total} 条申请已进入询价或定标环节。`
-        : isReceiver && (receipt.data?.total ?? 0) > 0
-          ? `${receipt.data?.total} 张订单等待验收收货。`
-          : isFinance && (payment.data?.total ?? 0) > 0
-            ? `${payment.data?.total} 笔付款等待财务确认。`
-            : canRequest && (drafts.data?.total ?? 0) > 0
-              ? `${drafts.data?.total} 张草稿可以继续编辑或提交。`
-              : isAdmin
-                ? "可以从预算、供应商资质和审计记录开始检查经营状态。"
-                : "今天没有必须立即处理的审批事项。";
+  const today = new Intl.DateTimeFormat("zh-CN", {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  }).format(new Date());
   if (!me.data) return null;
 
+  const band: MetricCellData[] = [
+    {
+      label: "我的待办",
+      value: todo.data ? todoTotal : "—",
+      to: "/approvals/tasks",
+      tone: todoTotal > 0 ? "warning" : undefined,
+      chip: todo.data && todoTotal === 0 ? "已清空" : undefined,
+    },
+  ];
+  if (canRequest) {
+    band.push(
+      { label: "草稿", value: drafts.data ? drafts.data.total : "—", to: "/requests?status=DRAFT" },
+      { label: "审批中", value: approving.data ? approving.data.total : "—", to: "/requests?status=IN_APPROVAL" },
+      { label: "已驳回", value: rejected.data ? rejected.data.total : "—", to: "/requests?status=REJECTED", tone: "danger" },
+    );
+  }
+  if (isProcurement) {
+    band.push({ label: "待询价 / 定标", value: sourcing.data ? sourcing.data.total : "—", to: "/fulfillment" });
+  }
+  if (isReceiver) {
+    band.push({ label: "待收货", value: receipt.data ? receipt.data.total : "—", to: "/fulfillment" });
+  }
+  if (isFinance) {
+    band.push({ label: "待付款", value: payment.data ? payment.data.total : "—", to: "/fulfillment" });
+  }
+
   return (
-    <>
+    <div className="space-y-5">
+      {/* 第一行：紧凑标题与唯一主操作。用 PageHeader 收口（它现在就是 24px 轻标题），
+          页内面包屑留给窄屏（宽屏由顶栏承担，见 ui.tsx 说明）。 */}
       <PageHeader
         title="工作台"
-        description={`${me.data.full_name} · ${today} · ${workTip}`}
+        description={`${me.data.full_name} · ${today}`}
         breadcrumb={[{ label: "首页" }]}
+        action={
+          canRequest ? (
+            <Link
+              to="/requests/new"
+              className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-fg transition-colors duration-150 hover:bg-primary-hover"
+            >
+              新建申请
+            </Link>
+          ) : undefined
+        }
       />
 
-      {/* 首屏只有一个视觉中心：有待办时它是待办区；无待办时立刻交给申请与指标。 */}
-      {todoItems.length > 0 && (
-        <section
-          aria-label="待你处理"
-          className="mb-6 rounded-xl border border-warning/30 bg-warning-bg p-4 md:p-6"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h2 className="text-lg leading-7 font-semibold text-ink">待你处理</h2>
-              <p className="mt-1 text-sm text-muted">
-                只显示现在轮到您这一级的申请。
-              </p>
-            </div>
-            <Link
-              to="/approvals/tasks"
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-fg transition-colors duration-150 hover:bg-primary-hover"
-            >
-              去处理
-            </Link>
-          </div>
+      {/* 第二行：一条整合的指标带 */}
+      <MetricBand cells={band} />
 
-          <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-warning/20 pt-4 md:grid-cols-3 md:gap-4">
-            <div>
-              <dt className="text-xs text-muted">待处理数量</dt>
-              <dd className="mt-1 text-2xl leading-8 font-semibold tabular-nums text-ink md:text-[28px] md:leading-9">
-                {todoTotal}
-              </dd>
+      {/* 第三行：主次双栏 */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+        <div className="min-w-0 space-y-5">
+          {todo.isPending && (
+            <div className="rounded-xl border border-line bg-card p-4 md:p-6">
+              <Loading label="加载待办…" />
             </div>
-            <div>
-              <dt className="text-xs text-muted">最早等待</dt>
-              <dd className="mt-1 text-2xl leading-8 font-semibold text-ink md:text-[28px] md:leading-9">
-                {todoItems[0]?.request.submitted_at
-                  ? formatRelative(todoItems[0].request.submitted_at)
-                  : "—"}
-              </dd>
-            </div>
-            <div className="col-span-2 md:col-span-1">
-              <dt className="text-xs text-muted">{todoAmountLabel}</dt>
-              <dd className="mt-1 text-2xl leading-8 font-semibold tabular-nums text-ink md:text-[28px] md:leading-9">
-                {formatFen(todoAmountShown)}
-              </dd>
-            </div>
-          </dl>
+          )}
+          <ErrorNote error={todo.error} />
 
-          <ul className="mt-4 space-y-1.5">
-            {todoItems.slice(0, 3).map((item) => (
-              <li key={item.task.id} className="flex items-baseline justify-between gap-3 text-sm">
-                <Link to={`/approvals/tasks/${item.task.id}`} className="truncate hover:underline">
-                  {item.request.title}
-                </Link>
-                <span className="shrink-0 tabular-nums text-xs text-muted">
-                  {formatFen(item.request.amount_total_fen)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+          <Card title="最近申请" description="自己提的单子走到哪一步了。">
+            {requests.isPending && <SkeletonTable rows={3} />}
+            <ErrorNote error={requests.error} />
+            {requests.data && requests.data.items.length === 0 && (
+              <div className="text-sm text-muted">
+                <p>还没有申请。</p>
+                {canRequest && (
+                  <Link to="/requests/new" className="mt-2 inline-block text-body hover:underline">
+                    新建第一张申请 →
+                  </Link>
+                )}
+              </div>
+            )}
+            {requests.data && requests.data.items.length > 0 && (
+              <ul className="-mx-2 space-y-0.5">
+                {requests.data.items.map((request) => (
+                  <li key={request.id}>
+                    <Link
+                      to={"/requests/" + request.id}
+                      className="flex min-h-[52px] items-center gap-3 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-section/60"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium text-ink">
+                          {request.title}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-muted">
+                          {request.code} ·{" "}
+                          {request.submitted_at
+                            ? formatSmartTime(request.submitted_at)
+                            : "未提交"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-sm font-medium tabular-nums text-ink">
+                        {formatFen(request.amount_total_fen)}
+                      </span>
+                      <RequestStatusBadge status={request.status} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {requests.data && requests.data.items.length > 0 && (
+              <Link
+                to="/requests"
+                className="mt-3 inline-block border-t border-line pt-3 text-sm text-body hover:underline"
+              >
+                查看全部申请 →
+              </Link>
+            )}
+          </Card>
+        </div>
 
+        <div className="space-y-5">
+          {todoTotal > 0 ? (
+            <TodoCard
+              todoTotal={todoTotal}
+              todoItems={todoItems}
+              todoAmountShown={todoAmountShown}
+              todoAmountLabel={todoAmountLabel}
+            />
+          ) : (
+            <Card title="高频操作">
+              <div className="-mx-2 flex flex-col gap-0.5">
+                <Shortcut to="/approvals/tasks" title="我的待办" detail="轮到您审批的单子" />
+                <Shortcut to="/chat" title="制度助手" detail="问制度、查依据" />
+                <Shortcut to="/suppliers" title="合格供应商" detail="未停用、资质未过期" />
+                {canRequest && (
+                  <Shortcut to="/requests/new" title="新建申请" detail="选品类、填明细，金额自动算" />
+                )}
+              </div>
+            </Card>
+          )}
+          {expiringSuppliers > 0 && (
+            <p className="rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning">
+              {expiringSuppliers} 家供应商的资质将在 30 天内到期，请采购部门跟进。
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* 角色卡下沉：预算与经营检查按角色出现（履约队列已并入上面的指标带） */}
       {isFinanceOrAdmin && (
         <Card title="预算概况" description="总额、预留与已花来自预算看板的同一份数据。">
           {budgets.isPending ? (
@@ -226,200 +416,24 @@ function Workbench() {
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="min-w-0 space-y-6">
-          {todo.isPending && (
-            <div className="rounded-xl border border-line bg-card p-4 md:p-6">
-              <Loading label="加载待办…" />
-            </div>
-          )}
-          <ErrorNote error={todo.error} />
-          {todo.data && todoItems.length === 0 && (
-            <div className="rounded-xl border border-dashed border-line bg-card px-4 py-5 text-sm text-muted md:px-6">
-              现在没有待办。审批到达时这里会变成首屏提醒。
-            </div>
-            )}
-          {canRequest && (
-            <Card title="申请状态" description="数字来自您可见范围内的申请列表。">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <Stat label="草稿" value={drafts.data?.total ?? "—"} to="/requests?status=DRAFT" />
-                <Stat
-                  label="审批中"
-                  value={approving.data?.total ?? "—"}
-                  to="/requests?status=IN_APPROVAL"
-                />
-                <Stat
-                  label="已驳回"
-                  value={rejected.data?.total ?? "—"}
-                  tone="danger"
-                  to="/requests?status=REJECTED"
-                />
-              </div>
-            </Card>
-          )}
-
-          {canFulfill && (
-            <Card title="履约队列" description="只显示分配给您角色处理的环节。">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {isProcurement && (
-                  <Stat
-                    label="待询价 / 定标"
-                    value={sourcing.data ? sourcing.data.total : "—"}
-                    to="/fulfillment"
-                  />
-                )}
-                {isReceiver && (
-                  <Stat
-                    label="待收货"
-                    value={receipt.data ? receipt.data.total : "—"}
-                    to="/fulfillment"
-                  />
-                )}
-                {isFinance && (
-                  <Stat
-                    label="待付款"
-                    value={payment.data ? payment.data.total : "—"}
-                    to="/fulfillment"
-                  />
-                )}
-              </div>
-            </Card>
-          )}
-
-          {isAdmin && (
-            <Card title="经营与系统" description="管理员日常检查的两个入口。">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Stat
-                  label="30 天内到期供应商"
-                  value={expiringSuppliers}
-                  tone={expiringSuppliers > 0 ? "warning" : "default"}
-                  to="/suppliers"
-                />
-                <Stat
-                  label="预算配置数"
-                  value={budgets.data ? budgets.data.length : "—"}
-                  to="/admin/budgets"
-                />
-              </div>
-            </Card>
-          )}
-
-          <Card
-            title="我的最近申请"
-            description="自己提的单子走到哪一步了。"
-            action={
-              canRequest ? (
-                <Link to="/requests/new" className="text-sm text-body hover:underline">
-                  + 新建申请
-                </Link>
-              ) : undefined
-            }
-          >
-            {requests.isPending && <SkeletonTable rows={3} />}
-            <ErrorNote error={requests.error} />
-            {requests.data && requests.data.items.length === 0 && (
-              <div className="text-sm text-muted">
-                <p>还没有申请。</p>
-                {canRequest && (
-                  <Link to="/requests/new" className="mt-2 inline-block text-body hover:underline">
-                    新建第一张申请 →
-                  </Link>
-                )}
-              </div>
-            )}
-            {requests.data && requests.data.items.length > 0 && (
-              <ul className="divide-y divide-line">
-                {requests.data.items.map((request) => (
-                  <li key={request.id} className="flex items-baseline gap-3 py-3 first:pt-0">
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        to={`/requests/${request.id}`}
-                        className="block truncate text-sm font-medium text-ink hover:underline"
-                      >
-                        {request.title}
-                      </Link>
-                      <p className="mt-0.5 text-xs text-muted">
-                        {request.code} ·{" "}
-                        {request.submitted_at
-                          ? formatSmartTime(request.submitted_at)
-                          : "未提交"}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-baseline gap-3">
-                      <span className="text-sm font-medium tabular-nums text-ink">
-                        {formatFen(request.amount_total_fen)}
-                      </span>
-                      <RequestStatusBadge status={request.status} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Link to="/requests" className="mt-3 inline-block text-sm text-body hover:underline">
-              查看全部申请 →
-            </Link>
-          </Card>
-        </div>
-
-        <div className="space-y-4">
-          <Card title="快捷入口">
-            <div className="flex flex-col">
-              {canRequest && (
-                <Shortcut to="/requests/new" title="新建申请" detail="选品类、填明细，金额自动算" />
-              )}
-              <Shortcut to="/approvals/tasks" title="我的待办" detail="轮到您审批的单子" />
-              {canFulfill && (
-                <Shortcut
-                  to="/fulfillment"
-                  title="履约工作台"
-                  detail="询价 / 下单 / 收货 / 付款"
-                />
-              )}
-              {isFinanceOrAdmin ? (
-                <Shortcut to="/budgets" title="预算看板" detail="总额、预留、已花与流水" />
-              ) : (
-                <Shortcut to="/suppliers" title="合格供应商" detail="未停用、资质未过期" />
-              )}
-              <Shortcut to="/chat" title="制度助手" detail="问制度、查依据" />
-              {isAdmin && (
-                <Shortcut to="/admin/budgets" title="配置预算" detail="部门 × 品类的年度预算" />
-              )}
-            </div>
-          </Card>
-
-          <Card title="概况">
-            <dl className="space-y-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted">我的申请</dt>
-                <dd className="text-[28px] leading-9 font-semibold tabular-nums text-ink">
-                  {requests.data ? requests.data.total : "—"}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted">待我审批</dt>
-                <dd className="text-[28px] leading-9 font-semibold tabular-nums text-ink">
-                  {todo.data ? todo.data.total : "—"}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className="text-muted">合格供应商</dt>
-                <dd className="text-[28px] leading-9 font-semibold tabular-nums text-ink">
-                  {suppliers.data ? suppliers.data.length : "—"}
-                </dd>
-              </div>
-            </dl>
-            <p className="mt-3 text-xs text-muted">
-              数字按您的可见范围统计；看不到的内容不会计入。
-            </p>
-            {expiringSuppliers > 0 && (
-              <p className="mt-2 text-xs text-warning">
-                其中 {expiringSuppliers} 家供应商的资质将在 30 天内到期，请采购部门跟进。
-              </p>
-            )}
-          </Card>
-        </div>
-      </div>
-    </>
+      {isAdmin && (
+        <Card title="经营与系统" description="管理员日常检查的两个入口。">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Stat
+              label="30 天内到期供应商"
+              value={expiringSuppliers}
+              tone={expiringSuppliers > 0 ? "warning" : "default"}
+              to="/suppliers"
+            />
+            <Stat
+              label="预算配置数"
+              value={budgets.data ? budgets.data.length : "—"}
+              to="/admin/budgets"
+            />
+          </div>
+        </Card>
+      )}
+    </div>
   );
 }
 
@@ -447,9 +461,8 @@ function SystemStatus({ open = false }: { open?: boolean }) {
             : isError
               ? "后端不可达"
               : data
-                ? `后端 ${data.status} · 数据库 ${data.database}${
-                    ai.data ? ` · AI ${ai.data.status === "ok" ? "就绪" : "降级"}` : ""
-                  }`
+                ? "后端 " + data.status + " · 数据库 " + data.database +
+                  (ai.data ? " · AI " + (ai.data.status === "ok" ? "就绪" : "降级") : "")
                 : "—"}
         </span>
       </summary>

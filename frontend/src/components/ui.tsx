@@ -30,6 +30,9 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Loader2, Search, X } from "lucide-react";
+
 import { ApiError } from "../api/client";
 
 // ------------------------------------------------------------------ 容器
@@ -101,7 +104,7 @@ export function PageHeader({
   breadcrumb?: Crumb[];
 }) {
   return (
-    <header className="border-b border-line pb-5">
+    <header>
       {breadcrumb && breadcrumb.length > 0 && (
         // 只在窄屏显示：宽屏上面有粘性顶栏，那里已经有一条同样的面包屑
         // （顶栏在窄屏是隐藏的，所以这一条是移动端的兜底）—— 两条同时出现就是噪音。
@@ -125,7 +128,7 @@ export function PageHeader({
       )}
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[28px] leading-9 font-semibold text-ink">{title}</h1>
+          <h1 className="text-2xl leading-8 font-semibold text-ink">{title}</h1>
           {description && (
             <p className="mt-1 text-sm text-muted">{description}</p>
           )}
@@ -267,7 +270,7 @@ export function Badge({
     danger: "bg-danger-bg text-danger",
   }[tone];
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs ${toneClass}`}>
+    <span className={`inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-xs ${toneClass}`}>
       {children}
     </span>
   );
@@ -366,12 +369,12 @@ export const inputClass =
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   const { className = "", ...rest } = props;
-  return <input {...rest} className={`${inputClass} ${className}`} />;
+  return <input {...rest} className={`${inputClass} h-10 ${className}`} />;
 }
 
 export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
   const { className = "", ...rest } = props;
-  return <select {...rest} className={`${inputClass} ${className}`} />;
+  return <select {...rest} className={`${inputClass} h-10 ${className}`} />;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -379,6 +382,8 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   /** `block` 占满整行（登录按钮、表单主操作）；`sm` 是表格行内的小按钮。 */
   size?: "sm" | "md";
   block?: boolean;
+  /** 提交中：禁用并显示小旋转指示，按钮宽度不变。 */
+  loading?: boolean;
 };
 
 /** `forwardRef`：确认对话框要把焦点放到「取消」上，侧边栏之类也可能需要引用按钮。
@@ -388,8 +393,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     variant = "primary",
     size = "md",
     block = false,
+    loading = false,
     className = "",
     type = "button",
+    children,
+    disabled,
     ...rest
   },
   ref,
@@ -400,19 +408,23 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     ghost: "border border-line-strong bg-white text-body hover:bg-hover",
   }[variant];
   const sizes = {
-    sm: "px-2.5 py-1 text-xs",
-    md: "px-4 py-2 text-sm",
+    sm: "h-8 px-3 text-xs",
+    md: "h-10 px-4 text-sm",
   }[size];
   return (
     <button
       ref={ref}
       type={type}
       {...rest}
+      disabled={disabled || loading}
       className={
-        "rounded-lg font-medium transition-colors duration-150 disabled:opacity-50 " +
+        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 " +
         `${sizes} ${styles} ${block ? "w-full" : ""} ${className}`
       }
-    />
+    >
+      {loading && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />}
+      {children}
+    </button>
   );
 });
 
@@ -516,7 +528,7 @@ export function StatusBadge({ active }: { active: boolean }) {
   return (
     <span
       className={
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs " +
+        "inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs " +
         (active
           ? "bg-success-bg text-success"
           : "bg-section text-muted")
@@ -560,7 +572,7 @@ export function RequestStatusBadge({ status }: { status: string }) {
   return (
     <span
       className={
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs " +
+        "inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs " +
         (style?.className ?? "bg-section text-muted")
       }
     >
@@ -596,7 +608,7 @@ export function Table({
     // 滚动祖先，表头于是"贴"在这个 div 上而不是视口上）。所以只在窄屏开滚动，
     // 宽屏让表头真的贴顶 —— 两者要的是不同东西，不能都讨好。
     <div className={sticky ? "max-lg:overflow-x-auto" : "overflow-x-auto"}>
-      <table className="w-full border-collapse text-left text-sm">
+      <table className="w-full min-w-[720px] border-collapse text-left text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead
           className={
@@ -610,7 +622,8 @@ export function Table({
                 key={index}
                 scope="col"
                 className={
-                  "whitespace-nowrap pr-4 font-medium " + (dense ? "py-1.5" : "py-2")
+                  "whitespace-nowrap px-3 font-medium first:pl-4 last:pr-4 " +
+                  (dense ? "py-1.5" : "py-2")
                 }
               >
                 {cell}
@@ -661,7 +674,7 @@ export function Cell({
   const alignment =
     align === "right" ? "text-right tabular-nums" : "text-left";
   return (
-    <td className={`py-2.5 pr-4 ${alignment} text-body ${className}`}>{children}</td>
+    <td className={`px-3 py-3 first:pl-4 last:pr-4 ${alignment} text-body ${className}`}>{children}</td>
   );
 }
 
@@ -685,12 +698,212 @@ export function TaskStatusBadge({ status }: { status: string }) {
   return (
     <span
       className={
-        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs " +
+        "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs " +
         (style?.className ?? "bg-section text-muted")
       }
     >
       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
       {style?.label ?? status}
     </span>
+  );
+}
+
+// ------------------------------------------------------------------ 列表工具栏
+
+/** 列表工具栏：搜索 + 筛选插槽 + 右侧动作 + 结果数一行。
+ *
+ * 搜索是**受控**的：本地过滤（供应商/品类/预算/知识库这类小表）由调用方直接过滤内存数组；
+ * 服务端筛选（Agent/审计）由调用方把值并进查询串。工具栏不关心是哪一种。
+ */
+export function ListToolbar({
+  searchValue,
+  onSearchChange,
+  searchPlaceholder = "搜索…",
+  filters,
+  actions,
+  resultInfo,
+}: {
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  searchPlaceholder?: string;
+  filters?: ReactNode;
+  actions?: ReactNode;
+  resultInfo?: ReactNode;
+}) {
+  return (
+    <div className="mb-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {onSearchChange && (
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+            />
+            <input
+              type="search"
+              value={searchValue ?? ""}
+              onChange={(event) => onSearchChange(event.target.value)}
+              placeholder={searchPlaceholder}
+              aria-label="搜索"
+              className={inputClass + " h-10 w-64 pl-9"}
+            />
+          </div>
+        )}
+        {filters}
+        {actions != null && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+      </div>
+      {resultInfo != null && <p className="text-xs text-muted">{resultInfo}</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 弹窗原语
+
+/** 弹窗原语（Radix Dialog 封装）：焦点锁定、Esc 关闭、关闭后焦点返回由 Radix 处理。
+ *
+ * 窄屏接近全屏（宽 = 视口 − 24px，高 ≤ 92dvh）：表单内容自己滚动，
+ * 底部操作栏固定 —— 输入到一半按钮还在，不随内容被推走。
+ * `width="lg"` 给「品类审批规则」这类宽表单；规则列表在内容区独立滚动。
+ */
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  footer,
+  width = "md",
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: ReactNode;
+  children?: ReactNode;
+  footer?: ReactNode;
+  width?: "md" | "lg";
+}) {
+  const descriptionId = useId();
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fade-enter fixed inset-0 z-50 bg-ink/40" />
+        <DialogPrimitive.Content
+          aria-describedby={description ? descriptionId : undefined}
+          className={
+            "dialog-enter fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[calc(100vw-1.5rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border border-line bg-card shadow-pop sm:w-full " +
+            (width === "lg" ? "sm:max-w-3xl" : "sm:max-w-lg")
+          }
+        >
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-6 py-4">
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="text-base font-semibold text-ink">
+                {title}
+              </DialogPrimitive.Title>
+              {description && (
+                <div id={descriptionId} className="mt-1 text-xs text-muted">
+                  {description}
+                </div>
+              )}
+            </div>
+            <DialogPrimitive.Close
+              className="shrink-0 rounded-md p-1 text-muted transition-colors duration-150 hover:bg-section hover:text-ink"
+              aria-label="关闭弹窗"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </DialogPrimitive.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+          {footer != null && (
+            <div className="flex shrink-0 items-center justify-end gap-3 border-t border-line px-6 py-4">
+              {footer}
+            </div>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+/** 带原因的确认弹窗：停用供应商、停用制度这类"要留痕的危险动作"。
+ *
+ * 原因必填；提交中不允许 Esc/点遮罩关掉（半截提交比不提交更糟）；
+ * 后端 422/409 显示在弹窗里，不自动关闭 —— 那是用户唯一能自救的线索。
+ */
+export function ReasonConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  reasonLabel = "原因（必填）",
+  reasonPlaceholder = "填写原因（会记入审计）",
+  confirmLabel = "确认",
+  pending = false,
+  error,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: ReactNode;
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  confirmLabel?: string;
+  pending?: boolean;
+  error?: string | null;
+  /** reason 已 trim 且非空才会调用。 */
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  useEffect(() => {
+    if (!open) setReason("");
+  }, [open]);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && pending) return;
+        onOpenChange(next);
+      }}
+      title={title}
+      description={description}
+      footer={
+        <>
+          <DialogPrimitive.Close asChild>
+            <Button variant="ghost" disabled={pending}>
+              取消
+            </Button>
+          </DialogPrimitive.Close>
+          <Button
+            variant="danger"
+            loading={pending}
+            disabled={reason.trim() === "" || pending}
+            onClick={() => onConfirm(reason.trim())}
+          >
+            {pending ? "提交中…" : confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <label className="flex flex-col gap-1.5 text-sm">
+        <span className="text-muted">{reasonLabel}</span>
+        <textarea
+          autoFocus
+          rows={3}
+          maxLength={200}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          placeholder={reasonPlaceholder}
+          className={inputClass + " resize-none"}
+        />
+      </label>
+      {error && (
+        <p
+          role="alert"
+          className="mt-3 whitespace-pre-wrap rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger"
+        >
+          {error}
+        </p>
+      )}
+    </Dialog>
   );
 }

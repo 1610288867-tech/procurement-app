@@ -24,6 +24,19 @@
  * 多一层交互状态就多一类 bug，而它换不来实际收益。
  */
 
+import {
+  Activity,
+  BarChart3,
+  BookOpen,
+  FileText,
+  Inbox,
+  Package,
+  ShieldCheck,
+  Tag,
+  Truck,
+  Wallet,
+} from "lucide-react";
+
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { BrowserRouter, Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -48,46 +61,34 @@ const queryClient = new QueryClient({
 });
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-  "relative flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors duration-150 " +
+  "relative flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors duration-150 " +
   (isActive
-    ? "bg-primary font-medium text-primary-fg before:absolute before:left-0 before:top-1/2 before:hidden before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-accent md:bg-sidebar-active md:text-sidebar-fg md:before:block"
-    : "text-body hover:bg-hover hover:text-ink md:bg-transparent md:text-sidebar-muted md:hover:bg-sidebar-active md:hover:text-sidebar-fg") +
+    ? "bg-primary font-medium text-primary-fg before:absolute before:left-1 before:top-1/2 before:hidden before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-accent md:bg-white/10 md:text-sidebar-fg md:before:block"
+    : "text-body hover:bg-hover hover:text-ink md:bg-transparent md:text-sidebar-muted md:hover:bg-white/[0.06] md:hover:text-sidebar-fg") +
     " focus-visible:outline-sidebar-fg";
 
-/** 导航图标：16px 线性图标，`currentColor` 跟随文字色。
- *  单独抽出来是为了让菜单项只写一次 `<NavItem icon={…}>`，不要每项各画一遍 SVG。 */
-const ICONS: Record<string, string> = {
-  pulse: "M3 12h3l2.5-6 3 12L14 12h3",
-  doc: "M6 3h7l4 4v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm7 0v4h4",
-  inbox: "M4 13h4l1 2h6l1-2h4M4 13l2-8h12l2 8v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5Z",
-  truck: "M3 7h10v9H3V7Zm10 3h4l3 3v3h-7v-6ZM7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm10 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
-  chart: "M4 19V5m0 14h16M8 19v-6m4 6V9m4 10v-4",
-  tag: "M4 12 12 4h7v7l-8 8-7-7Zm10-4h.01",
-  shield: "M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7l7-3Z",
-  wallet: "M4 8h13a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a1 1 0 0 1-1-1V8Zm0 0V6a1 1 0 0 1 1-1h11M15 13h.01",
+/** 导航图标：lucide 线性图标（18px / strokeWidth 1.6），`currentColor` 跟随文字色。
+ *  单独抽出来是为了让菜单项只写一次 `<NavItem icon={…}>`。映射表保持"名字 → 组件"，
+ *  菜单数据不用改。 */
+const ICONS: Record<string, typeof Activity> = {
+  pulse: Activity,
+  doc: FileText,
+  inbox: Inbox,
+  truck: Truck,
+  chart: BarChart3,
+  tag: Tag,
+  shield: ShieldCheck,
+  wallet: Wallet,
   // M10 履约工作台。**不复用 `inbox`**：那一个已经是「我的待办」的图标，
   // 两个菜单项长一样时用户会靠读数第二遍来区分——图标就白放了。
-  box: "M4 8l8-4 8 4v8l-8 4-8-4V8Zm0 0 8 4 8-4M12 12v8",
+  box: Package,
   // M11 制度助手：一本翻开的书（"查制度"最直白的形状）
-  book: "M5 5a2 2 0 0 1 2-2h5v16H7a2 2 0 0 1-2-2V5Zm7-2h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5",
+  book: BookOpen,
 };
 
-function Icon({ name }: { name: keyof typeof ICONS | string }) {
-  const path = ICONS[name] ?? ICONS.doc;
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-4 w-4 shrink-0"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={path} />
-    </svg>
-  );
+function Icon({ name }: { name: string }) {
+  const Glyph = ICONS[name] ?? FileText;
+  return <Glyph aria-hidden="true" className="h-[18px] w-[18px] shrink-0" strokeWidth={1.6} />;
 }
 
 function NavItem({
@@ -108,7 +109,7 @@ function NavItem({
       {icon && <Icon name={icon} />}
       {children}
       {typeof badge === "number" && badge > 0 && (
-        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-white">
+        <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-white">
           {badge}
         </span>
       )}
@@ -119,7 +120,7 @@ function NavItem({
 /** 分组小标题：只占位、不可点（不是 `<a>`，所以自检的菜单项断言不会数到它）。 */
 function NavGroup({ children }: { children: string }) {
   return (
-    <p className="mt-4 hidden shrink-0 px-3 pb-1 text-xs tracking-wide text-sidebar-muted md:block">
+    <p className="mt-5 hidden shrink-0 px-3 pb-1 text-[11px] font-medium tracking-wide text-sidebar-muted/80 md:block">
       {children}
     </p>
   );
@@ -187,35 +188,24 @@ function Sidebar() {
   }, [location.pathname]);
 
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-3 bg-section p-4 md:sticky md:top-0 md:h-screen md:w-64 md:border-r md:border-white/5 md:bg-sidebar md:p-5 md:text-sidebar-fg">
-      <Link
-        to="/"
-        className="flex shrink-0 items-center justify-between gap-3"
-      >
-        <span className="flex min-w-0 items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-fg ring-1 ring-white/10">
-            采
+    <aside className="flex w-full shrink-0 flex-col gap-3 bg-section p-4 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-white/5 md:bg-sidebar md:p-4 md:text-sidebar-fg">
+      <Link to="/" className="flex shrink-0 items-center gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-fg">
+          采
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-ink md:text-sidebar-fg">
+            企业采购审批
           </span>
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold text-ink md:text-sidebar-fg">
-              企业采购审批
-            </span>
-            <span className="block text-xs text-muted md:text-sidebar-muted">
-              本地演示环境
-            </span>
+          <span className="block text-xs text-muted md:text-sidebar-muted">
+            本地演示环境
           </span>
         </span>
-        <svg aria-hidden="true" viewBox="0 0 36 12" className="h-3 w-9 shrink-0">
-          <path d="M2 6H34" stroke="var(--color-accent)" strokeOpacity="0.35" strokeWidth="1" />
-          <circle cx="2" cy="6" r="2.5" fill="var(--color-accent)" />
-          <circle cx="18" cy="6" r="1.8" fill="var(--color-sidebar)" stroke="var(--color-accent)" strokeWidth="1" />
-          <circle cx="34" cy="6" r="1.8" fill="var(--color-sidebar)" stroke="var(--color-accent)" strokeWidth="1" />
-        </svg>
       </Link>
 
       <nav
         data-testid="app-nav"
-        className="relative flex scroll-px-2 gap-1 overflow-x-auto pb-1 after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-6 after:bg-gradient-to-l after:from-section after:to-transparent after:content-[''] after:md:hidden md:min-h-0 md:flex-1 md:flex-col md:overflow-y-auto md:overflow-x-visible md:pb-0"
+        className="scroll-dark relative flex scroll-px-2 gap-1 overflow-x-auto pb-1 md:min-h-0 md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto md:pb-0"
       >
         {!me.data && (
           <p className="shrink-0 px-3 text-sm text-muted md:text-sidebar-muted">未登录</p>
@@ -309,8 +299,8 @@ function Sidebar() {
               <span className="block truncate text-body md:text-sidebar-fg">
                 {me.data.full_name}
               </span>
-              <span className="block truncate font-mono text-xs text-faint md:text-sidebar-muted">
-                {me.data.roles.join("+")}
+              <span className="block truncate text-xs text-faint md:text-sidebar-muted">
+                {me.data.roles.map((role) => ROLE_LABELS[role] ?? role).join(" · ")}
               </span>
             </span>
             <button
@@ -338,6 +328,20 @@ function Sidebar() {
     </aside>
   );
 }
+
+/** 角色码 → 中文。账号区是给人读的；菜单可见性仍用原始角色码判断（lib/roles）。
+ *  没有映射的码原样显示 —— 新角色忘了加映射的表现应该是"看到一个英文码"，
+ *  而不是"账号区少了一段"。 */
+const ROLE_LABELS: Record<string, string> = {
+  REQUESTER: "申请人",
+  APPROVER: "审批人",
+  DEPT_MANAGER: "部门主管",
+  DEPT_HEAD: "部门负责人",
+  PROCUREMENT: "采购",
+  RECEIVER: "收货",
+  FINANCE: "财务",
+  ADMIN: "管理员",
+};
 
 /** 路由 → 面包屑与页面名。**只写导航层级，不写业务状态。** */
 const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to: string } }[] = [
@@ -382,7 +386,7 @@ function TopBar() {
   const current = PAGE_LABELS.find((item) => item.match.test(location.pathname));
 
   return (
-    <div className="sticky top-0 z-10 hidden items-center justify-between gap-4 border-b border-line bg-page/90 px-6 py-3 backdrop-blur md:flex md:px-10">
+    <div className="sticky top-0 z-10 hidden h-14 shrink-0 items-center justify-between gap-4 border-b border-line bg-page px-6 md:flex md:px-8">
       <nav aria-label="面包屑" className="flex items-center gap-1.5 text-xs">
         <Link to="/" className="text-muted transition-colors hover:text-ink">
           首页
@@ -423,7 +427,9 @@ function TopBar() {
   );
 }
 
-/** 外壳。`/login` 走独立全屏布局（见文件头第 3 条）。 */
+/** 外壳。`/login` 走独立全屏布局（见文件头第 3 条）；`/chat` 是全高沉浸页：
+ *  会话栏 + 消息流 + 固定输入区自己管理滚动，不套 max-w 容器、不随文档滚动 ——
+ *  否则消息一长，输入框就被推出屏幕，"继续对话"要先滚动去找输入框。 */
 function Shell() {
   const location = useLocation();
 
@@ -437,26 +443,44 @@ function Shell() {
     );
   }
 
+  const immersive = location.pathname === "/chat";
+
   return (
-    <div className="flex min-h-screen flex-col bg-page md:flex-row">
+    <div
+      className={
+        immersive
+          ? "flex h-dvh flex-col overflow-hidden bg-page md:h-screen md:flex-row"
+          : "flex min-h-screen flex-col bg-page md:flex-row"
+      }
+    >
       {/* 键盘用户先 Tab 到这里，回车直接跳到正文（跳过侧边栏十几项菜单） */}
       <a href="#main" className="skip-link">
         跳到主要内容
       </a>
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={"flex min-w-0 flex-1 flex-col" + (immersive ? " min-h-0" : "")}>
         <TopBar />
-        <main
-          id="main"
-          tabIndex={-1}
-          className="min-w-0 flex-1 px-6 py-6 md:px-10 md:py-8"
-        >
-          <div key={location.pathname} className="page-enter mx-auto max-w-6xl space-y-6">
-            <ErrorBoundary>
-              <AppRoutes />
-            </ErrorBoundary>
-          </div>
-        </main>
+        {immersive ? (
+          <main id="main" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div key={location.pathname} className="page-enter flex min-h-0 flex-1 flex-col">
+              <ErrorBoundary>
+                <AppRoutes />
+              </ErrorBoundary>
+            </div>
+          </main>
+        ) : (
+          <main
+            id="main"
+            tabIndex={-1}
+            className="min-w-0 flex-1 px-6 py-6 md:px-10 md:py-8"
+          >
+            <div key={location.pathname} className="page-enter mx-auto max-w-6xl space-y-6">
+              <ErrorBoundary>
+                <AppRoutes />
+              </ErrorBoundary>
+            </div>
+          </main>
+        )}
       </div>
     </div>
   );

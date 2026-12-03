@@ -1,40 +1,54 @@
-/** Agent 轨迹回放（阶段 4.2，仅 ADMIN）：**这次提问它到底做了什么、每一步花了多久**。
+/** Agent 轨迹回放（仅 ADMIN）：**这次提问它到底做了什么、每一步花了多久**。
  *
  * ============================ 这一页要回答的问题 ============================
  * Agent 的回答对不对，只有"看着它走一遍"才说得清：
- *
  *   · 它调了哪几个工具、参数是什么   → 才能判断"是查错了，还是答错了"；
  *   · 每一步花了多久 / 多少 token     → 才能说清"慢在哪、贵在哪"；
- *   · 为什么停下来（stop_reason）     → `max_rounds` / `timeout` / `too_many_failures`
- *                                      与"答完了"是四种完全不同的结局。
+ *   · 为什么停下来（stop_reason）     → 与"答完了"是完全不同的结局。
  *
- * 没有这一页，上面三件事只能翻数据库的 JSONB —— 面试里讲"可观测"就变成了空话。
+ * ============================ 2026-12 改版：从"两张表"到"列表 + 时间线" ============================
+ * 原来点「回放」后详情出现在页面下方，要点一次滚一次。现在**主从布局**：
+ * 左列是运行列表（提问 / 状态 / 时间 / 步数），右列直接是选中运行的详情；
+ * 状态筛选与翻页走**服务端**（`status/limit/offset`，后端已支持）；
+ * 提问关键词在**当前已加载的这一页**里过滤（后端没有全文参数，如实标注）。
+ * 每一步渲染成纵向时间线，工具参数默认折叠；最终回答是独立正文区。
+ * 窄屏点运行打开全屏详情弹层。
  *
  * ============================ 两条边界（与后端一致） ============================
- * 1. **只读**：轨迹的写入口只有 Agent 循环自己。管理端不许改，也不提供"重跑"按钮 ——
- *    重跑会真的花钱，而且会与真实会话的上下文错位。
- * 2. `duration_ms` / `total_tokens` 可能是 `None`（拿不到用量就不估算）：
- *    显示"未上报"，**不显示 0** —— 0 会被读成"没有成本"。
+ * 1. **只读**：不提供"重跑"按钮 —— 重跑会真的花钱，而且会与真实会话上下文错位。
+ * 2. `duration_ms` / `total_tokens` 可能是 `null`：显示"未上报"，**不显示 0** ——
+ *    0 会被读成"没有成本"。
  */
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Loader2,
+  MessageSquareText,
+  RefreshCw,
+  Wrench,
+} from "lucide-react";
 
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { request } from "../../api/client";
 import { formatDateTime } from "../../lib/datetime";
 import {
   Badge,
   Button,
   Card,
-  Cell,
+  Dialog,
   EmptyState,
   ErrorNote,
-  HintNote,
+  ListToolbar,
   Loading,
   PageHeader,
-  Row,
-  Table,
+  Select,
+  SkeletonTable,
 } from "../../components/ui";
+import { Pagination } from "../../components/Pagination";
 
 // ================================================================ 类型（与后端形状一一对应）
 
@@ -93,15 +107,16 @@ const STOP_LABEL: Record<string, string> = {
   too_many_failures: "连续失败",
 };
 
+const PAGE_SIZE = 20;
+
 function when(iso: string): string {
-  // 后端给的是带时区的 ISO；统一走 lib/datetime（与其它页同一套显示口径）
   return formatDateTime(iso);
 }
 
 function ms(value: number | null): string {
   if (value === null || value === undefined) return "未上报";
-  if (value < 1000) return `${Math.round(value)} ms`;
-  return `${(value / 1000).toFixed(2)} s`;
+  if (value < 1000) return String(Math.round(value)) + " ms";
+  return (value / 1000).toFixed(2) + " s";
 }
 
 function tokens(value: number | null): string {
@@ -109,14 +124,33 @@ function tokens(value: number | null): string {
   return value.toLocaleString("zh-CN");
 }
 
+/** 窄屏判据：lg 断点（1024px）以下详情改走全屏弹层。 */
+function useIsNarrow() {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1023px)");
+    const onChange = (event: MediaQueryListEvent) => setNarrow(event.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
 // ================================================================ 数据
 
-function useRuns() {
+function useRuns(status: string, offset: number) {
   return useQuery({
-    queryKey: ["admin", "agent-runs"],
-    queryFn: () => request<RunList>("/api/v1/admin/agent-runs?limit=50"),
-    // 有跑着的就每 5 秒刷一次：否则用户盯着一条"运行中"的记录，
-    // 不知道它是还在跑还是已经卡死了。
+    queryKey: ["admin", "agent-runs", status, offset],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (status) params.set("status", status);
+      params.set("limit", String(PAGE_SIZE));
+      params.set("offset", String(offset));
+      return request<RunList>("/api/v1/admin/agent-runs?" + params.toString());
+    },
+    // 有跑着的就每 5 秒刷一次：否则用户盯着一条"运行中"的记录，不知道它是还在跑还是卡死了。
     refetchInterval: (query) => {
       const data = query.state.data;
       return data?.rows.some((row) => row.status === "RUNNING") ? 5_000 : false;
@@ -127,22 +161,202 @@ function useRuns() {
 function useRunDetail(id: string | null) {
   return useQuery({
     queryKey: ["admin", "agent-runs", id],
-    queryFn: () => request<RunDetail>(`/api/v1/admin/agent-runs/${id}`),
+    queryFn: () => request<RunDetail>("/api/v1/admin/agent-runs/" + id),
     enabled: id !== null,
   });
+}
+
+// ================================================================ 时间线
+
+/** 步骤种类 → 时间线节点样式。RUNNING 中只有最后一个节点在呼吸。 */
+function StepNode({ kind, pending }: { kind: string; pending: boolean }) {
+  const base = "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ";
+  if (kind === "tool_call") {
+    return (
+      <span
+        className={
+          base +
+          (pending
+            ? "border-warning/40 bg-warning-bg text-warning pulse-soft"
+            : "border-line bg-card text-muted")
+        }
+      >
+        {pending ? (
+          <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Wrench aria-hidden="true" className="h-3.5 w-3.5" />
+        )}
+      </span>
+    );
+  }
+  if (kind === "guard") {
+    return (
+      <span className={base + "border-warning/40 bg-warning-bg text-warning"}>
+        <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
+      </span>
+    );
+  }
+  if (kind === "answer") {
+    return (
+      <span className={base + "border-primary/30 bg-accent-bg text-primary"}>
+        <MessageSquareText aria-hidden="true" className="h-3.5 w-3.5" />
+      </span>
+    );
+  }
+  return (
+    <span className={base + "border-success/30 bg-success-bg text-success"}>
+      <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+    </span>
+  );
+}
+
+/** 单次运行的完整详情（桌面在右列，窄屏在全屏弹层）。 */
+function RunDetailPanel({ detail }: { detail: RunDetail }) {
+  const steps = detail.steps_detail ?? [];
+  const durations = steps.map((step) => step.duration_ms).filter((value) => value !== null);
+  const tokenCounts = steps.map((step) => step.total_tokens).filter((value) => value !== null);
+  const style = STATUS_STYLE[detail.status] ?? { label: detail.status, tone: "neutral" as const };
+
+  return (
+    <div data-testid="run-detail" className="space-y-5">
+      <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        <div className="flex items-center gap-2">
+          <dt className="text-xs text-muted">状态</dt>
+          <dd>
+            <Badge tone={style.tone}>{style.label}</Badge>
+          </dd>
+        </div>
+        <div className="flex items-center gap-2">
+          <dt className="text-xs text-muted">停止原因</dt>
+          <dd className="text-body">
+            {detail.stop_reason ? (STOP_LABEL[detail.stop_reason] ?? detail.stop_reason) : "—"}
+          </dd>
+        </div>
+        <div className="flex items-center gap-2">
+          <dt className="text-xs text-muted">开始</dt>
+          <dd className="whitespace-nowrap text-body">{when(detail.created_at)}</dd>
+        </div>
+        <div className="flex items-center gap-2">
+          <dt className="text-xs text-muted">最后更新</dt>
+          <dd className="whitespace-nowrap text-body">{when(detail.updated_at)}</dd>
+        </div>
+        <div className="flex items-center gap-2">
+          <dt className="text-xs text-muted">总耗时</dt>
+          <dd className="whitespace-nowrap tabular-nums text-body">
+            {durations.length > 0
+              ? ms(durations.reduce((sum, value) => sum + (value ?? 0), 0))
+              : "未上报"}
+          </dd>
+        </div>
+        <div className="flex items-center gap-2">
+          <dt className="text-xs text-muted">Token</dt>
+          <dd className="whitespace-nowrap tabular-nums text-body">
+            {tokenCounts.length > 0
+              ? tokens(tokenCounts.reduce((sum, value) => sum + (value ?? 0), 0))
+              : "未上报"}
+          </dd>
+        </div>
+      </dl>
+      <p className="text-sm text-muted">
+        <span className="text-faint">提问：</span>
+        {detail.question}
+      </p>
+      <p className="text-xs text-faint">
+        「未上报」表示后端没有拿到该项用量 —— 显示 0 会被读成"没有成本"。
+      </p>
+
+      <div data-testid="run-steps">
+        <p className="mb-3 text-xs font-medium tracking-wide text-muted">步骤时间线</p>
+        {steps.length === 0 ? (
+          <p className="text-sm text-muted">这次运行没有记录到步骤。</p>
+        ) : (
+          <ol className="space-y-0">
+            {steps.map((step, index) => {
+              const isLast = index === steps.length - 1;
+              const pending = isLast && detail.status === "RUNNING" && step.kind === "tool_call";
+              return (
+                <li key={step.round + "-" + index} className="flex gap-3">
+                  <div className="flex flex-col items-center">
+                    <StepNode kind={step.kind} pending={pending} />
+                    {!isLast && <span aria-hidden="true" className="my-1 w-px flex-1 bg-line" />}
+                  </div>
+                  <div className={"min-w-0 flex-1 " + (isLast ? "pb-1" : "pb-4")}>
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span className="text-sm font-medium text-ink">
+                        {KIND_LABEL[step.kind] ?? step.kind}
+                        {step.tool ? "：" + step.tool : ""}
+                      </span>
+                      <span className="whitespace-nowrap text-xs tabular-nums text-faint">
+                        第 {step.round} 轮 · {ms(step.duration_ms)} · {tokens(step.total_tokens)}
+                      </span>
+                    </div>
+                    <p className="mt-1 break-words text-sm text-body">{step.detail}</p>
+                    {step.arguments ? (
+                      <details className="mt-1.5">
+                        <summary className="cursor-pointer text-xs text-muted hover:text-body">
+                          工具参数
+                        </summary>
+                        <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-section p-2 font-mono text-xs text-body">
+                          {step.arguments}
+                        </pre>
+                      </details>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </div>
+
+      {detail.answer ? (
+        <div className="rounded-lg border border-line bg-card p-4">
+          <p className="text-xs font-medium tracking-wide text-muted">最终回答</p>
+          <p className="mt-2 whitespace-pre-wrap text-sm leading-[22px] text-body">
+            {detail.answer}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 // ================================================================ 页面
 
 export default function AdminAgentRuns() {
-  const runs = useRuns();
-  const [selected, setSelected] = useState<string | null>(null);
-  const detail = useRunDetail(selected);
-  // 轨迹卡在列表下方：点「回放」后不滚过去，用户会以为没点上。
-  const detailRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (selected !== null) detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [selected]);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [keyword, setKeyword] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const narrow = useIsNarrow();
+
+  const offset = (page - 1) * PAGE_SIZE;
+  const runs = useRuns(statusFilter, offset);
+  const detail = useRunDetail(selectedId);
+
+  // 提问关键词：**在当前已加载的这一页里过滤**。后端没有全文检索参数，
+  // 这里如实按"当前页内过滤"工作，不假装它是全量搜索。
+  const visibleRows = useMemo(() => {
+    const rows = runs.data?.rows ?? [];
+    const value = keyword.trim().toLowerCase();
+    if (!value) return rows;
+    return rows.filter((row) => row.question.toLowerCase().includes(value));
+  }, [runs.data, keyword]);
+
+  function changeStatus(next: string) {
+    setStatusFilter(next);
+    setPage(1);
+  }
+  function changeKeyword(next: string) {
+    setKeyword(next);
+  }
+  function openRun(id: string) {
+    setSelectedId(id);
+    if (narrow) setDrawerOpen(true);
+  }
+
+  const selectedRow = runs.data?.rows.find((row) => row.id === selectedId) ?? null;
 
   return (
     <div data-testid="agent-runs">
@@ -156,150 +370,127 @@ export default function AdminAgentRuns() {
         ]}
       />
 
-      {runs.isPending ? <Loading label="正在读取运行记录…" /> : null}
-      {runs.error ? <ErrorNote error={runs.error} /> : null}
+      <div className="grid gap-5 lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.25fr)]">
+        {/* ---- 左列：运行列表 ---- */}
+        <div className="min-w-0">
+          <Card title="最近运行" description={runs.data ? "共 " + runs.data.total + " 次。" : undefined}>
+            <ListToolbar
+              searchValue={keyword}
+              onSearchChange={changeKeyword}
+              searchPlaceholder="在当前结果中搜提问"
+              filters={
+                <Select
+                  aria-label="按状态筛选"
+                  className="w-32"
+                  value={statusFilter}
+                  onChange={(event) => changeStatus(event.target.value)}
+                >
+                  <option value="">全部状态</option>
+                  {Object.entries(STATUS_STYLE).map(([value, item]) => (
+                    <option key={value} value={value}>
+                      {item.label}
+                    </option>
+                  ))}
+                </Select>
+              }
+              actions={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={runs.isFetching}
+                  onClick={() => void runs.refetch()}
+                >
+                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                  刷新
+                </Button>
+              }
+            />
 
-      {runs.data ? (
-        <div className="space-y-6">
-          <HintNote>
-            「耗时」「token」拿不到时显示<strong>未上报</strong>，不是 0 ——
-            估算值一旦混进真实用量，"这次提问花了多少"就成了一笔算不清的账。
-          </HintNote>
+            {runs.isPending && <SkeletonTable rows={5} />}
+            <ErrorNote error={runs.error} />
 
-          <Card
-            title="最近运行"
-            description={`共 ${runs.data.total} 次；点「回放」看完整轨迹（只列最近 50 次）。`}
-            action={
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={runs.isFetching}
-                onClick={() => void runs.refetch()}
-              >
-                {runs.isFetching ? "刷新中…" : "刷新"}
-              </Button>
-            }
-          >
-            {runs.data.rows.length === 0 ? (
+            {runs.data && runs.data.rows.length === 0 && (
               <EmptyState>
                 还没有 Agent 运行记录。到「制度助手」问一个需要调工具的问题就会出现。
               </EmptyState>
-            ) : (
-              <Table caption="Agent 运行列表" sticky dense head={["时间", "提问", "状态", "停止原因", "步数", ""]}>
-                {runs.data.rows.map((run) => {
+            )}
+            {runs.data && runs.data.rows.length > 0 && visibleRows.length === 0 && (
+              <EmptyState>当前页没有匹配「{keyword.trim()}」的运行。</EmptyState>
+            )}
+
+            {visibleRows.length > 0 && (
+              <ul className="space-y-1.5">
+                {visibleRows.map((run) => {
                   const style =
-                    STATUS_STYLE[run.status] ?? {
-                      label: run.status,
-                      tone: "neutral" as const,
-                    };
+                    STATUS_STYLE[run.status] ?? { label: run.status, tone: "neutral" as const };
+                  const selected = run.id === selectedId;
                   return (
-                    <Row key={run.id}>
-                      <Cell className="whitespace-nowrap text-xs">{when(run.created_at)}</Cell>
-                      <Cell className="max-w-sm">
-                        <span className="block truncate">{run.question}</span>
-                      </Cell>
-                      <Cell>
-                        <Badge tone={style.tone}>{style.label}</Badge>
-                      </Cell>
-                      <Cell className="text-xs text-muted">
-                        {run.stop_reason ? (STOP_LABEL[run.stop_reason] ?? run.stop_reason) : "—"}
-                      </Cell>
-                      <Cell className="tabular-nums">{run.steps}</Cell>
-                      <Cell>
-                        <button
-                          type="button"
-                          className="text-xs underline decoration-dotted hover:text-accent"
-                          onClick={() => setSelected(run.id)}
-                        >
-                          回放
-                        </button>
-                      </Cell>
-                    </Row>
+                    <li key={run.id}>
+                      <button
+                        type="button"
+                        onClick={() => openRun(run.id)}
+                        aria-pressed={selected}
+                        className={
+                          "block w-full rounded-lg px-3 py-2.5 text-left transition-colors duration-150 hover:bg-section/60 " +
+                          (selected ? "bg-section" : "")
+                        }
+                      >
+                        <span className="flex items-center justify-between gap-2">
+                          <span className={"min-w-0 flex-1 truncate text-sm " + (selected ? "font-medium text-ink" : "text-body")}>
+                            {run.question}
+                          </span>
+                          <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-faint" />
+                        </span>
+                        <span className="mt-1 flex items-center gap-2 text-xs text-muted">
+                          <Badge tone={style.tone}>{style.label}</Badge>
+                          <span className="whitespace-nowrap">{when(run.created_at)}</span>
+                          <span className="whitespace-nowrap tabular-nums">{run.steps} 步</span>
+                        </span>
+                      </button>
+                    </li>
                   );
                 })}
-              </Table>
+              </ul>
+            )}
+            {runs.data && runs.data.rows.length > 0 && (
+              <Pagination page={page} pageSize={PAGE_SIZE} total={runs.data.total} onChange={setPage} />
             )}
           </Card>
-
-          {selected ? (
-            <div ref={detailRef} className="scroll-mt-24">
-              <Card
-                title="这次运行"
-                description="按发生顺序列出每一步。栏位为空表示这次运行没有那项数据。"
-              >
-              <div data-testid="run-detail">
-                {detail.isPending ? <Loading label="正在读取轨迹…" /> : null}
-                {detail.error ? <ErrorNote error={detail.error} /> : null}
-                {detail.data ? (
-                  <>
-                    <dl className="mb-4 grid gap-2 text-sm sm:grid-cols-2">
-                      <div>
-                        <dt className="text-xs text-faint">提问</dt>
-                        <dd>{detail.data.question}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-faint">停止原因</dt>
-                        <dd>
-                          {detail.data.stop_reason
-                            ? (STOP_LABEL[detail.data.stop_reason] ?? detail.data.stop_reason)
-                            : "—"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-faint">开始</dt>
-                        <dd>{when(detail.data.created_at)}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs text-faint">最后更新</dt>
-                        <dd>{when(detail.data.updated_at)}</dd>
-                      </div>
-                    </dl>
-
-                    <div data-testid="run-steps">
-                      <Table caption="单次运行的步骤" dense head={["轮", "步骤", "内容", "工具", "耗时", "token"]}>
-                        {detail.data.steps_detail.map((step, index) => (
-                          <Row key={`${step.round}-${index}`}>
-                            <Cell className="tabular-nums">{step.round}</Cell>
-                            <Cell className="whitespace-nowrap text-xs">
-                              {KIND_LABEL[step.kind] ?? step.kind}
-                            </Cell>
-                            <Cell className="max-w-md">
-                              <span className="block">{step.detail}</span>
-                              {step.arguments ? (
-                                <span
-                                  className="mt-1 block break-all font-mono text-xs text-faint"
-                                  title={step.arguments}
-                                >
-                                  {step.arguments}
-                                </span>
-                              ) : null}
-                            </Cell>
-                            <Cell className="font-mono text-xs">{step.tool ?? "—"}</Cell>
-                            <Cell className="whitespace-nowrap tabular-nums text-xs">
-                              {ms(step.duration_ms)}
-                            </Cell>
-                            <Cell className="whitespace-nowrap tabular-nums text-xs">
-                              {tokens(step.total_tokens)}
-                            </Cell>
-                          </Row>
-                        ))}
-                      </Table>
-                    </div>
-
-                    {detail.data.answer ? (
-                      <div className="mt-4">
-                        <div className="text-xs text-faint">最终回答</div>
-                        <p className="mt-1 whitespace-pre-wrap text-sm">{detail.data.answer}</p>
-                      </div>
-                    ) : null}
-                  </>
-                ) : null}
-              </div>
-              </Card>
-            </div>
-          ) : null}
         </div>
-      ) : null}
+
+        {/* ---- 右列：选中运行的详情（桌面）---- */}
+        <div className="min-w-0">
+          <Card title="这次运行" description="按发生顺序列出每一步。栏位为空表示这次运行没有那项数据。">
+            {!selectedId ? (
+              <EmptyState>从左侧选一次运行，这里显示它的完整轨迹。</EmptyState>
+            ) : detail.isPending ? (
+              <Loading label="正在读取轨迹…" />
+            ) : detail.error ? (
+              <ErrorNote error={detail.error} />
+            ) : detail.data ? (
+              <RunDetailPanel detail={detail.data} />
+            ) : null}
+          </Card>
+        </div>
+      </div>
+
+      {/* ---- 窄屏：详情全屏弹层 ---- */}
+      <Dialog
+        open={drawerOpen && selectedId !== null}
+        onOpenChange={setDrawerOpen}
+        width="lg"
+        title="这次运行"
+        description={selectedRow ? selectedRow.question : undefined}
+        footer={
+          <DialogPrimitive.Close asChild>
+            <Button variant="ghost">关闭</Button>
+          </DialogPrimitive.Close>
+        }
+      >
+        {detail.isPending ? <Loading label="正在读取轨迹…" /> : null}
+        {detail.error ? <ErrorNote error={detail.error} /> : null}
+        {detail.data ? <RunDetailPanel detail={detail.data} /> : null}
+      </Dialog>
     </div>
   );
 }

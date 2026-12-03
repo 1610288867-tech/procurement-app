@@ -5,9 +5,8 @@
    本机 Node 24 装到的就是 v4，所以没有 `npx tailwindcss init -p` 那一步。 */
 
 /* ============================ M4 · 设计令牌 ============================
-   风格基准取自 MiMo 文档站（暖白极简）：页面底 #fcfaf8、卡片 #faf7f3、
-   分区 #f0ebe5、标题 #1a1a1a、次要文字 rgba(0,0,0,.55)。
-   这些值是在参考站上取计算样式量出来的，不是照着截图猜的。
+   风格基准（2026-12 改版）：石墨色侧栏、雾白工作区、白色内容面、
+   墨绿色主操作色。铜棕装饰与厚重标题退场，定位是克制的后台控制台。
 
    **为什么把令牌集中在这里、而不是散在页面里写 color-[#faf7f3]**：
    颜色一旦散进二十几个文件，改一次风格就得全局搜索替换，而且必然漏。
@@ -22,15 +21,17 @@
 
 @theme {
   /* ---- 版面底色（暖白工作区 + 深墨导航）----
-     页面与卡片保持暖白层级；导航是独立的深墨区，不把浅色 section 反色复用。 */
-  --color-page: #f7f5f1; /* 页面底 */
-  --color-card: #ffffff; /* 卡片 / 面板 */
-  --color-section: #f0ece5; /* 分区 / 表头 */
-  --color-hover: #e9e2d8; /* 悬停态 */
+     页面保持雾灰绿层级；侧栏是独立的深石墨区，不把浅色 section 反色复用。
+     2026-12 二次调色：降饱和、去冷硬 —— 柔和感来自低饱和背景、细分隔线
+     与字重层级，不靠把文字调淡。 */
+  --color-page: #f6f8f7; /* 页面底（带一点灰绿的雾白） */
+  --color-card: #ffffff; /* 卡片 / 面板（白色内容面） */
+  --color-section: #f0f3f2; /* 分区 / 表头 */
+  --color-hover: #e9efec; /* 悬停态 */
 
   /* ---- 前景（三级文字）---- */
-  --color-ink: #191d1b; /* 标题 */
-  --color-body: #252a27; /* 正文 */
+  --color-ink: #202725; /* 标题（不接近纯黑） */
+  --color-body: #36413c; /* 正文 */
   /* ⚠️ 这两级的取值是按 **WCAG AA（正文 4.5:1）** 实算出来的，不要随手调淡：
      之前 faint = rgba(0,0,0,.38) 在 #fcfaf8 上只有 **2.66:1**，而它被用在
      提示、时间戳、表格说明这些 13px 的正文上 —— 看起来"轻"，实际是看不清。
@@ -38,34 +39,34 @@
        muted  .62 → 约 6.2:1（次要说明，仍明显弱于正文）
        faint  .55 → 约 4.8:1（提示 / 占位；刚好过 AA 的线）
      两级都过线，层级靠**深浅**区分，不再靠"淡到看不见"。 */
-  --color-muted: rgba(0, 0, 0, 0.62); /* 次要说明 */
-  --color-faint: rgba(0, 0, 0, 0.55); /* 提示、占位、禁用 */
+  --color-muted: #64716b; /* 次要说明（实色，对比度实测达标） */
+  --color-faint: #6f7b74; /* 提示、占位、禁用 */
 
   /* ---- 线 ---- */
-  --color-line: #e2dcd2; /* 常规边框 */
-  --color-line-strong: #cfc7ba; /* 输入框边框 */
+  --color-line: #dfe6e2; /* 常规边框 */
+  --color-line-strong: #c9d3cd; /* 输入框边框 */
 
-  /* ---- 品牌主色与铜棕点缀 ---- */
-  --color-primary: #1d2925;
-  --color-primary-fg: #fafafa;
-  --color-primary-hover: #32433c;
-  --color-accent: #a56b3f; /* 品牌流程、审批节点、装饰线 */
-  --color-accent-bg: #f3e7da;
+  /* ---- 品牌主色与点缀（低饱和灰绿）---- */
+  --color-primary: #35685a;
+  --color-primary-fg: #f7faf8;
+  --color-primary-hover: #2d5a4e;
+  --color-accent: #4a7d6d; /* 品牌流程、审批节点、选中色条 */
+  --color-accent-bg: #eaf1ee;
 
   /* ---- 深色导航专用令牌 ----
      只在 App 外壳里使用，不把全局浅色 section 复用成深色。 */
-  --color-sidebar: #18211e;
-  --color-sidebar-active: #263430;
-  --color-sidebar-fg: #f4f1ea;
-  --color-sidebar-muted: #aab4ad;
+  --color-sidebar: #222825; /* 带少量绿意的石墨 */
+  --color-sidebar-active: #323b36;
+  --color-sidebar-fg: #f2f4f3;
+  --color-sidebar-muted: #9aa5a0;
 
-  /* ---- 语义色（文字 / 底色成对）---- */
-  --color-success: #15803d;
-  --color-success-bg: #ecfdf3;
-  --color-warning: #b45309;
-  --color-warning-bg: #fff6ed;
-  --color-danger: #b42318;
-  --color-danger-bg: #fef3f2;
+  /* ---- 语义色（文字 / 底色成对；同步降饱和）---- */
+  --color-success: #2f6d52; /* 灰绿 */
+  --color-success-bg: #ecf4ef;
+  --color-warning: #96660f; /* 柔和琥珀 */
+  --color-warning-bg: #faf3e2;
+  --color-danger: #a8503f; /* 陶土红 */
+  --color-danger-bg: #f9efec;
 
   /* ---- 圆角：控件 / 卡片 / 大面板三档 ---- */
   --radius-sm: 8px;
@@ -84,8 +85,8 @@
      card = 卡片静置（几乎看不见，只是把卡片从暖白底上"托"起来一点）；
      pop  = 浮起（登录面板、粘性本页导航）。
      阴影一律用主色的低透明度，不要用纯黑 —— 暖白底上纯黑会发灰。 */
-  --shadow-card: 0 1px 2px rgba(29, 41, 37, 0.04);
-  --shadow-pop: 0 10px 28px rgba(29, 41, 37, 0.10);
+  --shadow-card: 0 1px 2px rgba(32, 39, 37, 0.04);
+  --shadow-pop: 0 10px 28px rgba(32, 39, 37, 0.10);
 
   /* ---- 动效：只服务状态反馈，不做装饰 ---- */
   --ease-feedback: cubic-bezier(0.2, 0, 0, 1);
@@ -264,11 +265,53 @@
 
 @keyframes current-highlight {
   0% {
-    box-shadow: 0 0 0 4px rgba(180, 67, 9, 0.18);
+    box-shadow: 0 0 0 4px rgba(53, 104, 90, 0.16);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(180, 67, 9, 0);
+    box-shadow: 0 0 0 0 rgba(53, 104, 90, 0);
   }
+}
+
+/* 抽屉从右侧滑入；遮罩淡入用现有 .fade-enter。 */
+@keyframes drawer-enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.drawer-enter {
+  animation: drawer-enter 200ms var(--ease-feedback) both;
+}
+
+/* Agent 运行中：只给当前时间线节点一个克制的呼吸，不闪整行。 */
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.pulse-soft {
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+/* 数字/状态变化的短暂高亮：一次 600ms，不循环。 */
+@keyframes flash-once {
+  0% {
+    background-color: var(--color-accent-bg);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.flash-once {
+  animation: flash-once 600ms var(--ease-feedback) both;
 }
 
 @keyframes skeleton {
@@ -278,4 +321,50 @@
   to {
     background-position: -100% 0;
   }
+}
+
+/* ============================ 滚动条 ============================
+   轨道透明、滑块按容器底色适配；overflow:auto 的默认行为本来就是
+   "内容不溢出就不出现"，所以不需要再想办法遮它。
+   深色容器（侧栏）用 .scroll-dark，浅色内容区用 .scroll-light。 */
+.scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.scroll-dark::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-dark::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+.scroll-dark::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.34);
+}
+
+.scroll-light {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(22, 26, 29, 0.2) transparent;
+}
+.scroll-light::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.scroll-light::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-light::-webkit-scrollbar-thumb {
+  background-color: rgba(22, 26, 29, 0.2);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+.scroll-light::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(22, 26, 29, 0.32);
 }

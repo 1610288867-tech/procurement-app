@@ -1,16 +1,18 @@
-/** 采购品类与**审批规则编辑器**（M4 重刷样式）。
+/** 采购品类与**审批规则编辑器**。
  *
- * 编辑器只做"下拉选角色 + 填金额阈值 + 增删行"，由前端拼成策略 JSON ——
- * 第一版刻意不上 JSON 编辑器。
+ * 2026-12 改版：**列表优先** —— 新增/编辑收进标题右侧按钮打开的宽弹窗
+ * （规则列表在弹窗内容区独立滚动，底部操作栏固定），页面默认先看数据。
+ * 规则编辑器仍是"下拉选角色 + 填金额阈值 + 增删行"，由前端拼成策略 JSON ——
+ * 刻意不上 JSON 编辑器。
  *
  * 两个必须守住的点：
  *   1. 界面填「元」，请求体发「分」。换算只走 `lib/money.ts`。
- *   2. 后端 422 的 message **原样显示**。语义校验会返回
- *      "规则引用了未知字段 'amount'……" 这种带字段名的提示，
- *      那就是管理员唯一能自救的线索，不能用"保存失败"盖掉。
+ *   2. 后端 422 的 message **原样显示**，而且就显示在弹窗里 ——
+ *      语义校验会返回"规则引用了未知字段 'amount'……"这种带字段名的提示，
+ *      那就是管理员唯一能自救的线索；弹窗因此**失败不自动关**。
  */
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 
 import type { ApprovalPolicy, ApprovalRole, ApprovalStep, Category } from "../../api/client";
 import {
@@ -23,14 +25,17 @@ import { useToast } from "../../components/Feedback";
 import {
   Button,
   Card,
+  Dialog,
   EmptyState,
   ErrorNote,
   Field,
   Input,
+  ListToolbar,
   Loading,
   PageHeader,
   Select,
 } from "../../components/ui";
+import { Pagination } from "../../components/Pagination";
 
 const ROLE_OPTIONS: { value: ApprovalRole; label: string }[] = [
   { value: "DEPT_MANAGER", label: "部门主管" },
@@ -44,21 +49,17 @@ const ROLE_LABEL: Record<string, string> = Object.fromEntries(
   ROLE_OPTIONS.map((option) => [option.value, option.label]),
 );
 
-type Row = { role: ApprovalRole; thresholdYuan: string };
+type RuleRow = { role: ApprovalRole; thresholdYuan: string };
 
-const DEFAULT_ROWS: Row[] = [{ role: "DEPT_MANAGER", thresholdYuan: "0" }];
+const DEFAULT_ROWS: RuleRow[] = [{ role: "DEPT_MANAGER", thresholdYuan: "0" }];
+
+const PAGE_SIZE = 10;
 
 /** 取一个品类的审批链，**并容忍策略是空对象**。
  *
- * ============================ 为什么必须容忍 ============================
- * 后端**允许**出现 `approval_policy = {}`：类型上它是 `ApprovalPolicy`，
- * 而"审批链不许为空"是**提交申请时**的校验（422），不是"品类落库时"的校验。
- * 探针与集成测试就是靠这个形状去撞那条 422 的（`TCAT-PBROKEN-*`）。
- *
- * 实测踩到（2026-10-17）：库里残留一个这样的品类 → 列表里
- * `category.approval_policy.steps.length` 抛 `TypeError` →
- * **React 整棵树卸载**，采购品类页变成一片空白，控制台里还没有有用的报错。
- * 一个字段坏掉不该让整页消失。
+ * 后端**允许**出现 `approval_policy = {}`："审批链不许为空"是**提交申请时**的
+ * 校验（422），不是"品类落库时"的校验。实测踩到过：`steps.length` 直接抛
+ * `TypeError` 让整棵 React 树卸载 —— 一个字段坏掉不该让整页消失。
  */
 function policySteps(policy: ApprovalPolicy | null | undefined): ApprovalStep[] {
   const steps = policy?.steps;
@@ -66,11 +67,10 @@ function policySteps(policy: ApprovalPolicy | null | undefined): ApprovalStep[] 
 }
 
 /** 只认"每一级都是 amount_fen >= 阈值"这种简单形状；否则返回 null，不让表单编辑。 */
-function rowsFromPolicy(policy: ApprovalPolicy | null | undefined): Row[] | null {
+function rowsFromPolicy(policy: ApprovalPolicy | null | undefined): RuleRow[] | null {
   const steps = policySteps(policy);
-  const rows: Row[] = [];
+  const rows: RuleRow[] = [];
   for (const step of steps) {
-    // `when` 也可能是缺的（同一条"策略是空对象"的来路），别在这里再崩一次
     const gte = (step.when as { gte?: unknown } | undefined)?.gte;
     if (
       !Array.isArray(gte) ||
@@ -87,7 +87,7 @@ function rowsFromPolicy(policy: ApprovalPolicy | null | undefined): Row[] | null
   return Array.isArray(steps) ? rows : null;
 }
 
-function buildPolicy(rows: Row[]): ApprovalPolicy {
+function buildPolicy(rows: RuleRow[]): ApprovalPolicy {
   return {
     steps: rows.map((row, index) => ({
       order: (index + 1) * 10,
@@ -104,20 +104,70 @@ export default function AdminCategories() {
   const categories = useAdminCategories();
   const createCategory = useCreateCategory();
   const updatePolicy = useUpdateApprovalPolicy();
+  const toast = useToast();
 
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
-  const [rows, setRows] = useState<Row[]>(DEFAULT_ROWS);
+  const [rows, setRows] = useState<RuleRow[]>(DEFAULT_ROWS);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const toast = useToast();
+
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
   const mutation = editingId ? updatePolicy : createCategory;
 
-  function resetForm() {
+  const filtered = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    if (!keyword) return categories.data ?? [];
+    return (categories.data ?? []).filter(
+      (category) =>
+        category.code.toLowerCase().includes(keyword) ||
+        category.name.toLowerCase().includes(keyword),
+    );
+  }, [categories.data, search]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  function changeSearch(next: string) {
+    setSearch(next);
+    setPage(1);
+  }
+
+  function openCreate() {
+    setEditingId(null);
     setName("");
     setCode("");
     setRows(DEFAULT_ROWS);
+    setLocalError(null);
+    createCategory.reset();
+    updatePolicy.reset();
+    setDialogOpen(true);
+  }
+
+  function openEdit(category: Category) {
+    const loaded = rowsFromPolicy(category.approval_policy);
+    if (!loaded) {
+      toast.error(
+        `品类 ${category.code} 的审批策略不是"每一级都是 amount_fen >= 阈值"的简单形状，` +
+          "表单无法编辑它（请用 API 或直接改库）。",
+      );
+      return;
+    }
+    setEditingId(category.id);
+    setName(category.name);
+    setCode(category.code);
+    setRows(loaded);
+    setLocalError(null);
+    createCategory.reset();
+    updatePolicy.reset();
+    setDialogOpen(true);
+  }
+
+  function closeDialog() {
+    if (mutation.isPending) return; // 提交中不允许误关
+    setDialogOpen(false);
     setEditingId(null);
     setLocalError(null);
     createCategory.reset();
@@ -145,30 +195,26 @@ export default function AdminCategories() {
     if (editingId) {
       updatePolicy.mutate(
         { id: editingId, policy },
-        { onSuccess: () => { resetForm(); toast.success("审批策略已保存"); } },
+        {
+          onSuccess: () => {
+            setDialogOpen(false);
+            setEditingId(null);
+            toast.success("审批策略已保存");
+          },
+          // 失败不关弹窗：422 的原文留在弹窗里，改完就地重提
+        },
       );
     } else {
       createCategory.mutate(
         { name: name.trim(), code: code.trim(), approval_policy: policy },
-        { onSuccess: () => { resetForm(); toast.success("品类已创建"); } },
+        {
+          onSuccess: () => {
+            setDialogOpen(false);
+            toast.success("品类已创建");
+          },
+        },
       );
     }
-  }
-
-  function startEdit(category: Category) {
-    const loaded = rowsFromPolicy(category.approval_policy);
-    if (!loaded) {
-      setLocalError(
-        `品类 ${category.code} 的审批策略不是"每一级都是 amount_fen >= 阈值"的简单形状，` +
-          "表单无法编辑它（请用 API 或直接改库）。",
-      );
-      return;
-    }
-    setEditingId(category.id);
-    setName(category.name);
-    setCode(category.code);
-    setRows(loaded);
-    setLocalError(null);
   }
 
   return (
@@ -177,146 +223,44 @@ export default function AdminCategories() {
         title="采购品类"
         description="审批层级按金额动态生成，规则存在品类上：改规则不改代码。"
         breadcrumb={[{ label: "首页", to: "/" }, { label: "管理员" }, { label: "采购品类" }]}
+        action={<Button onClick={openCreate}>新增品类</Button>}
       />
 
-      <Card title={editingId ? "修改审批策略" : "新增采购品类"}>
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="flex flex-wrap items-end gap-4">
-            <Field label="名称">
-              <Input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                maxLength={200}
-                disabled={editingId !== null}
-              />
-            </Field>
-            <Field label="编码">
-              <Input
-                className="font-mono"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-                required
-                maxLength={64}
-                placeholder="CAT-OFFICE"
-                disabled={editingId !== null}
-              />
-            </Field>
-          </div>
-
-          <div>
-            <p className="text-sm font-medium text-body">审批规则</p>
-            <p className="mt-1 text-xs text-muted">
-              金额单位是「元」，提交时会转成「分」。
-              <strong className="text-warning">第一级必须是 0 元</strong>
-              （任何金额都要命中，否则某些金额区间会没有人审）。
-            </p>
-
-            <div className="mt-3 space-y-2">
-              {rows.map((row, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <span className="w-6 text-right text-xs text-faint">
-                    {index + 1}
-                  </span>
-                  <Select
-                    value={row.role}
-                    onChange={(event) =>
-                      setRows(
-                        rows.map((item, i) =>
-                          i === index
-                            ? { ...item, role: event.target.value as ApprovalRole }
-                            : item,
-                        ),
-                      )
-                    }
-                  >
-                    {ROLE_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </Select>
-                  <span className="text-sm text-muted">金额 ≥</span>
-                  <Input
-                    className="w-28 text-right"
-                    value={row.thresholdYuan}
-                    onChange={(event) =>
-                      setRows(
-                        rows.map((item, i) =>
-                          i === index
-                            ? { ...item, thresholdYuan: event.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                  />
-                  <span className="text-sm text-muted">元</span>
-                  <button
-                    type="button"
-                    disabled={rows.length === 1}
-                    onClick={() => setRows(rows.filter((_, i) => i !== index))}
-                    className="text-xs text-muted hover:text-danger disabled:opacity-30"
-                  >
-                    删除
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                setRows([...rows, { role: "DEPT_HEAD", thresholdYuan: "1000" }])
-              }
-              className="mt-3 text-sm text-body hover:underline"
-            >
-              + 添加一级
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? "提交中…" : editingId ? "保存策略" : "新增"}
-            </Button>
-            {editingId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="text-sm text-muted hover:underline"
-              >
-                取消
-              </button>
-            )}
-          </div>
-        </form>
-
-        {localError && (
-          <p className="mt-3 whitespace-pre-wrap rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">
-            {localError}
-          </p>
-        )}
-        <ErrorNote error={mutation.error} />
-      </Card>
-
       <Card title="采购品类">
-        {categories.isPending && <Loading />}
+        <ListToolbar
+          searchValue={search}
+          onSearchChange={changeSearch}
+          searchPlaceholder="搜编码或名称"
+          resultInfo={
+            categories.isPending
+              ? null
+              : search.trim() === ""
+                ? `共 ${filtered.length} 个品类`
+                : `匹配 ${filtered.length} 个`
+          }
+        />
+
+        {categories.isPending && <Loading label="读取品类…" />}
         <ErrorNote error={categories.error} />
 
         {categories.data && categories.data.length === 0 && (
-          <EmptyState>还没有品类。</EmptyState>
+          <EmptyState>还没有品类。点右上角「新增品类」创建第一个。</EmptyState>
+        )}
+        {categories.data && categories.data.length > 0 && filtered.length === 0 && (
+          <EmptyState>没有匹配「{search.trim()}」的品类。换个词，或清空搜索看全部。</EmptyState>
         )}
 
-        {categories.data && categories.data.length > 0 && (
+        {pageRows.length > 0 && (
           <ul className="space-y-3">
-            {categories.data.map((category) => {
+            {pageRows.map((category) => {
               // 每个品类都先取一次（**不能**在 JSX 里直接 `.steps.length`，见 `policySteps`）
               const steps = policySteps(category.approval_policy);
               return (
                 <li
                   key={category.id}
-                  className="rounded-sm border border-line bg-white p-4 text-sm"
+                  className="rounded-lg border border-line bg-white p-4 text-sm"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
                       <span className="font-mono text-muted">{category.code}</span>
                       <span className="mx-2 text-faint">|</span>
@@ -326,7 +270,8 @@ export default function AdminCategories() {
                       </span>
                     </div>
                     <button
-                      onClick={() => startEdit(category)}
+                      type="button"
+                      onClick={() => openEdit(category)}
                       className="shrink-0 text-sm text-body hover:underline"
                     >
                       编辑策略
@@ -361,7 +306,124 @@ export default function AdminCategories() {
             })}
           </ul>
         )}
+        {filtered.length > PAGE_SIZE && (
+          <Pagination page={safePage} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} />
+        )}
       </Card>
+
+      {/* ---- 新增 / 编辑弹窗（宽版：规则列表独立滚动）---- */}
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(next) => {
+          if (!next && mutation.isPending) return;
+          if (!next) closeDialog();
+        }}
+        width="lg"
+        title={editingId ? "修改审批策略" : "新增采购品类"}
+        description="金额单位是「元」，提交时会转成「分」。第一级必须是 0 元（任何金额都要命中，否则某些金额区间会没有人审）。"
+        footer={
+          <>
+            <Button variant="ghost" disabled={mutation.isPending} onClick={closeDialog}>
+              取消
+            </Button>
+            <Button type="submit" form="admin-category-form" loading={mutation.isPending}>
+              {mutation.isPending ? "提交中…" : editingId ? "保存策略" : "新增"}
+            </Button>
+          </>
+        }
+      >
+        <form id="admin-category-form" onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex flex-wrap items-end gap-4">
+            <Field label="名称">
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                required
+                maxLength={200}
+                disabled={editingId !== null}
+              />
+            </Field>
+            <Field label="编码">
+              <Input
+                className="font-mono"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                required
+                maxLength={64}
+                placeholder="CAT-OFFICE"
+                disabled={editingId !== null}
+              />
+            </Field>
+          </div>
+
+          <div>
+            <p className="text-sm font-medium text-body">审批规则</p>
+            <div className="mt-3 max-h-64 space-y-2 overflow-y-auto pr-1">
+              {rows.map((row, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <span className="w-6 text-right text-xs text-faint">{index + 1}</span>
+                  <Select
+                    value={row.role}
+                    onChange={(event) =>
+                      setRows(
+                        rows.map((item, i) =>
+                          i === index
+                            ? { ...item, role: event.target.value as ApprovalRole }
+                            : item,
+                        ),
+                      )
+                    }
+                  >
+                    {ROLE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <span className="whitespace-nowrap text-sm text-muted">金额 ≥</span>
+                  <Input
+                    className="w-28 text-right"
+                    value={row.thresholdYuan}
+                    onChange={(event) =>
+                      setRows(
+                        rows.map((item, i) =>
+                          i === index
+                            ? { ...item, thresholdYuan: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  <span className="whitespace-nowrap text-sm text-muted">元</span>
+                  <button
+                    type="button"
+                    disabled={rows.length === 1}
+                    onClick={() => setRows(rows.filter((_, i) => i !== index))}
+                    className="whitespace-nowrap text-xs text-muted hover:text-danger disabled:opacity-30"
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setRows([...rows, { role: "DEPT_HEAD", thresholdYuan: "1000" }])}
+              className="mt-3 text-sm text-body hover:underline"
+            >
+              + 添加一级
+            </button>
+          </div>
+
+          {localError && (
+            <p className="whitespace-pre-wrap rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">
+              {localError}
+            </p>
+          )}
+          <ErrorNote error={mutation.error} />
+        </form>
+      </Dialog>
     </>
   );
 }

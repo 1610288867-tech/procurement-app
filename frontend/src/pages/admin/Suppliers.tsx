@@ -1,47 +1,80 @@
-/** 供应商管理：新增 + 停用（停用要填原因，业务规则要求留痕）。
+/** 供应商管理：新增（弹窗）+ 停用（带原因的确认弹窗，业务规则要求留痕）。
  *
  * 公开的 /suppliers 只读；写操作都在 /admin 下，M3 起要求 ADMIN 角色。
  * 这一页刻意列出**含已停用**的全部供应商 —— 公开列表按规则藏起来的，
  * 管理端必须留有痕迹，否则"这家怎么不见了"没法排查。
+ *
+ * 2026-12 改版：**列表优先** —— 页面先看到数据，新增收进标题右侧按钮的弹窗；
+ * 停用原因从表格行内输入框改成共享的 ReasonConfirmDialog（原来 8 列里塞
+ * 输入框 + 两个按钮，把行高和布局都挤坏了）。搜索（编码/名称）+ 每页 10 条
+ * 的前端分页；保存期间弹窗不关、后端 422 原样留在弹窗里。
  */
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 
 import {
   useAdminSuppliers,
   useCreateSupplier,
   useDisableSupplier,
 } from "../../api/hooks/useCatalog";
-import { useConfirm, useToast } from "../../components/Feedback";
 import { formatDate } from "../../lib/datetime";
 import {
   Badge,
   Button,
   Card,
   Cell,
+  Dialog,
   EmptyState,
   ErrorNote,
   Field,
   Input,
-  Loading,
+  ListToolbar,
   PageHeader,
+  ReasonConfirmDialog,
   Row,
+  SkeletonTable,
   StatusBadge,
   Table,
 } from "../../components/ui";
+import { Pagination } from "../../components/Pagination";
+import { useToast } from "../../components/Feedback";
+
+const PAGE_SIZE = 10;
 
 export default function AdminSuppliers() {
   const suppliers = useAdminSuppliers();
   const createSupplier = useCreateSupplier();
   const disableSupplier = useDisableSupplier();
+  const toast = useToast();
 
+  const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [expiry, setExpiry] = useState("");
-  const [disableTarget, setDisableTarget] = useState<string | null>(null);
-  const [reason, setReason] = useState("");
-  const confirm = useConfirm();
-  const toast = useToast();
+
+  // 停用：确认弹窗（原因必填），不再在表格行里塞输入框
+  const [disableTarget, setDisableTarget] = useState<{ id: string; name: string } | null>(null);
+  const [disableError, setDisableError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  const filtered = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    if (!keyword) return suppliers.data ?? [];
+    return (suppliers.data ?? []).filter(
+      (supplier) =>
+        supplier.code.toLowerCase().includes(keyword) ||
+        supplier.name.toLowerCase().includes(keyword),
+    );
+  }, [suppliers.data, search]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  function changeSearch(next: string) {
+    setSearch(next);
+    setPage(1);
+  }
 
   /** 资质到期的提示：过期或 30 天内到期都要在列表里看得见。 */
   function expiryBadge(value: string | null | undefined) {
@@ -64,39 +97,28 @@ export default function AdminSuppliers() {
       },
       {
         onSuccess: () => {
+          setCreateOpen(false);
           setName("");
           setCode("");
           setExpiry("");
           toast.success("供应商已新增");
         },
+        // 失败不关弹窗：ErrorNote 在弹窗里，改完就地重提
       },
     );
   }
 
-  async function handleDisable(id: string, supplierName: string) {
-    const ok = await confirm({
-      title: `停用「${supplierName}」？`,
-      description: (
-        <>
-          <p>停用后它不会再出现在可选供应商里，新的询价也不会发给它。</p>
-          <p className="text-muted">
-            原因会写进审计。目前没有「重新启用」入口 —— 要恢复得走数据库或接口。
-          </p>
-        </>
-      ),
-      confirmLabel: "停用",
-      danger: true,
-    });
-    if (!ok) return;
+  function handleDisableConfirm(reason: string) {
+    if (!disableTarget) return;
+    setDisableError(null);
     disableSupplier.mutate(
-      { id, reason: reason.trim() },
+      { id: disableTarget.id, reason },
       {
         onSuccess: () => {
           setDisableTarget(null);
-          setReason("");
           toast.success("供应商已停用");
         },
-        onError: (error) => toast.error((error as Error).message),
+        onError: (error) => setDisableError((error as Error).message),
       },
     );
   }
@@ -111,10 +133,102 @@ export default function AdminSuppliers() {
           { label: "管理员" },
           { label: "供应商管理" },
         ]}
+        action={
+          <Button onClick={() => setCreateOpen(true)}>新增供应商</Button>
+        }
       />
 
-      <Card title="新增供应商">
-        <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-4">
+      <Card title="供应商（含已停用）">
+        <ListToolbar
+          searchValue={search}
+          onSearchChange={changeSearch}
+          searchPlaceholder="搜编码或名称"
+          resultInfo={
+            suppliers.isPending
+              ? null
+              : search.trim() === ""
+                ? `共 ${filtered.length} 家（含已停用）`
+                : `匹配 ${filtered.length} 家`
+          }
+        />
+
+        {suppliers.isPending && <SkeletonTable rows={5} />}
+        <ErrorNote error={suppliers.error} />
+
+        {suppliers.data && suppliers.data.length === 0 && (
+          <EmptyState>还没有供应商。点右上角「新增供应商」加一个。</EmptyState>
+        )}
+        {suppliers.data && suppliers.data.length > 0 && filtered.length === 0 && (
+          <EmptyState>没有匹配「{search.trim()}」的供应商。换个词，或清空搜索看全部。</EmptyState>
+        )}
+
+        {pageRows.length > 0 && (
+          <>
+            <Table caption="供应商档案" sticky dense head={["编码", "名称", "资质到期", "状态", "操作"]}>
+              {pageRows.map((supplier) => (
+                <Row key={supplier.id}>
+                  <Cell className="whitespace-nowrap font-mono text-muted">{supplier.code}</Cell>
+                  <Cell>{supplier.name}</Cell>
+                  <Cell className="text-muted">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      {formatDate(supplier.qualification_expires_at) ?? "—"}
+                      {expiryBadge(supplier.qualification_expires_at)}
+                    </span>
+                  </Cell>
+                  <Cell>
+                    <StatusBadge active={supplier.active} />
+                  </Cell>
+                  <Cell className="text-right">
+                    {supplier.active ? (
+                      <button
+                        type="button"
+                        className="whitespace-nowrap text-sm text-danger hover:underline"
+                        onClick={() => {
+                          setDisableError(null);
+                          setDisableTarget({ id: supplier.id, name: supplier.name });
+                        }}
+                      >
+                        停用
+                      </button>
+                    ) : (
+                      <span className="text-faint">—</span>
+                    )}
+                  </Cell>
+                </Row>
+              ))}
+            </Table>
+            <Pagination page={safePage} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} />
+          </>
+        )}
+      </Card>
+
+      {/* ---- 新增供应商弹窗 ---- */}
+      <Dialog
+        open={createOpen}
+        onOpenChange={(next) => {
+          // 提交中不允许误关
+          if (!next && createSupplier.isPending) return;
+          setCreateOpen(next);
+          if (!next) createSupplier.reset();
+        }}
+        title="新增供应商"
+        description="编码是稳定标识；资质有效期留空 = 长期有效。"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={createSupplier.isPending}
+              onClick={() => setCreateOpen(false)}
+            >
+              取消
+            </Button>
+            <Button type="submit" form="admin-supplier-create" loading={createSupplier.isPending}>
+              {createSupplier.isPending ? "提交中…" : "新增"}
+            </Button>
+          </>
+        }
+      >
+        <form id="admin-supplier-create" onSubmit={handleCreate} className="space-y-4">
           <Field label="名称">
             <Input
               value={name}
@@ -140,83 +254,31 @@ export default function AdminSuppliers() {
               onChange={(event) => setExpiry(event.target.value)}
             />
           </Field>
-          <Button type="submit" disabled={createSupplier.isPending}>
-            {createSupplier.isPending ? "提交中…" : "新增"}
-          </Button>
+          <ErrorNote error={createSupplier.error} />
         </form>
-        <ErrorNote error={createSupplier.error} />
-      </Card>
+      </Dialog>
 
-      <Card title="供应商（含已停用）">
-        {suppliers.isPending && <Loading />}
-        <ErrorNote error={suppliers.error} />
-
-        {suppliers.data && suppliers.data.length === 0 && (
-          <EmptyState>还没有供应商。</EmptyState>
-        )}
-
-        {suppliers.data && suppliers.data.length > 0 && (
-          <Table caption="供应商档案" sticky dense head={["编码", "名称", "资质到期", "状态", "操作"]}>
-            {suppliers.data.map((supplier) => (
-              <Row key={supplier.id} className="align-top">
-                <Cell className="font-mono text-muted">{supplier.code}</Cell>
-                <Cell>{supplier.name}</Cell>
-                <Cell className="text-muted">
-                  <span className="flex items-center gap-2">
-                    {formatDate(supplier.qualification_expires_at) ?? "—"}
-                    {expiryBadge(supplier.qualification_expires_at)}
-                  </span>
-                </Cell>
-                <Cell>
-                  <StatusBadge active={supplier.active} />
-                </Cell>
-                <Cell>
-                  {!supplier.active && <span className="text-faint">—</span>}
-                  {supplier.active && disableTarget !== supplier.id && (
-                    <button
-                      onClick={() => {
-                        setDisableTarget(supplier.id);
-                        setReason("");
-                      }}
-                      className="text-sm text-danger hover:underline"
-                    >
-                      停用
-                    </button>
-                  )}
-                  {supplier.active && disableTarget === supplier.id && (
-                    <div className="flex items-center gap-2">
-                      <Input
-                        autoFocus
-                        aria-label={`停用「${supplier.name}」的原因`}
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                        placeholder="停用原因（必填）"
-                        maxLength={200}
-                        className="w-40"
-                      />
-                      <Button
-                        variant="danger"
-                        className="px-2 py-1 text-xs"
-                        disabled={reason.trim() === "" || disableSupplier.isPending}
-                        onClick={() => void handleDisable(supplier.id, supplier.name)}
-                      >
-                        确认
-                      </Button>
-                      <button
-                        onClick={() => setDisableTarget(null)}
-                        className="text-xs text-muted hover:underline"
-                      >
-                        取消
-                      </button>
-                    </div>
-                  )}
-                </Cell>
-              </Row>
-            ))}
-          </Table>
-        )}
-        <ErrorNote error={disableSupplier.error} />
-      </Card>
+      {/* ---- 停用确认弹窗（原因必填，写入审计）---- */}
+      <ReasonConfirmDialog
+        open={disableTarget !== null}
+        onOpenChange={(next) => {
+          if (!next && disableSupplier.isPending) return;
+          setDisableTarget(null);
+        }}
+        title={disableTarget ? `停用「${disableTarget.name}」？` : "停用供应商"}
+        description={
+          <>
+            <p>停用后它不会再出现在可选供应商里，新的询价也不会发给它。</p>
+            <p className="text-muted">
+              目前没有「重新启用」入口 —— 要恢复得走数据库或接口。
+            </p>
+          </>
+        }
+        confirmLabel="停用"
+        pending={disableSupplier.isPending}
+        error={disableError}
+        onConfirm={handleDisableConfirm}
+      />
     </>
   );
 }
