@@ -44,7 +44,7 @@
 | 后端 / 前端源码 | 129 个 `.py` / 80 个 `.ts,.tsx`（前端含 11 个测试文件与生成契约目录），2026-12-02 复核 |
 | 数据表 / 迁移 | 33 张业务表 / 34 个迁移，head `d7a1c2e3f4b5` |
 | HTTP 接口 | 78 条路径 / 89 个操作 |
-| 最近完整 14 步回归 | **2026-12-03 契约批次 3 后：退出码 0**；后端 1076、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁 113 条通过、清理干净 |
+| 最近完整 14 步回归 | **2026-12-03 契约批次 4 后：退出码 0**；后端 1083、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁 113 条通过、清理干净 |
 | 2026-12-01 分层复核 | 后端 unit 676 + integration 366 通过；Ruff/Mypy、前端 tsc、46 条 Vitest、Docker 生产构建通过 |
 | 2026-12-01 启动脚本复核 | 默认 `dev-up.ps1` 只起 db；停掉 api/web 容器后本机双端冷启动退出码 0；`/health/ready` 为 up。前端启动失败、8000/5173 被错误服务占用、db 停止均退出码 1；PowerShell 5.1 正常路径和 `启动-数据库.bat` 均退出码 0。未跑完整回归 |
 | 2026-12-02 前端改版复核 | 窄屏 21/21、浏览器 28/28、知识库实测 6/6 单独通过后，`回归验收.ps1` 完整 14 步退出码 0（冒烟 19/19、探针 22/22、AI 门禁 113 条 recall 0.95/mrr 0.90、清理干净）。同步改动：自检断言随账号区中文角色与侧栏 240px 更新（浏览器 A4/B1、窄屏 B7、m11 问句取 paragraphs[0]） |
@@ -54,7 +54,7 @@
 
 ## 四、下一步
 
-0. **当前专项（2026-12-03 用户修订六步计划）——契约批次 3 完成，按用户停止点停等**：
+0. **当前专项（2026-12-03 用户修订六步计划）——契约批次 4 完成，停在批次 5 前**：
    - **第 0 步 ✅ 完成**：REQUIREMENTS 阶段二对齐 + 可达性遗留行移除；RISKS/RUNBOOK 按性质记账（沙箱 TEMP、WAL PANIC、归档卡死修复）；`.vitest` 已 ignore、`frontend/public/favicon.svg` 核对为自有图标保留入库；`D:\procurement-app_next` 已删；改动按七组提交完毕（07424c3 → 94c4090，共 8 个本地提交，**未推送**）；提交态完整回归退出码 0（14:56 实测）。
    - **附带修复 ✅**：C3 根因（预算列表排序 year+随机 uuid）修复；浏览器自检 C3/C9/A7 三处弱断言改按行（toast 先于 refetch 落地会假通过，实测踩到）；WAL 归档器自迁移起被旧 timeline 段+陈旧 `.ready` 卡死，已修复并恢复推进（`data/archive/premigration/` 存旧段，950 个积压 `.ready` 随 60s 超时逐步排干）。
    - **第 1 步 ✅ 完成（fbefaf2，12-03）**：import-linter 2.17 装通（默认索引直连会挂死，走清华源 + 离线 wheel 方案）；基线绿（182 文件/1066 依赖，domain 契约 KEPT）；必然违约样本探针 `scripts/import_linter_probe.py` PASS；lock 钉版 import-linter==2.17；CI 后端作业 mypy 后加 `lint-imports`；RUNBOOK 2.3.1 记录用法与 GBK 编码坑（INI 必须纯 ASCII）。
@@ -62,6 +62,7 @@
    - **第 3 步 🔶 批次 1/5 完成（a96cb58 + 8f2f016 + 回归退出码 0，12-03）**：Catalog/Budgets 类型改由生成供给；后端契约同步收紧（version 必填、kind Literal、approval_policy 结构化、parent_id 必填可空、看板行补真实 version）；tracking 入约（78 路径/89 操作）。⚠️ 运维事实：回合长空闲会回收 DSH 后台作业——Ollama 改为脱离会话的独立进程启动。
    - **批次 2 ✅ 完成（65ab850 + 回归退出码 0，12-03）**：requests/approvals/attachments 响应词表全部 Literal / domain StrEnum（status 12 值、urgency、task status 5 值、mode、role、flow status、attachment kind、event from/to_status）；client.ts 十一个类型改生成别名；Home.tsx submitted_at 适配可选化；后端域测试 97 通过、vitest 56/56、build ✓。批次 2 完整回归退出码 0（12-03 晚）。
    - **批次 3 ✅ 完成（回归退出码 0，12-03）**：Fulfillment/Settlement 全部状态类响应字段改封闭词表；`domain/enums.py` 补 Payment / Order / Receipt / Invoice / MatchIssueCode StrEnum，发票与匹配常量改由枚举派生；OpenAPI 同步导出，Fulfillment/Settlement 手写类型改生成别名，作废发票响应用 `InvoiceVoidedOut`。新增 15 字段契约测试（15 passed）；TDD 红灯确认裸 `str` 值域为空。原盘点“4 + 8”是遗漏口径：实际状态类字段为 fulfillment 4 + settlement 11；`NO_RECEIPT` 也补进前端旧词表。批次 3 完整回归退出码 0（12-03 19:48 实测）。
+   - **批次 4 ✅ 完成（回归退出码 0，12-03）**：7 处裸露词表全部入约——sourcing 申请/报价 status、policy coverage status 与 deviation kind/level、Agent run response status、knowledge doc status；domain 补 `QuotationStatus`、`PolicyCoverageStatus`、`DeviationKind/Level`、`AgentRunStatus`、`KnowledgeDocStatus`，旧常量改枚举派生。前端 sourcing/policy/AgentRuns/Knowledge 对应类型改生成供给；Agent 工具行为、知识索引与审计范围未改。契约测试扩到 22 passed，专项 180 passed，完整回归退出码 0（12-03 20:05 实测）。
 1. **阶段二已完成（2026-12-03）**：阻断解除 + 完整 14 步回归退出码 0；复盘见 [PROGRESS.md](PROGRESS.md)。
 2. 用户侧待办：按 [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md) 做人工判定（自动化证据已在 `browser-screenshots/焦点环/`）。
 3. 提交基线：阶段一+二已分组提交（`07424c3` → `8f2f016`，12 个本地提交，**未推送**——推送等用户指示）。
