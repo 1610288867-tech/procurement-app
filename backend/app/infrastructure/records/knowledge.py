@@ -58,7 +58,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domain.embedding import VECTOR_DIM
-from app.domain.enums import KnowledgeDocStatus
+from app.domain.enums import ChatMessageRole, KnowledgeDocStatus
 from app.infrastructure.records.base import Base
 
 #: 文档处理状态。`PENDING` 是"文件收下了、文本还没切"——
@@ -71,9 +71,9 @@ DOC_STATUSES: tuple[str, ...] = tuple(status.value for status in KnowledgeDocSta
 
 #: 消息角色。只有两种 —— 没有 system/tool 角色：这个助手**不能执行操作**，
 #: 所以也不需要"工具调用"这类角色（那是另一套权限模型）。
-ROLE_USER = "USER"
-ROLE_ASSISTANT = "ASSISTANT"
-MESSAGE_ROLES: tuple[str, ...] = (ROLE_USER, ROLE_ASSISTANT)
+ROLE_USER = ChatMessageRole.USER.value
+ROLE_ASSISTANT = ChatMessageRole.ASSISTANT.value
+MESSAGE_ROLES: tuple[str, ...] = tuple(role.value for role in ChatMessageRole)
 
 
 class KnowledgeDocRecord(Base):

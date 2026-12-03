@@ -44,7 +44,7 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
@@ -62,7 +62,7 @@ from app.boundaries.deps import CurrentUser, SessionDep, require_roles
 from app.boundaries.http.approvals import approval_coordinator
 from app.boundaries.http.requests import purchase_coordinator
 from app.config import get_settings
-from app.domain.enums import KnowledgeDocStatus
+from app.domain.enums import AgentStopReason, ChatMessageRole, KnowledgeDocStatus, RequestStatus
 from app.domain.permissions import ROLE_ADMIN
 from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
@@ -264,7 +264,7 @@ class AskOut(BaseModel):
     #: **必须给前端**：这四种情况的用户体感都是"没答好"，
     #: 不给原因就没法归因（是超时？还是工具一直失败？）。
     agent_rounds: int | None = None
-    agent_stop_reason: str | None = None
+    agent_stop_reason: AgentStopReason | None = None
     #: **这次 Agent 运行的 id**（M12++）。客户端拿它在中断后
     #: 用 `POST /api/v1/chat {run_id}` 续跑 —— 已跑过的工具步骤会复用记录、
     #: 不重新执行（判据见 `domain/agent_run.should_reuse`）。
@@ -282,7 +282,7 @@ class SessionOut(BaseModel):
 
 class MessageOut(BaseModel):
     id: str
-    role: str
+    role: ChatMessageRole
     content: str
     seq: int
     sources: list[dict[str, Any]] | None
@@ -572,7 +572,7 @@ class ConfirmDraftOut(BaseModel):
     request_id: str
     code: str
     title: str
-    status: str
+    status: Literal[RequestStatus.DRAFT]
     #: 这次是**真的建了**还是**重放了上次的结果**。
     #: 要发给前端：用户点两次确认时，第二次应当告诉他"已经建过了"，
     #: 而不是让他以为又建了一张（那会让他去找两张单）。
@@ -638,7 +638,7 @@ async def confirm_draft(
         # 那就**用确认内容里的标题**：它刚刚被逐字校验过，与库里那张一致。
         title=cleaned["title"],
         # 状态恒为 DRAFT：这个端点只建草稿，**不提交**（提交是另一个动作、要人再点一次）。
-        status="DRAFT",
+        status=RequestStatus.DRAFT,
         replayed=replayed,
     )
 

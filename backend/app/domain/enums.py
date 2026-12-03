@@ -167,6 +167,37 @@ class KnowledgeDocStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class UserRole(StrEnum):
+    """账号角色；权限判定按未知角色取最窄范围，响应不再开放任意字符串。"""
+
+    REQUESTER = "REQUESTER"
+    DEPT_MANAGER = "DEPT_MANAGER"
+    DEPT_HEAD = "DEPT_HEAD"
+    PROCUREMENT = "PROCUREMENT"
+    FINANCE = "FINANCE"
+    GM = "GM"
+    RECEIVER = "RECEIVER"
+    ADMIN = "ADMIN"
+
+
+class ChatMessageRole(StrEnum):
+    """会话历史角色；助手不能执行操作，没有 system/tool 角色。"""
+
+    USER = "USER"
+    ASSISTANT = "ASSISTANT"
+
+
+class AgentStopReason(StrEnum):
+    """Agent 停止原因；两个 fallback 值是实际 API 会返回的补充词表。"""
+
+    ANSWERED = "answered"
+    MAX_ROUNDS = "max_rounds"
+    TIMEOUT = "timeout"
+    TOO_MANY_FAILURES = "too_many_failures"
+    FELL_BACK_TO_POLICY = "fell_back_to_policy"
+    FELL_BACK_TO_POLICY_EMPTY = "fell_back_to_policy_empty"
+
+
 #: 审批任务状态（M6）。
 #: **刻意没有"还没轮到"这一档** —— 那件事由 `approval_flows.current_step_order`
 #: 表达（一个概念只存一处，两份状态必然漂移）。

@@ -31,6 +31,7 @@ from app.boundaries.deps import (
     SessionDep,
     auth_coordinator,
 )
+from app.domain.enums import UserRole
 from app.errors import UnauthorizedError
 
 router = APIRouter(prefix="/api/v1/auth", tags=["认证"])
@@ -52,7 +53,7 @@ class UserOut(BaseModel):
     username: str
     full_name: str
     department_id: uuid.UUID | None = None
-    roles: list[str]
+    roles: list[UserRole]
 
 
 def _to_out(principal: Principal) -> UserOut:
@@ -61,7 +62,7 @@ def _to_out(principal: Principal) -> UserOut:
         username=principal.username,
         full_name=principal.full_name,
         department_id=principal.department_id,
-        roles=list(principal.roles),
+        roles=[UserRole(role) for role in principal.roles],
     )
 
 

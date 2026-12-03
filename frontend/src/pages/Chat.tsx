@@ -37,6 +37,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import { ApiError, request } from "../api/client";
 import type { ApiErrorBody } from "../api/client";
+import type { ConfirmDraftOut, MessageOut, SessionOut } from "../api/generated/types.gen";
 import {
   Badge,
   Button,
@@ -80,8 +81,8 @@ type ChatMeta = {
   model?: string | null;
 };
 
-/** 会话列表项。历史正文由 `GET /chat/sessions/{id}/messages` 单独取。 */
-type ChatSession = { id: string; title: string; created_at: string };
+/** 会话/历史普通 HTTP 类型由生成契约供给；SSE 帧类型仍留在本页。 */
+type ChatSession = SessionOut;
 
 /** 提问请求体。`session_id` 为 `null` = 新开一个会话。 */
 type ChatRequest = { question: string; session_id: string | null };
@@ -596,7 +597,7 @@ function HistoryStream({ sessionId }: { sessionId: string }) {
       current.answer = message.content;
       current.meta = {
         session_id: sessionId,
-        sources: (message.sources ?? []) as ChatSource[],
+        sources: asRecords(message.sources ?? []).map(readSource),
         used_model: message.used_model,
         // 历史消息没有"当时为什么这么答"的完整原话，只有**引用校验的问题**是存下来的。
         // 有它就显示出来，没有就说明"历史消息" —— **不编一句看起来像当时的理由**。
@@ -868,13 +869,7 @@ function DraftConfirmCard({
   async function confirm() {
     setState("sending");
     try {
-      const result = await request<{
-        request_id: string;
-        code: string;
-        title: string;
-        status: string;
-        replayed: boolean;
-      }>("/api/v1/chat/confirm-draft", {
+      const result = await request<ConfirmDraftOut>("/api/v1/chat/confirm-draft", {
         method: "POST",
         body: JSON.stringify({
           confirmation_token: token,
@@ -1045,19 +1040,8 @@ function listSessions(): Promise<ChatSession[]> {
   return request<ChatSession[]>("/api/v1/chat/sessions");
 }
 
-/** 某个会话的历史消息（只读回放）。`sources` 与 `citation_problems`
- *  是后端在**回答当时**存下的快照 —— 回放看到的是"当时引用了什么"。 */
-type ChatMessage = {
-  id: string;
-  role: "USER" | "ASSISTANT";
-  content: string;
-  seq: number;
-  sources: ChatSource[] | null;
-  citation_problems: string[] | null;
-  used_model: boolean;
-  top_score: number | null;
-  created_at: string;
-};
+/** 历史消息类型由生成契约供给（批次 5）。 */
+type ChatMessage = MessageOut;
 
 function listMessages(sessionId: string): Promise<ChatMessage[]> {
   return request<ChatMessage[]>("/api/v1/chat/sessions/" + sessionId + "/messages");

@@ -23,28 +23,19 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import IntEnum
 
-# 8 个角色（GM 由 ADMIN 兼任，所以初始化数据里是 7 个人）
-ROLE_REQUESTER = "REQUESTER"
-ROLE_DEPT_MANAGER = "DEPT_MANAGER"
-ROLE_DEPT_HEAD = "DEPT_HEAD"
-ROLE_PROCUREMENT = "PROCUREMENT"
-ROLE_FINANCE = "FINANCE"
-ROLE_GM = "GM"
-ROLE_RECEIVER = "RECEIVER"
-ROLE_ADMIN = "ADMIN"
+from app.domain.enums import UserRole
 
-ALL_ROLES: frozenset[str] = frozenset(
-    {
-        ROLE_REQUESTER,
-        ROLE_DEPT_MANAGER,
-        ROLE_DEPT_HEAD,
-        ROLE_PROCUREMENT,
-        ROLE_FINANCE,
-        ROLE_GM,
-        ROLE_RECEIVER,
-        ROLE_ADMIN,
-    }
-)
+# 8 个角色（GM 由 ADMIN 兼任，所以初始化数据里是 7 个人）
+ROLE_REQUESTER = UserRole.REQUESTER.value
+ROLE_DEPT_MANAGER = UserRole.DEPT_MANAGER.value
+ROLE_DEPT_HEAD = UserRole.DEPT_HEAD.value
+ROLE_PROCUREMENT = UserRole.PROCUREMENT.value
+ROLE_FINANCE = UserRole.FINANCE.value
+ROLE_GM = UserRole.GM.value
+ROLE_RECEIVER = UserRole.RECEIVER.value
+ROLE_ADMIN = UserRole.ADMIN.value
+
+ALL_ROLES: frozenset[str] = frozenset(role.value for role in UserRole)
 
 
 class Visibility(IntEnum):

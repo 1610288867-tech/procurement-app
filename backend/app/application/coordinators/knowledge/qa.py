@@ -20,6 +20,7 @@ from app.application.ports import (
     ModelUsage,
 )
 from app.application.tools import agent_used_tools
+from app.domain.enums import AgentStopReason
 from app.domain.grounded_answer import (
     NO_GROUNDING_ANSWER,
     GroundingDecision,
@@ -633,7 +634,7 @@ class QAOpsMixin(KnowledgeOpsCore):
         pieces: list[str] = []
         steps: list[dict[str, Any]] = []
         usage: ModelUsage | None = None
-        stop_reason = "answered"
+        stop_reason = AgentStopReason.ANSWERED.value
         rounds = 0
         reused = 0
         actual_run_id = run_id
@@ -778,7 +779,7 @@ class QAOpsMixin(KnowledgeOpsCore):
                     # 不是 Agent 查到的业务数据。轨迹照旧落库（它是诊断信息）。
                     agent_used=False,
                     agent_steps=steps,
-                    agent_stop_reason="fell_back_to_policy",
+                    agent_stop_reason=AgentStopReason.FELL_BACK_TO_POLICY.value,
                     agent_run_id=str(actual_run_id) if actual_run_id else None,
                 )
                 # ============================ 空回答是**必须拦住**的那种失败 ============================
@@ -795,13 +796,13 @@ class QAOpsMixin(KnowledgeOpsCore):
                         usage=fallback_usage[-1] if fallback_usage else usage,
                         agent_used=False,
                         agent_steps=steps,
-                        agent_stop_reason="fell_back_to_policy_empty",
+                        agent_stop_reason=AgentStopReason.FELL_BACK_TO_POLICY_EMPTY.value,
                         agent_run_id=str(actual_run_id) if actual_run_id else None,
                     )
                 yield "done", self._done_payload(
                     result,
                     rounds=rounds,
-                    stop_reason="fell_back_to_policy",
+                    stop_reason=AgentStopReason.FELL_BACK_TO_POLICY.value,
                     run_id=actual_run_id,
                     reused_steps=reused,
                 )

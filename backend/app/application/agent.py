@@ -45,6 +45,7 @@ from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
 from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
 from app.domain.agent_run import next_step_index, should_reuse
+from app.domain.enums import AgentStopReason
 from app.domain.prompts import get_prompt, select_prompt
 from app.domain.tooling import to_openai_tools
 
@@ -127,7 +128,7 @@ class AgentResult:
     #: 用掉的轮次（模型回合数）。用于成本与可观测。
     rounds: int = 0
     #: 为什么停下来：`answered` / `max_rounds` / `timeout` / `too_many_failures`
-    stop_reason: str = "answered"
+    stop_reason: str = AgentStopReason.ANSWERED.value
     usage: ModelUsage | None = None
     #: 这次跑**复用了多少步**已记录的结果（0 = 全新执行）。
     #: 要发出去：续跑的成功与否，判据就是"它真的没重新执行那几步"。
@@ -335,7 +336,7 @@ async def run_agent(
         if on_step is not None:
             await on_step([dict(item) for item in trace])
 
-    stop_reason = "answered"
+    stop_reason = AgentStopReason.ANSWERED.value
     answer = ""
     round_no = 0
 
@@ -345,7 +346,7 @@ async def run_agent(
             # **带着已有内容收尾**，不是报错：用户宁可看到"我查到一半，还没查完"，
             # 也不愿看到一个 500。这一条与"不静默截断"并不矛盾 ——
             # 我们**明确告诉**他超时了，而不是把半截答案伪装成完整答案。
-            stop_reason = "timeout"
+            stop_reason = AgentStopReason.TIMEOUT.value
             step = AgentStep(
                 round_no, "guard", f"超过总耗时上限 {MAX_TOTAL_SECONDS:.0f} 秒"
             )
@@ -377,7 +378,7 @@ async def run_agent(
             # 但必须有一条明确的"没答完"，不能把半截答案伪装成完整答案。
             if turn_text.strip():
                 collected.append(turn_text.strip())
-            stop_reason = "timeout"
+            stop_reason = AgentStopReason.TIMEOUT.value
             step = AgentStep(
                 round_no,
                 "guard",
@@ -456,7 +457,7 @@ async def run_agent(
                     tool_ms = (time.perf_counter() - tool_started) * 1000.0
 
             if outcome is None:
-                stop_reason = "timeout"
+                stop_reason = AgentStopReason.TIMEOUT.value
                 step = AgentStep(
                     round_no,
                     "guard",
@@ -515,7 +516,7 @@ async def run_agent(
             break
 
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
-            stop_reason = "too_many_failures"
+            stop_reason = AgentStopReason.TOO_MANY_FAILURES.value
             step = AgentStep(
                 round_no,
                 "guard",
@@ -527,7 +528,7 @@ async def run_agent(
             break
     else:
         # 循环跑满还没 break：说明模型一直在调工具
-        stop_reason = "max_rounds"
+        stop_reason = AgentStopReason.MAX_ROUNDS.value
         step = AgentStep(round_no, "guard", f"达到轮次上限 {MAX_ROUNDS}")
         trace.append(record(step))
         await persist()
@@ -594,9 +595,9 @@ def _fallback_answer(*, collected: list[str], stop_reason: str) -> str:
     后者说清"没查到"。两种情况都**不许**编一个结论。
     """
     reason_text = {
-        "timeout": "这次查询超时了",
-        "max_rounds": "这次查询轮次太多，先停在这里",
-        "too_many_failures": "连续几次查询都失败了",
+        AgentStopReason.TIMEOUT.value: "这次查询超时了",
+        AgentStopReason.MAX_ROUNDS.value: "这次查询轮次太多，先停在这里",
+        AgentStopReason.TOO_MANY_FAILURES.value: "连续几次查询都失败了",
     }.get(stop_reason, "没能给出完整回答")
     head = f"{reason_text}。"
     if collected:

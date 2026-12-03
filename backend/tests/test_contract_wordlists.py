@@ -7,18 +7,29 @@ Literal 供给，只要 OpenAPI 生成的可选值与数据库 CHECK 和既有 A
 from __future__ import annotations
 
 from enum import StrEnum
+from types import UnionType
 from typing import Literal, Union, get_args, get_origin
 
 import pytest
 from pydantic import BaseModel
 
-from app.boundaries.http import agent_runs, fulfillment, knowledge, policy, settlement, sourcing
+from app.boundaries.http import (
+    agent_runs,
+    auth,
+    fulfillment,
+    knowledge,
+    policy,
+    settlement,
+    sourcing,
+)
 
 pytestmark = pytest.mark.unit
 
 def _allowed_values(annotation: object) -> frozenset[str]:
     """从 Literal / StrEnum 注解提取响应值；裸 str 返回空集合。"""
-    if get_origin(annotation) is Union:
+    if get_origin(annotation) is list:
+        return frozenset().union(*( _allowed_values(arg) for arg in get_args(annotation)))
+    if get_origin(annotation) in (Union, UnionType):
         args = [arg for arg in get_args(annotation) if arg is not type(None)]
         if len(args) == 1:
             return _allowed_values(args[0])
@@ -65,6 +76,29 @@ POLICY_DEVIATION_KINDS = frozenset({"MISSING", "EXTRA"})
 POLICY_DEVIATION_LEVELS = frozenset({"ALERT", "INFO"})
 AGENT_RUN_STATUSES = frozenset({"RUNNING", "FINISHED", "INTERRUPTED", "FAILED"})
 KNOWLEDGE_DOC_STATUSES = frozenset({"PENDING", "READY", "FAILED"})
+AUTH_ROLES = frozenset(
+    {
+        "REQUESTER",
+        "DEPT_MANAGER",
+        "DEPT_HEAD",
+        "PROCUREMENT",
+        "FINANCE",
+        "GM",
+        "RECEIVER",
+        "ADMIN",
+    }
+)
+CHAT_MESSAGE_ROLES = frozenset({"USER", "ASSISTANT"})
+AGENT_STOP_REASONS = frozenset(
+    {
+        "answered",
+        "max_rounds",
+        "timeout",
+        "too_many_failures",
+        "fell_back_to_policy",
+        "fell_back_to_policy_empty",
+    }
+)
 
 
 @pytest.mark.parametrize(
@@ -92,6 +126,10 @@ KNOWLEDGE_DOC_STATUSES = frozenset({"PENDING", "READY", "FAILED"})
         (policy.DeviationRowOut, "level", POLICY_DEVIATION_LEVELS),
         (agent_runs.AgentRunOut, "status", AGENT_RUN_STATUSES),
         (knowledge.DocOut, "status", KNOWLEDGE_DOC_STATUSES),
+        (auth.UserOut, "roles", AUTH_ROLES),
+        (knowledge.MessageOut, "role", CHAT_MESSAGE_ROLES),
+        (knowledge.AskOut, "agent_stop_reason", AGENT_STOP_REASONS),
+        (knowledge.ConfirmDraftOut, "status", REQUEST_STATUSES & {"DRAFT"}),
     ],
 )
 def test_response_wordlist_matches_the_database_and_api(

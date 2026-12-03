@@ -331,15 +331,6 @@ export type AiStatus = {
   embedding: AiDependencyStatus;
 };
 
-/** 当前登录账号。**没有 password_hash** —— 后端也不该给。 */
-export type Account = {
-  id: string;
-  username: string;
-  full_name: string;
-  department_id: string | null;
-  roles: string[];
-};
-
 /** 供应商。**类型改由 OpenAPI 生成供给**（SupplierOut，见 src/api/generated）：
  *  后端字段一变，重新生成就会把差异暴露给 tsc 与 CI 的契约漂移检查，
  *  不再靠人眼对字段 —— 这是契约改造后第一个改由契约供给的类型（2026-12）。
@@ -368,7 +359,11 @@ import type {
   TaskDetailOut,
   TaskOut,
   TodoItemOut,
+  AppBoundariesHttpAuthUserOut,
 } from "./generated/types.gen";
+
+/** 当前登录账号。**没有 password_hash**；角色词表由后端 UserOut 供给（批次 5）。 */
+export type Account = AppBoundariesHttpAuthUserOut;
 
 export type Supplier = SupplierOut;
 

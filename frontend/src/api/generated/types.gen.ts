@@ -190,6 +190,13 @@ export type AgentRunStepOut = {
 };
 
 /**
+ * AgentStopReason
+ *
+ * Agent 停止原因；两个 fallback 值是实际 API 会返回的补充词表。
+ */
+export type AgentStopReason = 'answered' | 'max_rounds' | 'timeout' | 'too_many_failures' | 'fell_back_to_policy' | 'fell_back_to_policy_empty';
+
+/**
  * ApprovalPolicyIn
  */
 export type ApprovalPolicyIn = {
@@ -381,10 +388,7 @@ export type AskOut = {
      * Agent Run Id
      */
     agent_run_id?: string | null;
-    /**
-     * Agent Stop Reason
-     */
-    agent_stop_reason?: string | null;
+    agent_stop_reason?: AgentStopReason | null;
     /**
      * Answer
      */
@@ -895,6 +899,13 @@ export type CategoryOut = {
 };
 
 /**
+ * ChatMessageRole
+ *
+ * 会话历史角色；助手不能执行操作，没有 system/tool 角色。
+ */
+export type ChatMessageRole = 'USER' | 'ASSISTANT';
+
+/**
  * ChunkOut
  */
 export type ChunkOut = {
@@ -1097,7 +1108,7 @@ export type ConfirmDraftOut = {
     /**
      * Status
      */
-    status: string;
+    status: 'DRAFT';
     /**
      * Title
      */
@@ -1987,10 +1998,7 @@ export type MessageOut = {
      * Retrieval Ms
      */
     retrieval_ms?: number | null;
-    /**
-     * Role
-     */
-    role: string;
+    role: ChatMessageRole;
     /**
      * Seq
      */
@@ -3161,6 +3169,13 @@ export type UserIn = {
 };
 
 /**
+ * UserRole
+ *
+ * 账号角色；权限判定按未知角色取最窄范围，响应不再开放任意字符串。
+ */
+export type UserRole = 'REQUESTER' | 'DEPT_MANAGER' | 'DEPT_HEAD' | 'PROCUREMENT' | 'FINANCE' | 'GM' | 'RECEIVER' | 'ADMIN';
+
+/**
  * ValidationError
  */
 export type ValidationError = {
@@ -3313,7 +3328,7 @@ export type AppBoundariesHttpAuthUserOut = {
     /**
      * Roles
      */
-    roles: Array<string>;
+    roles: Array<UserRole>;
     /**
      * Username
      */
