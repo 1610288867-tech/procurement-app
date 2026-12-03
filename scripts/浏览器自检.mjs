@@ -544,19 +544,37 @@ async function main() {
       if (to1200 !== "OK") {
         check("C9 预算总额可在行内修改（1000 → 1200 → 1000）", false, to1200);
       } else {
-        await waitFor(page, "document.body.innerText.indexOf('¥1,200.00')>=0",
-          "总额改成 ¥1,200.00", 15000);
+        // 2026-12-03：改成**按行**断言。toast「预算总额已改为 ¥1,200.00」会在 refetch
+        // 落地**之前**就让「body 含 ¥1,200.00」的弱断言通过 —— 随后用旧 version 重开
+        // 编辑，第二笔 PATCH 必 409，C9 假通过并把 120000 留在库里，A7 看板断言超时
+        // （2026-12-03 实测）。toast 不在行内，按行断言天然防这一手。
+        await waitFor(page,
+          "(function(){var rows=[].slice.call(document.querySelectorAll('tbody tr'));"
+          + "return rows.some(function(r){return r.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0"
+          + " && r.innerText.indexOf('¥1,200.00')>=0;});})()",
+          "自检品类行改成 ¥1,200.00", 15000);
         const reopened = await page.evaluate(openBudgetEditExpr);
         if (reopened !== "OK") {
           check("C9 预算总额可在行内修改（1000 → 1200 → 1000）", false, reopened);
         } else {
           await waitFor(page, "!!document.querySelector('[data-testid=budget-edit-input]')",
             "再次进入编辑", 5000);
-          await page.evaluate(saveBudgetEditExpr("1000"));
-          await waitFor(page, "document.body.innerText.indexOf('¥1,000.00')>=0",
-            "总额改回 ¥1,000.00", 15000);
-          check("C9 预算总额可在行内修改（1000 → 1200 → 1000，版本条件更新）", true,
-            "PATCH /api/v1/admin/budgets/{id}");
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          const backTo1000 = await page.evaluate(saveBudgetEditExpr("1000"));
+          if (backTo1000 !== "OK") {
+            check("C9 预算总额可在行内修改（1000 → 1200 → 1000，版本条件更新）", false, backTo1000);
+          } else {
+            // 2026-12-03：改成**按行**断言（同 C3 的教训）。旧写法「body 任意处含
+            // ¥1,000.00」在第二次保存没生效时会被别的 ¥1,000.00 文本**假通过**，
+            // 然后把 120000 留在库里，让后面的 A7 看板断言超时（2026-12-03 实测）。
+            await waitFor(page,
+              "(function(){var rows=[].slice.call(document.querySelectorAll('tbody tr'));"
+              + "return rows.some(function(r){return r.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0"
+              + " && r.innerText.indexOf('¥1,000.00')>=0;});})()",
+              "自检品类行改回 ¥1,000.00", 15000);
+            check("C9 预算总额可在行内修改（1000 → 1200 → 1000，版本条件更新）", true,
+              "PATCH /api/v1/admin/budgets/{id}");
+          }
         }
       }
     }
@@ -760,10 +778,14 @@ async function main() {
     // 两个接口对不上时这一条就会红。
     await page.send("Page.navigate", { url: APP + "/budgets" });
     await waitFor(page, "document.body.innerText.indexOf('预算看板')>=0", "看板页渲染");
+    // 2026-12-03：改成按行断言。看板按部门名排序且不翻页，「body 含 ¥1,000.00」
+    // 过去靠库里残留的旧 ¥1,000 行假通过（清理删掉旧行后立刻暴露）。
     await waitFor(
       page,
-      "document.body.innerText.indexOf('¥1,000.00')>=0",
-      "看板上出现刚建的预算",
+      "(function(){var rows=[].slice.call(document.querySelectorAll('tbody tr'));"
+      + "return rows.some(function(r){return r.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0"
+      + " && r.innerText.indexOf('¥1,000.00')>=0;});})()",
+      "看板上出现刚建的预算（自检品类行）",
       15000,
     );
     check("A7 预算看板列出部门 × 品类的预算与可用额（M7 只读页）", true,
