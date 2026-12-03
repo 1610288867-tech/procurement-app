@@ -108,6 +108,7 @@ docker compose logs -f api
 ```
 
 - 启动 db、一次性 migrate、api、web；migrate 应 Exited (0)，api/web 应 healthy。
+- 全容器首次启动后灌基础数据：`docker compose exec api python -m scripts.seed`（镜像已包含 backend/scripts，不需要宿主机 Python）。
 - 端口冲突时可先设 `$env:API_PORT='8010'`、`$env:WEB_PORT='5174'`。
 - 改迁移后同时重建两个镜像：
 
@@ -160,7 +161,8 @@ cd backend
 ```
 
 - 清理不得与测试并发。
-- Ollama 必须先启动；8000 为容器时使用 `-Serve -Container`。
+- Ollama 必须先启动；8000 为容器时使用 `-Serve -Container`。进程未运行时，接缝⑧（Agent 带单号回答）会以**空回答**失败——探针失败先查 11434。
+- 受限环境（DSH 沙箱）下，生产构建的 esbuild 清理 `%TEMP%` 会被拒绝：以重定向 `TMP/TEMP/TMPDIR` 到仓库内目录（如 `.tmp\regression-tmp`）的方式启动本脚本。
 - 浏览器脚本不得同时占用 9222；m11 使用 9333。
 - 最近一次完整通过记录见 `NOW.md`，不能当作当前自动证据。
 
@@ -243,6 +245,19 @@ cd backend
 新增枚举时同步修改 Python、状态机和数据库 CHECK；Alembic autogenerate 不会可靠发现 CHECK 内容变化。
 迁移的回滚验证须在明确授权和可恢复数据前提下执行。
 
+### 2.6 契约生成与漂移检查（2026-12-02 起）
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m scripts.export_openapi   # 导出 backend\openapi.json（进程内，不需要起服务）
+cd ..\frontend
+npm run generate:api                                     # 生成 src/api/generated（类型 + 客户端）
+```
+
+- 两个产物**都进版本库**；改了后端接口不重新生成提交，CI 的 contract job 直接失败（git diff 门禁）。
+- 生成的客户端经 `src/api/contract.ts` 绑到 client.ts 的传输层：Cookie、401 静默续期重放、幂等键头与手写 api 完全一致（`contract.test.ts` 钉住）。
+- 关键接口的请求 / 响应 / 错误样例见 `docs/api/契约样例.md`。
+
 ## 三、备份与恢复
 
 ```powershell
@@ -252,7 +267,7 @@ cd D:\procurement-app
 .\scripts\恢复演练.ps1 -Pitr
 ```
 
-- 备份使用容器内 `pg_dump` + gzip，落在仓库外备份目录，默认保留 14 份并校验。
+- 备份使用容器内 `pg_dump` + gzip，落在仓库根 `backups\`（`.gitignore` 已排除，不进版本库），默认保留 14 份并校验。
 - 普通恢复演练恢复进临时数据库、核对表和行数，结束后清理临时库。
 - PITR 演练验证指定时间点恢复，使用临时 5433 实例；源库会留下两行标记的 `pitr_probe` 证据表。
 - 备份与 WAL 当前同盘，生产必须改为异盘或对象存储。
@@ -270,14 +285,17 @@ cd D:\procurement-app
 | 页面不是最新源码 | 区分 Vite 与旧 web 容器，按需重建 web |
 | 登录失败或 429 | 核对种子账号；登录失败计数在数据库，重启后端不会清除 |
 | embedding 调用失败 | 检查 Ollama、模型名、项目模型目录；容器还需 `-Container` |
+| WAL 归档卡死 | `pg_stat_archiver.failed_count` 增长且 `last_failed_wal` 不变：多为迁移残留同名段或陈旧 `.ready`。清理 `pg_wal/archive_status` 里指向已不存在段的 `.ready`，旧段移入 `data/archive/premigration/`；`SELECT pg_switch_wal()` 后看 `archived_count` 前进 |
+| WAL 写入 PANIC | `could not write to file "pg_wal/xlogtemp.*": Interrupted system call` → 后端 SIGABRT、全库崩溃恢复数分钟；是 Windows 绑定挂载 I/O 抖动，不是业务回归（RISKS「数据库 I/O」）。恢复后重跑受影响步骤即可 |
 | Agent 能启动但答非所问 | 先看 `/health/ai`，再区分依赖不可达、路由和模型效果 |
 | 中文脚本输出编码错误 | 按 AGENTS 的 Python UTF-8 模板修正，不替换为 ASCII 符号 |
+| 一键启动报「请求的服务未全部就绪」 | 子窗口可能闪退看不到报错：失败时 `start.ps1` 会把日志尾部贴进主窗口，完整日志在仓库 `logs\run-api.latest.log` 与 `logs\run-web.latest.log`（每次启动覆盖） |
 
 ## 五、停止
 
 ```powershell
 # 结束 run-api/run-web 所在窗口，或在其中按 Ctrl+C
-cd D:\develop\procurement
+cd D:\procurement-app
 docker compose stop
 ```
 

@@ -65,18 +65,18 @@ cd D:\procurement-app
 ## 停止与数据
 
 ```powershell
-cd D:\develop\procurement
+cd D:\procurement-app
 docker compose stop        # 停止但保留数据
 ```
 
-**不要用 `docker compose down -v`**（会删数据卷）。数据库数据在 `D:\develop\procurement\data\postgres`，与代码仓库解耦。
+**不要用 `docker compose down -v`**。数据库数据在仓库内 `data\postgres`、WAL 归档在 `data\archive`（`.gitignore` 已排除，不进版本库）；`docker compose stop` 停止后数据原样保留。
 
 ## 已知限制
 
 完整清单在 [RISKS](RISKS.md)。最需要知道的四条：
 
 - **备份与 WAL 归档同盘**：本机坏了一起没；上生产要把归档挪到另一块盘或对象存储。
-- Docker Desktop 刻意未设开机自启；`docker-compose.yml` 用相对路径引用仓库外编排，要求目录同级。
+- Docker Desktop 刻意未设开机自启，由 `dev-up.ps1` 按需拉起；compose 已自包含在仓库里，克隆后无需调整路径。
 - 默认 JWT 密钥、演示账号、Cookie `secure=False` —— **不能直接用于公网**。
 - M12 桌面壳 / 移动端、部分收货、拆单、MCP 写操作：明确不做（理由见 [DECISIONS](DECISIONS.md) 第七节）。
 

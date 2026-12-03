@@ -1,11 +1,29 @@
 # NOW · 当前目标、进展、阻塞、下一步
 
 > 接续任务先读本文件，再按 [PROJECT_INDEX.md](PROJECT_INDEX.md) 定位。历史证据不在此堆积。
-> 最后更新：2026-12-01
+> 最后更新：2026-12-03
 
 ## 一、当前专项
 
-**阶段 1–3 已完成，停在阶段 4 路线决策。** 文档瘦身、提交分组、启动 #27/#28、隔离 `seed_demo.py`、完整回归和一轮 Agent C-04/I-04 实验均已完成。按停止条件，实验未达到替换默认的标准，V1 保持不变。
+**2026-12-02 新计划执行中（用户直接下达）：不再扩张业务模块，按「自包含部署 → OpenAPI 契约 → 组件测试 → 协调者拆分 → 审批边界与全链路跟踪」推进，执行到阶段二完成。临时目录 D:\procurement-app_next。**
+
+**阶段一（交付与工程基础）已完成；2026-12-02 `回归验收.ps1` 完整 14 步退出码 0：**
+
+1. **自包含部署**：compose 收回仓库（db/迁移/api/web/监控一份文件，删除 `include: ../develop/procurement`）；数据库数据与 WAL 归档同盘改名迁入仓库 `data/`（13 用户 / 15 申请迁后核对一致）；备份默认目录改仓库 `backups/`；补齐 `backend/.env.example`；干净目录 D:\procurement-app_next 全栈容器启动 + 迁移 + 种子 + 健康检查 + 登录/业务读冒烟通过。首装发现并修复：`pg_isready` 不带 `-h` 会在 initdb 临时引导实例上提前判 healthy → 健康检查强制 TCP。
+2. **OpenAPI 契约**：`backend/scripts/export_openapi.py` 确定性导出（77 路径 / 88 操作）→ `@hey-api/openapi-ts` 生成 `frontend/src/api/generated`；生成客户端经 `src/api/contract.ts` 绑回 `client.ts` 的 `sendWithRenewal`（Cookie、401 静默续期重放、幂等键不变；`contract.test.ts` 真实 Edge 钉住）；CI 增 contract job：导出+生成后 git diff 有差异即失败（实测「加字段→再生成→diff 出现→还原字节一致」）。
+3. **测试与依赖治理**：Vitest Browser + Playwright（系统 Edge）组件测试 8 条（原因必填、提交中禁 Esc/取消、错误保留弹窗、搜索无结果、页码重置、键盘可达）；npm 漏洞 13→0（vitest 5.1.2 / vite 6.4.5 / react-router-dom 7.18.7 / hey-api 0.99 + overrides 钉 js-yaml 与 cross-spawn）；焦点环 CDP 证据脚本交付（7 页走查、39 个机器疑似点），**人工判定待用户**。
+
+前端两轮改版（同日早前完成）与依赖明细的验收记录移入 [PROGRESS.md](PROGRESS.md)。
+
+**阶段二进行中（2026-12-02 晚）：**
+
+- **二.1 ✅**：KnowledgeCoordinator 2528 行拆为 `coordinators/knowledge/` 包（agent/documents/qa/sessions/usage 五 Mixin + _core 声明 + _impl 组合），附件从 PurchaseCoordinator 独立为 `attachments.py`，Settlement 拆为 invoices/payments/refunds 三 Mixin + settlement_core 声明 + settlement_shared 常量与响应构造；后端全量 1041 通过。
+- **二.2 ✅**：`check_reachability` 改策略驱动探针（阈值提取 + T-1/T/T+1 边界三点 + 重复角色检测），修复「高但可达」误报；引擎测试 30/30。
+- **二.3 ✅**：新增 `test_rejection_side_effects.py`（403/404/409/422 行级 JSONB 快照证明数据不变 + 拒绝上传不留文件）与 `test_query_plans.py`（enable_seqscan=off 断言三条热查询命中预期索引 + 详情语句数不随明细行数增长）。
+- **二.4 ✅ 代码完成**：新增只读接口 `GET /api/v1/requests/{id}/tracking`（domain/tracking.py 纯函数派生五档状态 + tracking_repo 读模型 + tracking 协调者 + 边界注册），场景验收 5/5（正常/DRAFT/发票作废阻塞/已完成/越权 404）；前端申请详情页已接「全链路」面板（api.tracking + TrackingStages 组件 + 分区与导航项），tsc/vitest/build 全绿。
+- **二.5 ✅ 收尾回归解除（2026-12-03）**：C3 卡点根因是 `catalog_repo.list_budgets` 排序 `year, id`——id 是随机 uuid，同年度内顺序等价随机，203 条预算分 21 页，新建行几乎永远进不了第一页；此前能过只是第一页恰好有别的 ¥1,000.00 行的侥幸，昨晚测试数据把第一页变成全 ¥50,000 行后暴露为确定性失败（与 react-router/vite 升级无关）。修复：排序改 `year DESC, created_at DESC, id DESC`（新建在最前，与看板「新年度在前」同语义）+ C3 断言改按行检查（同 C9 2026-11-05 的教训，旧「body 含金额」弱断言会假通过）。环境事实：接缝⑧（Agent 带单号）在 Ollama 进程未运行时以空回答失败，RUNBOOK 前置条件已补。
+
+提交基线：2026-12-03 已按六组完成阶段一/二分组提交（本地 `master` 领先 `origin/master`，**未推送**——推送等用户指示）；此前基线 `07424c3`。
 
 求职定位不限定 Agent 岗：以后端工程和完整业务闭环为主线，全栈/前端均可，AI 为可选加分项。
 
@@ -13,7 +31,7 @@
 
 - 已完成：M0–M11、M13–M18、阶段 1–9/11–12、H-001–H-007、H-009、前端 2.0 计划一、提交预演、内控证据包及采购内控深化 A/B/D0/C/D。
 - 未做：M12 桌面/移动端、阶段 10 线上实例、前端计划二。
-- 开放残余：Agent C-04/I-04、真云端 LLM 未验证、焦点环人工走查未完成；详见 [RISKS.md](RISKS.md)。
+- 开放残余：Agent C-04/I-04、真云端 LLM 未验证、焦点环人工判定待用户（自动化证据已备，见 RISKS #14）；npm 依赖漏洞已清零（原 #29 关闭）。详见 [RISKS.md](RISKS.md)。
 - 启动脚本 #27/#28 已在 2026-12-01 修复：数据库入口只起 db，失败路径非零退出。
 - `seed_demo.py` 已在一次性数据库 `procurement_seed_iso_20261201` 取得端到端证据：空 schema 迁移后 12 条 DEMO 数据状态、明细、预算和事件一致；重复执行指纹不变；`--purge` 后 DEMO 标识全 0；隔离库已删除。
 
@@ -23,20 +41,23 @@
 
 | 维度 | 当前值 / 最近一次证据 |
 | --- | --- |
-| 后端 / 前端源码 | 129 个 `.py` / 60 个 `.ts,.tsx`（前端含 8 个测试文件），2026-12-01 复核 |
+| 后端 / 前端源码 | 129 个 `.py` / 80 个 `.ts,.tsx`（前端含 11 个测试文件与生成契约目录），2026-12-02 复核 |
 | 数据表 / 迁移 | 33 张业务表 / 34 个迁移，head `d7a1c2e3f4b5` |
 | HTTP 接口 | 77 条路径 / 88 个操作 |
-| 最近完整 14 步回归 | 2026-12-01：退出码 0；后端 1041、前端 tsc/46 条 Vitest/生产构建、知识库 6/6、浏览器 28 项、窄屏 21/21、冒烟 19/19、探针 22/22、门禁 113 条、清理干净 |
+| 最近完整 14 步回归 | **2026-12-03：退出码 0**；后端 1059、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项（C3 按行断言）、知识库 6/6、窄屏 21/21、AI 门禁 113 条 recall ≥0.95/mrr ≥0.90、清理干净 |
 | 2026-12-01 分层复核 | 后端 unit 676 + integration 366 通过；Ruff/Mypy、前端 tsc、46 条 Vitest、Docker 生产构建通过 |
 | 2026-12-01 启动脚本复核 | 默认 `dev-up.ps1` 只起 db；停掉 api/web 容器后本机双端冷启动退出码 0；`/health/ready` 为 up。前端启动失败、8000/5173 被错误服务占用、db 停止均退出码 1；PowerShell 5.1 正常路径和 `启动-数据库.bat` 均退出码 0。未跑完整回归 |
+| 2026-12-02 前端改版复核 | 窄屏 21/21、浏览器 28/28、知识库实测 6/6 单独通过后，`回归验收.ps1` 完整 14 步退出码 0（冒烟 19/19、探针 22/22、AI 门禁 113 条 recall 0.95/mrr 0.90、清理干净）。同步改动：自检断言随账号区中文角色与侧栏 240px 更新（浏览器 A4/B1、窄屏 B7、m11 问句取 paragraphs[0]） |
+| 2026-12-02 启动脚本复核 | `启动项目.bat` 全链路（dev-up → start.ps1 新窗口）实测退出码 0：后端/前端 [OK]、数据库 up，子窗口稳定存活。`run-api/run-web` 输出落盘 `logs\*.latest.log`；`start.ps1` 失败时把日志尾部贴进主窗口，子窗口加 `-NoProfile`。同日上午用户双击出现的双端未就绪未能复现；已排除容器自启、端口排除范围、依赖缺失、全局环境变量、脚本语法因素 |
 
 文档改动不把这些历史数字改写成新的完整回归结论；需要当前完整证据时重新运行回归。
 
 ## 四、下一步
 
-1. 按当前主线选择后端/全栈路线：不再新增业务模块，转入学习与面试演练。
-2. 若后续明确切换岗位，前端可再议 H-011；AI 可在核心稳定后另议 H-008 / H-010。
-3. 阶段 10 等服务器/域名，不作为当前验收前提。
+0. **当前专项（2026-12-03 用户修订顺序）**：第0步冻结验收当前改动包（文档账/ignore/删 next/分组清单）→ 第1步 import-linter 第一批 → 第2步端口 DTO 审计 → 第3步 OpenAPI 逐域切换 → 第4步焦点环改由 AI 浏览器自验 → 第5步 Next.js 试点；每阶段完成跑 14 步回归退出码 0。
+1. **阶段二已完成（2026-12-03）**：阻断解除 + 完整 14 步回归退出码 0；复盘见 [PROGRESS.md](PROGRESS.md)。
+2. 用户侧待办：按 [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md) 做人工判定（自动化证据已在 `browser-screenshots/焦点环/`）。
+3. 未提交：阶段一+二全部改动在工作树，等待用户验收后决定提交/推送。
 
 ## 五、运行与证据入口
 

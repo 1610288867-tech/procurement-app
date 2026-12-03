@@ -7,11 +7,13 @@
 
 | 位置 | 用途 | 修改边界 |
 | --- | --- | --- |
-| `D:\procurement-app\` | 本项目代码 | 按 AGENTS 授权修改 |
-| `D:\develop\procurement\` | PostgreSQL 容器、数据与备份 | 仓库外，需单独说明 |
+| `D:\procurement-app\` | 本项目代码与运行数据 | 按 AGENTS 授权修改 |
+| `D:\procurement-app\data\` | PostgreSQL 数据与 WAL 归档（bind mount，gitignore 排除） | 2026-12-02 收回仓库 |
+| `D:\procurement-app\backups\` | pg_dump 备份（gitignore 排除） | 备份脚本默认落点 |
+| `D:\develop\procurement\` | 旧基础设施目录：仅剩历史备份与旧 compose | 仓库外，只读保留，处置由用户决定 |
 | `D:\项目代码\-AI--main\` | 参考项目 | 只读，不修改 |
 
-根目录 `docker-compose.yml` 通过 `include: ../develop/procurement/docker-compose.yml` 引用仓库外基础设施，要求两个目录同级。换机器或公开仓库时需人工调整，AI 不得擅自修改。
+根目录 `docker-compose.yml` 自 2026-12-02 起自包含：数据库、迁移、api、web（与可选监控）都在仓库内，数据在 `data/postgres`，WAL 归档在 `data/archive`，启动不再依赖仓库外目录。旧数据整体迁入，干净目录全栈启动已验证。
 
 ## 二、端口
 

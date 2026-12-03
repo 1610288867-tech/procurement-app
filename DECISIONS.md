@@ -50,6 +50,10 @@
 
 | 决策 | 理由 | 代价 / 边界 |
 | --- | --- | --- |
+| Vitest Browser + Playwright（channel msedge，用系统 Edge）（2026-12-02） | 弹窗焦点、键盘序列、Esc 阻断这类行为只有真浏览器算数；不引入第二套 e2e 框架 | CI 要装 msedge；生成客户端的传输层经 `contract.ts` 绑回 client.ts，上传进度仍走 XHR 路径 |
+
+| 决策 | 理由 | 代价 / 边界 |
+| --- | --- | --- |
 | React SPA + Vite 同源代理 | 避免开发环境额外 CORS 配置，Cookie 请求保持同源 | 分源部署时需要重新评审代理/CORS |
 | Tailwind v4 `@theme` 语义令牌 | 风格集中在 `index.css`，页面不写散落的色号 | 共享原语变更需跑页面回归 |
 | `components/ui.tsx` 维护共享原语 | 避免每页重复实现输入、按钮、反馈和焦点样式 | 原语必须保持通用，不承载业务规则 |
@@ -62,6 +66,12 @@
 | 前端自行生成当前筛选结果的 CSV | 导出与屏幕使用同一筛选和金额口径 | 超大数据集再改后端流式导出 |
 
 ## 五、验证与交付
+
+| 决策 | 理由 | 代价 / 边界 |
+| --- | --- | --- |
+| compose 收回仓库、数据迁入 `data/`（2026-12-02） | 自包含交付：克隆即起，不再要求「代码与基础设施目录同级」的私有布局 | 数据与备份目录在仓库内但被 gitignore 挡住；恢复条件：把 include 改回旧布局并移回数据目录即可 |
+| OpenAPI 契约生成（hey-api 0.99 + overrides 钉 js-yaml/cross-spawn） | 类型与客户端只有**一个生成源**；CI 用 git diff 防漂移，接口改动不重新生成提交直接失败 | 生成产物进版本库带来 review 噪音；`export_openapi.py` 必须保持确定性输出（sort_keys） |
+| 依赖漏洞逐项升级而非 `audit fix --force`（2026-12-02：13→0） | 盲升会破坏 vitest/vite 版本契约；逐项核实后 vitest 5.1.2、vite 6.4.5、react-router 7.18.7、hey-api 0.99 + overrides | overrides 钉住的是传递依赖，主包升级时需要复核两条钉是否仍必要 |
 
 | 决策 | 理由 | 代价 / 边界 |
 | --- | --- | --- |
