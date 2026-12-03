@@ -73,6 +73,9 @@ jobs:
       - name: 静态检查（mypy）
         run: mypy app --ignore-missing-imports
 
+      - name: 依赖方向（import-linter）
+        run: lint-imports
+
       - name: 迁移能升、能回滚、再升
         run: |
           python -m alembic upgrade head

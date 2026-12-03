@@ -1,0 +1,23 @@
+[importlinter]
+root_packages =
+    app
+include_external_packages = True
+
+; Phase 2.1 batch 1 (2026-12-03): domain dependency direction only.
+; Remaining layers need a real-violation audit first (user-approved plan).
+; Self-check probe: python scripts/import_linter_probe.py (RUNBOOK 2.3).
+[importlinter:contract:domain-no-other-layers-or-adapters]
+name = domain no other layers or adapters
+type = forbidden
+source_modules =
+    app.domain
+forbidden_modules =
+    app.application
+    app.boundaries
+    app.infrastructure
+    fastapi
+    sqlalchemy
+    redis
+    httpx
+    minio
+    alembic

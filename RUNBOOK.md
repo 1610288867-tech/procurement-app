@@ -209,6 +209,19 @@ Get-ChildItem "$appDir\infrastructure\repositories" -Recurse -Filter *.py |
 三条均应无输出。不得改成不递归的 `Select-String -Path app\**\*.py`。
 完整回归会额外创建必然违约的临时文件，证明扫描器确实能命中；修改扫描逻辑时必须保留该自证探针。
 
+### 2.3.1 依赖方向（import-linter，2026-12-03 起）
+
+```powershell
+cd backend
+.venv\Scripts\lint-imports
+.venv\Scripts\python.exe scripts\import_linter_probe.py
+```
+
+- 契约在 `backend\.importlinter`（**纯 ASCII**：Windows 按 GBK 读 INI，中文会炸）；版本钉在 `requirements.lock.txt`。
+- 第一批只固化 domain 的依赖方向（禁 application/boundaries/infrastructure 与 fastapi/sqlalchemy/redis/httpx/minio/alembic）；其余三层的规则先盘点真实违规再扩。
+- 探针在 `app/domain` 种必然违约样本，断言 import-linter 真的会失败后还原；基线与探针都要绿。
+- CI 后端作业在 mypy 之后跑 `lint-imports`。
+
 ### 2.4 专项验收入口
 
 | 目标 | 命令 / 注意事项 |

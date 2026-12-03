@@ -42,28 +42,8 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]  # 行长交给 formatter
 
-[tool.importlinter]
-root_packages = ["app"]
-
-# 阶段二.1 第一批（2026-12-03）：只固化 domain 的依赖方向——其余三层的规则
-# 要先盘点真实违规再扩，避免用大量 ignore_imports 换形式上的绿色。
-# 自证探针：python scripts/import_linter_probe.py（必然违约样本，见 RUNBOOK 2.3）。
-[[tool.importlinter.contracts]]
-name = "domain 不依赖其他层与框架适配器"
-type = "forbidden"
-source_modules = ["app.domain"]
-forbidden_modules = [
-    "app.application",
-    "app.boundaries",
-    "app.infrastructure",
-    "fastapi",
-    "sqlalchemy",
-    "redis",
-    "httpx",
-    "minio",
-    "alembic",
-]
-
+# import-linter 第一批 domain 契约在 backend/.importlinter（原生 INI，pyproject 段名各版本不一致）；
+# 其余三层的规则要先盘点真实违规再扩（用户 2026-12-03 修订）。
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
