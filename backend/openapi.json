@@ -340,6 +340,42 @@
         "title": "ApprovalPolicyIn",
         "type": "object"
       },
+      "ApprovalPolicyOut": {
+        "additionalProperties": true,
+        "description": "extra=allow：存量策略里的未知键原样透传，响应字节不因收紧而漂移。",
+        "properties": {
+          "skip_when_framework_contract": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip When Framework Contract"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "urgency_extra_step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalStepOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ApprovalPolicyOut",
+        "type": "object"
+      },
       "ApprovalPolicyPatch": {
         "properties": {
           "approval_policy": {
@@ -408,6 +444,57 @@
           "when"
         ],
         "title": "ApprovalStepIn",
+        "type": "object"
+      },
+      "ApprovalStepOut": {
+        "description": "审批链一级的结构化输出。2026-12-03 契约收紧前是裸 dict，\n前端拿到只能当 unknown 处理。字段与 ApprovalStepIn 对齐\n（Out 更严：mode / order 必填——存量策略都满足）。",
+        "properties": {
+          "clause_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Key"
+          },
+          "mode": {
+            "enum": [
+              "SINGLE",
+              "ALL"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "order": {
+            "title": "Order",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "DEPT_MANAGER",
+              "DEPT_HEAD",
+              "PROCUREMENT",
+              "FINANCE",
+              "GM"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "when": {
+            "additionalProperties": true,
+            "title": "When",
+            "type": "object"
+          }
+        },
+        "required": [
+          "order",
+          "role",
+          "mode"
+        ],
+        "title": "ApprovalStepOut",
         "type": "object"
       },
       "ApprovalStepPreviewOut": {
@@ -1034,7 +1121,6 @@
             "type": "string"
           },
           "version": {
-            "default": 1,
             "title": "Version",
             "type": "integer"
           },
@@ -1051,6 +1137,7 @@
           "amount_total_fen",
           "amount_reserved_fen",
           "amount_spent_fen",
+          "version",
           "department_name",
           "category_name"
         ],
@@ -1121,7 +1208,6 @@
             "type": "string"
           },
           "version": {
-            "default": 1,
             "title": "Version",
             "type": "integer"
           },
@@ -1137,7 +1223,8 @@
           "year",
           "amount_total_fen",
           "amount_reserved_fen",
-          "amount_spent_fen"
+          "amount_spent_fen",
+          "version"
         ],
         "title": "BudgetOut",
         "type": "object"
@@ -1237,6 +1324,12 @@
             "type": "string"
           },
           "kind": {
+            "enum": [
+              "RESERVE",
+              "RELEASE",
+              "SPEND",
+              "REFUND"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -1300,9 +1393,7 @@
             "type": "boolean"
           },
           "approval_policy": {
-            "additionalProperties": true,
-            "title": "Approval Policy",
-            "type": "object"
+            "$ref": "#/components/schemas/ApprovalPolicyOut"
           },
           "code": {
             "title": "Code",
@@ -1975,6 +2066,7 @@
           "id",
           "name",
           "code",
+          "parent_id",
           "active"
         ],
         "title": "DepartmentOut",
@@ -9256,6 +9348,54 @@
         "summary": "事件时间线（只追加，按时间正序）",
         "tags": [
           "采购申请"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/tracking": {
+      "get": {
+        "operationId": "get_tracking_api_v1_requests__request_id__tracking_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Tracking Api V1 Requests  Request Id  Tracking Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "不存在，或不在当前用户的可见范围内"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "采购全链路跟踪（只读）",
+        "tags": [
+          "全链路跟踪"
         ]
       }
     },

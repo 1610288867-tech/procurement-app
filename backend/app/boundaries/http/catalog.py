@@ -16,7 +16,7 @@
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -112,8 +112,30 @@ class DepartmentOut(BaseModel):
     id: uuid.UUID
     name: str
     code: str
-    parent_id: uuid.UUID | None = None
+    parent_id: uuid.UUID | None
     active: bool
+
+
+class ApprovalStepOut(BaseModel):
+    """审批链一级的结构化输出。2026-12-03 契约收紧前是裸 dict，
+    前端拿到只能当 unknown 处理。字段与 ApprovalStepIn 对齐
+    （Out 更严：mode / order 必填——存量策略都满足）。"""
+
+    order: int
+    role: Literal["DEPT_MANAGER", "DEPT_HEAD", "PROCUREMENT", "FINANCE", "GM"]
+    mode: Literal["SINGLE", "ALL"]
+    when: dict = Field(default_factory=dict)
+    clause_key: str | None = None
+
+
+class ApprovalPolicyOut(BaseModel):
+    """extra=allow：存量策略里的未知键原样透传，响应字节不因收紧而漂移。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    steps: list[ApprovalStepOut] = Field(default_factory=list)
+    skip_when_framework_contract: bool | None = None
+    urgency_extra_step: ApprovalStepOut | None = None
 
 
 class CategoryOut(BaseModel):
@@ -123,7 +145,7 @@ class CategoryOut(BaseModel):
     name: str
     code: str
     form_schema: dict
-    approval_policy: dict
+    approval_policy: ApprovalPolicyOut
     version: int
     active: bool
 
@@ -139,8 +161,10 @@ class BudgetOut(BaseModel):
     amount_total_fen: int = Field(validation_alias="amount_total")
     amount_reserved_fen: int = Field(validation_alias="amount_reserved")
     amount_spent_fen: int = Field(validation_alias="amount_spent")
-    #: 乐观锁版本：界面上改总额时原样回传，不一致会得到 409
-    version: int = 1
+    #: 乐观锁版本：界面上改总额时原样回传，不一致会得到 409。
+    #: 必填（无默认值）：model_validate 从库里取，恒有值——
+    #: 契约里它必须是 required，前端乐观锁才不用处理 undefined。
+    version: int
 
 
 # -------------------------------------------------------------------- 供应商
@@ -319,6 +343,10 @@ class BudgetBoardOut(BudgetOut):
     category_name: str
 
 
+# 流水方向的唯一词表（列上有 CHECK 约束，库里只会出现这四类）。
+BudgetKind = Literal["RESERVE", "RELEASE", "SPEND", "REFUND"]
+
+
 class BudgetTransactionOut(BaseModel):
     """一条预算流水。`amount_fen` 永远是正数，方向由 `kind` 表达。"""
 
@@ -326,7 +354,7 @@ class BudgetTransactionOut(BaseModel):
     budget_id: uuid.UUID
     request_id: uuid.UUID
     request_code: str
-    kind: str
+    kind: BudgetKind
     amount_fen: int
     created_at: datetime
 
@@ -364,6 +392,7 @@ async def list_budgets_for_board(
                 "amount_total": record.amount_total,
                 "amount_reserved": record.amount_reserved,
                 "amount_spent": record.amount_spent,
+                "version": record.version,
                 "department_name": department_name,
                 "category_name": category_name,
             }
@@ -397,7 +426,7 @@ async def list_budget_transactions(
             budget_id=record.budget_id,
             request_id=record.request_id,
             request_code=code,
-            kind=record.kind,
+            kind=cast(BudgetKind, record.kind),  # 列 CHECK 保证只有四类词表值
             amount_fen=record.amount,
             created_at=record.created_at,
         )

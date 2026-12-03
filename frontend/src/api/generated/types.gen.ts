@@ -204,6 +204,24 @@ export type ApprovalPolicyIn = {
 };
 
 /**
+ * ApprovalPolicyOut
+ *
+ * extra=allow：存量策略里的未知键原样透传，响应字节不因收紧而漂移。
+ */
+export type ApprovalPolicyOut = {
+    /**
+     * Skip When Framework Contract
+     */
+    skip_when_framework_contract?: boolean | null;
+    /**
+     * Steps
+     */
+    steps?: Array<ApprovalStepOut>;
+    urgency_extra_step?: ApprovalStepOut | null;
+    [key: string]: unknown;
+};
+
+/**
  * ApprovalPolicyPatch
  */
 export type ApprovalPolicyPatch = {
@@ -242,6 +260,38 @@ export type ApprovalStepIn = {
      * 受限 DSL 条件；金额字段叫 amount_fen（单位：分），不是 amount
      */
     when: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * ApprovalStepOut
+ *
+ * 审批链一级的结构化输出。2026-12-03 契约收紧前是裸 dict，
+ * 前端拿到只能当 unknown 处理。字段与 ApprovalStepIn 对齐
+ * （Out 更严：mode / order 必填——存量策略都满足）。
+ */
+export type ApprovalStepOut = {
+    /**
+     * Clause Key
+     */
+    clause_key?: string | null;
+    /**
+     * Mode
+     */
+    mode: 'SINGLE' | 'ALL';
+    /**
+     * Order
+     */
+    order: number;
+    /**
+     * Role
+     */
+    role: 'DEPT_MANAGER' | 'DEPT_HEAD' | 'PROCUREMENT' | 'FINANCE' | 'GM';
+    /**
+     * When
+     */
+    when?: {
         [key: string]: unknown;
     };
 };
@@ -623,7 +673,7 @@ export type BudgetBoardOut = {
     /**
      * Version
      */
-    version?: number;
+    version: number;
     /**
      * Year
      */
@@ -685,7 +735,7 @@ export type BudgetOut = {
     /**
      * Version
      */
-    version?: number;
+    version: number;
     /**
      * Year
      */
@@ -778,7 +828,7 @@ export type BudgetTransactionOut = {
     /**
      * Kind
      */
-    kind: string;
+    kind: 'RESERVE' | 'RELEASE' | 'SPEND' | 'REFUND';
     /**
      * Request Code
      */
@@ -818,12 +868,7 @@ export type CategoryOut = {
      * Active
      */
     active: boolean;
-    /**
-     * Approval Policy
-     */
-    approval_policy: {
-        [key: string]: unknown;
-    };
+    approval_policy: ApprovalPolicyOut;
     /**
      * Code
      */
@@ -1280,7 +1325,7 @@ export type DepartmentOut = {
     /**
      * Parent Id
      */
-    parent_id?: string | null;
+    parent_id: string | null;
 };
 
 /**
@@ -5951,6 +5996,44 @@ export type GetTimelineApiV1RequestsRequestIdTimelineGetResponses = {
 };
 
 export type GetTimelineApiV1RequestsRequestIdTimelineGetResponse = GetTimelineApiV1RequestsRequestIdTimelineGetResponses[keyof GetTimelineApiV1RequestsRequestIdTimelineGetResponses];
+
+export type GetTrackingApiV1RequestsRequestIdTrackingGetData = {
+    body?: never;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/tracking';
+};
+
+export type GetTrackingApiV1RequestsRequestIdTrackingGetErrors = {
+    /**
+     * 不存在，或不在当前用户的可见范围内
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetTrackingApiV1RequestsRequestIdTrackingGetError = GetTrackingApiV1RequestsRequestIdTrackingGetErrors[keyof GetTrackingApiV1RequestsRequestIdTrackingGetErrors];
+
+export type GetTrackingApiV1RequestsRequestIdTrackingGetResponses = {
+    /**
+     * Response Get Tracking Api V1 Requests  Request Id  Tracking Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetTrackingApiV1RequestsRequestIdTrackingGetResponse = GetTrackingApiV1RequestsRequestIdTrackingGetResponses[keyof GetTrackingApiV1RequestsRequestIdTrackingGetResponses];
 
 export type WithdrawRequestApiV1RequestsRequestIdWithdrawPostData = {
     body: VersionIn;

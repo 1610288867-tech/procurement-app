@@ -344,17 +344,20 @@ export type Account = {
  *  后端字段一变，重新生成就会把差异暴露给 tsc 与 CI 的契约漂移检查，
  *  不再靠人眼对字段 —— 这是契约改造后第一个改由契约供给的类型（2026-12）。
  *  名字保持 `Supplier`，页面导入处一行不用动。 */
-import type { SupplierOut } from "./generated/types.gen";
+import type {
+  ApprovalStepIn,
+  BudgetBoardOut,
+  BudgetOut,
+  BudgetTransactionOut,
+  CategoryOut,
+  DepartmentOut,
+  SupplierOut,
+} from "./generated/types.gen";
 
 export type Supplier = SupplierOut;
 
-export type Department = {
-  id: string;
-  name: string;
-  code: string;
-  parent_id: string | null;
-  active: boolean;
-};
+/** 部门。类型改由 OpenAPI 生成供给（DepartmentOut，2026-12-03 批次 1）。 */
+export type Department = DepartmentOut;
 
 export type ApprovalRole =
   | "DEPT_MANAGER"
@@ -363,48 +366,29 @@ export type ApprovalRole =
   | "FINANCE"
   | "GM";
 
-export type ApprovalStep = {
-  order: number;
-  role: ApprovalRole;
-  mode: "SINGLE" | "ALL";
-  /** 受限 DSL；金额字段叫 amount_fen（单位：分） */
-  when: Record<string, unknown>;
-};
+export type ApprovalStep = ApprovalStepIn;
 
 export type ApprovalPolicy = {
   steps: ApprovalStep[];
-  skip_when_framework_contract?: boolean;
+  skip_when_framework_contract?: boolean | null;
   urgency_extra_step?: ApprovalStep | null;
 };
 
-export type Category = {
-  id: string;
-  name: string;
-  code: string;
-  form_schema: Record<string, unknown>;
+/** 品类。其余字段由契约供给；approval_policy 保持手写 DSL 类型——
+ *  它同时服务「策略编辑器构造请求」与「列表解析」两侧，语义比生成侧的
+ *  Record 更强（2026-12-03 批次 1：后端 CategoryOut.approval_policy 已结构化，
+ *  结构上与 ApprovalPolicy 兼容）。 */
+export type Category = Omit<CategoryOut, "approval_policy"> & {
   approval_policy: ApprovalPolicy;
-  version: number;
-  active: boolean;
 };
 
-export type Budget = {
-  id: string;
-  department_id: string;
-  category_id: string;
-  year: number;
-  amount_total_fen: number;
-  amount_reserved_fen: number;
-  amount_spent_fen: number;
-  /** 乐观锁：改总额时原样回传；别人先改过会拿到 409。 */
-  version: number;
-};
+/** 预算。类型改由 OpenAPI 生成供给（BudgetOut）——version 已在后端收紧为必填，
+ *  乐观锁处不用处理 undefined（2026-12-03 批次 1）。 */
+export type Budget = BudgetOut;
 
-/** 看板行 = 预算 + 部门名 + 品类名。
+/** 看板行 = 预算 + 部门名 + 品类名（BudgetBoardOut）。
  *  名字由后端带出来：财务没有"列出全部部门 / 品类"的权限（那是管理员接口）。 */
-export type BudgetBoardRow = Budget & {
-  department_name: string;
-  category_name: string;
-};
+export type BudgetBoardRow = BudgetBoardOut;
 
 /** 采购申请状态（M5 四个，M6 加两个，M10 履约链六个 —— 到这里状态机闭环）。
  *
@@ -677,20 +661,12 @@ export type ControlEvidence = {
   releases: Record<string, unknown>[];
 };
 
-/** 预算流水类型。三类合起来必须能还原预算的每一次变动；
- *  `RELEASE` 有两种来源：驳回/撤回的全额释放，以及付款时"预留 − 实付"的差额。 */
-export type BudgetTransactionKind = "RESERVE" | "RELEASE" | "SPEND" | "REFUND";
+/** 预算流水类型（BudgetTransactionOut）。三类合起来必须能还原预算的每一次变动；
+ *  `RELEASE` 有两种来源：驳回/撤回的全额释放，以及付款时"预留 − 实付"的差额。
+ *  kind 的字面量联合由后端 Literal 收紧后生成供给（2026-12-03 批次 1）。 */
+export type BudgetTransactionKind = BudgetTransactionOut["kind"];
 
-export type BudgetTransaction = {
-  id: string;
-  budget_id: string;
-  request_id: string;
-  request_code: string;
-  kind: BudgetTransactionKind;
-  /** 永远是正数，方向由 kind 表达 */
-  amount_fen: number;
-  created_at: string;
-};
+export type BudgetTransaction = BudgetTransactionOut;
 
 // ------------------------------------------------------------------ 接口
 
