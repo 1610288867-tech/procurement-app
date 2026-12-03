@@ -310,7 +310,7 @@ async function main() {
         + (shellOverflow.offenders.length ? " 越界元素=" + shellOverflow.offenders.join(" | ") : ""),
     );
     // 断点生效的硬证据：同一个侧边栏在窄屏是"页顶的整宽横条"（w-full），
-    // 在宽屏是"256px 的固定左栏"（md:w-64）。宽度差异是脚本能客观量出来的。
+    // 在宽屏是"240px 的固定左栏"（md:w-60，2026-12 改版收窄）。宽度差异是脚本能客观量出来的。
     check(
       "B3 窄屏下侧边栏折叠成页顶整宽横条（宽度 ≈ 视口宽）",
       !!shellNarrow.aside && shellNarrow.aside.visible
@@ -346,8 +346,8 @@ async function main() {
     const asideWide = await page.evaluate(visibleExpr("aside"));
     const crumbWide = await page.evaluate(visibleExpr("main [aria-label=\"面包屑\"]"));
     check(
-      "B7 宽屏（1280px）下侧边栏变为固定左栏（宽度 ≈ 256px）",
-      !!asideWide && asideWide.visible && Math.abs(asideWide.width - 256) <= 2,
+      "B7 宽屏（1280px）下侧边栏变为固定左栏（宽度 ≈ 240px）",
+      !!asideWide && asideWide.visible && Math.abs(asideWide.width - 240) <= 2,
       JSON.stringify(asideWide),
     );
     check(

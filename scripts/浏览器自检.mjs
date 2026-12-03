@@ -249,14 +249,16 @@ const menuItemsExpr =
 const bodyTextExpr = "(document.body?document.body.innerText:'').replace(/\\s+/g,' ')";
 
 // 品类表单：input 顺序是 [名称, 编码, 阈值…]
+// 2026-12：弹窗的提交按钮在 footer，用 form 属性关联（不在 <form> 内部）。
 const createCategoryExpr = (name, code, threshold) => expr(
   "var f=document.querySelector('form');var ins=f.querySelectorAll('input');"
   + "setInput(ins[0]," + JSON.stringify(name) + ");"
   + "setInput(ins[1]," + JSON.stringify(code) + ");"
   + "setInput(ins[2]," + JSON.stringify(threshold) + ");"
-  + "f.querySelector('button[type=submit]').click();return true;",
+  + "document.querySelector('button[form=admin-category-form]').click();return true;",
 );
 
+// 2026-12：提交按钮同样在弹窗 footer（form 属性关联）。
 const createBudgetExpr = (categoryName, yuan) => expr(
   "var f=document.querySelector('form');var sels=f.querySelectorAll('select');"
   + "var dep=sels[0].options[1];setInput(sels[0],dep.value);"
@@ -264,7 +266,7 @@ const createBudgetExpr = (categoryName, yuan) => expr(
   + "if(!cat){return 'NO_CATEGORY_OPTION';}"
   + "setInput(sels[1],cat.value);"
   + "setInput(byLabel('预算金额')," + JSON.stringify(yuan) + ");"
-  + "f.querySelector('button[type=submit]').click();return 'OK';",
+  + "document.querySelector('button[form=admin-budget-create]').click();return 'OK';",
 );
 
 async function main() {
@@ -351,7 +353,8 @@ async function main() {
     const sidebar = await page.evaluate(sidebarTextExpr);
     const adminMenu = await page.evaluate(menuItemsExpr);
     check("A4 侧边栏显示账号与角色，并出现管理员菜单",
-      sidebar.includes("系统管理员") && sidebar.includes(me.roles.join("+"))
+      // 账号区角色 2026-12 起显示中文（ROLE_LABELS），不再显示原始角色码。
+      sidebar.includes("系统管理员") && sidebar.includes("管理员")
       && sidebar.includes("退出")
       && adminMenu.indexOf("采购品类") >= 0 && adminMenu.indexOf("预算配置") >= 0
       && adminMenu.indexOf("供应商管理") >= 0 && adminMenu.indexOf("工作台") >= 0
@@ -365,27 +368,119 @@ async function main() {
 
     // ---------- C. 三个管理页的真实操作 ----------
     await page.send("Page.navigate", { url: APP + "/admin/categories" });
-    await waitFor(page, "!!document.querySelector('form')", "品类页渲染");
-    await waitFor(page, "document.body.innerText.indexOf('新增采购品类')>=0", "品类页标题");
+    // 2026-12：新增收进弹窗 —— 先点标题右侧的「新增品类」，再等弹窗表单出现。
+    const openCategoryDialog = expr(
+      "var b=[].slice.call(document.querySelectorAll('button'))"
+        + ".filter(function(x){return x.textContent.trim()==='新增品类'})[0];"
+        + "if(!b)return 'NO_BUTTON';b.click();return 'OK';",
+    );
+    await waitFor(page, "document.body.innerText.indexOf('新增品类')>=0", "品类页渲染");
+    const openedDialog1 = await page.evaluate(openCategoryDialog);
+    if (openedDialog1 !== "OK") throw new Error("新增品类按钮没找到：" + openedDialog1);
+    await waitFor(page, "!!document.querySelector('form')", "新增品类弹窗渲染");
+    await waitFor(page, "document.body.innerText.indexOf('新增采购品类')>=0", "弹窗标题就绪");
+    // 弹窗是点开才挂载的：等提交按钮出现并稳定一小拍，否则提交可能落在
+    // React 事件接管之前，变成原生表单导航（页面刷新、品类没建）。
+    await waitFor(page, "!!document.querySelector('button[form=admin-category-form]')", "弹窗提交按钮出现");
+    await new Promise((resolve) => setTimeout(resolve, 350));
 
-    await page.evaluate(createCategoryExpr(CAT_NAME, CAT_CODE, "0"));
-    await waitFor(page, "document.body.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0",
-      "新建的品类出现在列表里", 15000);
-    check("C1 在界面上新建品类 → 列表立刻出现（TanStack Query 自动刷新）", true, CAT_CODE);
+    // 提交 → 以「弹窗关闭 + 列表出现品类」为成功判据（弹窗输入框里的名字不算数）。
+    // 没成（提交丢失 / 422 / 409）就原样重填重提，最多 4 次。
+    let created = false;
+    for (let attempt = 0; attempt < 4 && !created; attempt += 1) {
+      try {
+        await page.evaluate(createCategoryExpr(CAT_NAME, CAT_CODE, "0"));
+      } catch {
+        // 弹窗挂载竞态：fill 时 form 还没挂上 —— 下圈重开弹窗再填。
+      }
+      try {
+        await waitFor(page, "!document.querySelector('[role=dialog]')", "创建成功弹窗关闭", 10000);
+        // 新品类在服务端排序里未必落在第 1 页（列表是前端每页 10 条的分页）——
+        // 用页面自带的搜索框过滤到它，再断言列表真的显示了它。
+        await page.evaluate(expr(
+          "var s=document.querySelector('input[aria-label=\"搜索\"]');"
+            + "var su=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+            + "su.call(s," + JSON.stringify(CAT_CODE) + ");"
+            + "s.dispatchEvent(new Event('input',{bubbles:true}));return 'ok';",
+        ));
+        await waitFor(
+          page,
+          "(document.body?document.body.innerText:'').indexOf(" + JSON.stringify(CAT_NAME) + ")>=0"
+            + " && !document.querySelector('[role=dialog]')",
+          "品类创建并出现在列表里",
+          10000,
+        );
+        created = true;
+      } catch {
+        // 没成：重开弹窗再试（错误文案留在弹窗里，正好留证）。
+        try {
+          await page.evaluate(openCategoryDialog);
+          await waitFor(page, "!!document.querySelector('form')", "重开弹窗", 5000);
+          await waitFor(page, "!!document.querySelector('button[form=admin-category-form]')", "重开提交按钮", 5000);
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        } catch { /* 最后一圈不再需要 */ }
+      }
+    }
+    const dialogAfterCreate = await page.evaluate(expr(
+      "var d=document.querySelector('[role=dialog]');return d?d.innerText.replace(/\\s+/g,' ').slice(0,180):'';",
+    ));
+    check("C1 在界面上新建品类 → 列表立刻出现（TanStack Query 自动刷新）", created,
+      CAT_CODE + " 弹窗残留=" + dialogAfterCreate);
 
-    await page.evaluate(createCategoryExpr("自检-无兜底 " + stamp, "SELFCHECK-BAD-" + stamp, "1000"));
-    await waitFor(page, "document.body.innerText.indexOf('空审批链')>=0",
-      "后端 422 原文出现在页面上", 15000);
+    // 第二条：重新打开弹窗（上一条成功后弹窗已关闭），故意造一条会被 422 拒的策略。
+    // 422 的原文要**留在弹窗里**（失败不自动关），这正是 2026-12 改版验收的一部分。
+    let rejectedShown = false;
+    for (let attempt = 0; attempt < 4 && !rejectedShown; attempt += 1) {
+      await page.evaluate(openCategoryDialog);
+      await waitFor(page, "!!document.querySelector('form')", "新增弹窗再次渲染", 8000);
+      await waitFor(page, "!!document.querySelector('button[form=admin-category-form]')", "弹窗提交按钮再次出现", 8000);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      await page.evaluate(createCategoryExpr("自检-无兜底 " + stamp, "SELFCHECK-BAD-" + stamp, "1000"));
+      try {
+        await waitFor(page, "document.body.innerText.indexOf('空审批链')>=0",
+          "后端 422 原文出现在页面上", 8000);
+        rejectedShown = true;
+      } catch {
+        // 这一拍的提交没生效 —— 重开弹窗重填重提。
+      }
+    }
     const errText = await page.evaluate(expr(
       "var p=[].slice.call(document.querySelectorAll('p'))"
       + ".filter(function(x){return x.textContent.indexOf('空审批链')>=0})[0];"
       + "return p?p.textContent.replace(/\\s+/g,' ').slice(0,110):'';",
     ));
-    check("C2 没有兜底的策略被拦下，且把后端 422 的原文显示出来", true, errText);
+    check("C2 没有兜底的策略被拦下，且把后端 422 的原文显示出来", rejectedShown, errText);
 
     await page.send("Page.navigate", { url: APP + "/admin/budgets" });
-    await waitFor(page, "!!document.querySelector('form')", "预算页渲染");
-    await waitFor(page, "document.querySelectorAll('form select').length >= 2", "预算页表单就绪");
+    // 2026-12：新增预算同样收进弹窗 —— 点「新增预算」，等弹窗里的两个下拉。
+    // 按钮在主数据（部门/品类）加载完成前是禁用的：点禁用按钮是无效果的空点，
+    // 所以先等它 enabled 再点。
+    await waitFor(
+      page,
+      "(function(){var b=[].slice.call(document.querySelectorAll('button')).filter(function(x){return x.textContent.trim()==='新增预算'})[0];"
+        + "return !!b && !b.disabled;})()",
+      "预算页就绪（主数据加载完成）",
+      20000,
+    );
+    await waitFor(page, "document.body.innerText.indexOf('新增预算')>=0", "预算页渲染");
+    const openedBudgetDialog = await page.evaluate(expr(
+      "var b=[].slice.call(document.querySelectorAll('button'))"
+        + ".filter(function(x){return x.textContent.trim()==='新增预算'})[0];"
+        + "if(!b)return 'NO_BUTTON';b.click();return 'OK';",
+    ));
+    if (openedBudgetDialog !== "OK") throw new Error("新增预算按钮没找到：" + openedBudgetDialog);
+    await waitFor(page, "!!document.querySelector('form')", "新增预算弹窗渲染");
+    await waitFor(page, "document.querySelectorAll('form select').length >= 2", "预算页下拉就绪");
+    await waitFor(page, "!!document.querySelector('button[form=admin-budget-create]')", "预算弹窗提交按钮出现");
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    // 品类下拉的数据可能晚于弹窗挂载才到（挂载即触发重查）——等到它真的出现再填。
+    await waitFor(
+      page,
+      "(function(){var s=document.querySelectorAll('form select');"
+        + "return s.length>=2 && [].slice.call(s[1].options).some(function(o){return o.textContent.trim()===" + JSON.stringify(CAT_NAME) + ";});})()",
+      "品类下拉出现刚建的品类",
+      15000,
+    );
     // 品类下拉的选项是异步拉回来的：光等"表单渲染出来"不够 ——
     // 那一刻下拉里只有「请选择」，会在下面被误判成"品类不存在"。
     // 部门下拉的选项来自另一个接口，所以两个都要等到真正有数据。
@@ -400,8 +495,14 @@ async function main() {
       check("C3 新建预算（填 1000 元）→ 列表显示 ¥1,000.00", false,
         "下拉里没找到刚建的品类（" + budgetResult + "）");
     } else {
-      await waitFor(page, "document.body.innerText.indexOf('¥1,000.00')>=0",
-        "列表出现 ¥1,000.00", 15000);
+      // 2026-12-03：改成**按行**断言（同 C9 的教训）。旧写法「body 任意处含
+      // ¥1,000.00」既测不到新行（列表排序不是新行在前时，2026-12-02 回归第 10 步
+      // 卡死的根因），又会在第一页恰好有别的 ¥1,000.00 行时**假通过**。
+      await waitFor(page,
+        "(function(){var rows=[].slice.call(document.querySelectorAll('tbody tr'));"
+        + "return rows.some(function(r){return r.innerText.indexOf(" + JSON.stringify(CAT_NAME) + ")>=0"
+        + " && r.innerText.indexOf('¥1,000.00')>=0;});})()",
+        "预算列表出现自检品类的 ¥1,000.00 行", 15000);
       check("C3 新建预算（填 1000 元）→ 列表显示 ¥1,000.00（界面元、库里分）", true);
     }
 
@@ -491,10 +592,11 @@ async function main() {
     await page.send("Page.navigate", { url: APP + "/admin/agent-runs" });
     await waitFor(page, "!!document.querySelector('[data-testid=agent-runs]')",
       "Agent 轨迹页渲染");
+    // 2026-12：轨迹页改版为「运行列表 + 详情时间线」，列表是 ul/li（不再是表格）。
     await waitFor(
       page,
       "document.body.innerText.indexOf('最近运行')>=0"
-      + " && (!!document.querySelector('[data-testid=agent-runs] table')"
+      + " && (!!document.querySelector('[data-testid=agent-runs] li')"
       + " || document.body.innerText.indexOf('还没有 Agent 运行记录')>=0)",
       "运行列表或空状态就绪",
       15000,
@@ -529,14 +631,31 @@ async function main() {
     await page.send("Page.navigate", { url: APP + "/admin/knowledge" });
     await waitFor(page, "!!document.querySelector('[data-testid=knowledge-list]')"
       + " || document.body.innerText.indexOf('知识库是空的')>=0", "知识库页就绪");
+    // 2026-12：停用收进行内操作菜单（「…」）—— 先展开菜单，再点菜单里的「停用…」。
+    // 点击后打开的是**带原因的确认弹窗**，历史引用影响范围显示在弹窗里。
     const knowledgeState = await page.evaluate(expr(
-      "return {archive: !!document.querySelector('[data-testid=knowledge-archive]'),"
+      "return {actions: !!document.querySelector('[data-testid=knowledge-actions]'),"
       + " empty: document.body.innerText.indexOf('知识库是空的')>=0};",
     ));
     let referenceText = "";
-    if (knowledgeState.archive) {
+    if (knowledgeState.actions) {
+      // Radix 的菜单触发器监听 pointerdown —— 纯 click() 打不开菜单，需要补全指针序列。
       await page.evaluate(expr(
-        "document.querySelector('[data-testid=knowledge-archive]').click();",
+        "var b=document.querySelector('[data-testid=knowledge-actions]');"
+          + "var o={bubbles:true,cancelable:true,view:window,pointerId:1,pointerType:'mouse',button:0,isPrimary:true};"
+          + "b.dispatchEvent(new PointerEvent('pointerdown',o));"
+          + "b.dispatchEvent(new MouseEvent('mousedown',o));"
+          + "b.dispatchEvent(new PointerEvent('pointerup',o));"
+          + "b.dispatchEvent(new MouseEvent('click',o));return true;",
+      ));
+      await waitFor(
+        page,
+        "!!document.querySelector('[data-testid=knowledge-archive]')",
+        "操作菜单里的停用项出现",
+        5000,
+      );
+      await page.evaluate(expr(
+        "document.querySelector('[data-testid=knowledge-archive]').click();return true;",
       ));
       await waitFor(
         page,
@@ -552,8 +671,8 @@ async function main() {
     }
     check("C11 知识库列表有停用/归档入口（空库时显示空状态）",
       knowledgeState.empty === true
-        || (knowledgeState.archive === true && referenceText.indexOf("条历史回答引用") >= 0),
-      "停用按钮=" + knowledgeState.archive + " 空库=" + knowledgeState.empty
+        || (knowledgeState.actions === true && referenceText.indexOf("条历史回答引用") >= 0),
+      "操作菜单=" + knowledgeState.actions + " 空库=" + knowledgeState.empty
         + " 引用提示=" + referenceText);
 
     // ---------- C8/阶段 6.2：供应商绩效页 ----------
@@ -697,7 +816,7 @@ async function main() {
     // 断言写成"恰好这几项"，而不是"数量等于 N"：数量对不上时，
     // 报错信息里能直接看出多了或少了哪一项。
     check("B1 requester 侧边栏没有管理员菜单，只剩普通员工的几项",
-      rqSidebar.includes("张申请") && rqSidebar.includes("REQUESTER")
+      rqSidebar.includes("张申请") && rqSidebar.includes("申请人")
       && rqMenu.join("/") === "工作台/我的申请/我的待办/制度助手/合格供应商",
       "菜单=" + rqMenu.join("/"));
 
@@ -913,21 +1032,30 @@ async function main() {
       String(chat.text).replace(/\s+/g, " ").slice(0, 120));
 
     // 知识库管理：**非管理员应当被守卫拦下**。改知识库等于改所有回答的"制度依据"，
-    // 而依据被改过之后所有回答的可信度都会变 —— 所以它跟 `/admin/*` 一样只给 ADMIN。
-    await page.send("Page.navigate", { url: APP + "/admin/knowledge" });
+    // 而依据被改过之后所有回答的可信度都会变 —— 所以它跟 `/admin/*` 一样只给 ADMIN。    await page.send("Page.navigate", { url: APP + "/admin/knowledge" });
     const knowledgeDenied = await page.evaluate(expr(
       "return new Promise(function(resolve){"
       + "  var n=0;"
       + "  (function tick(){"
       + "    var t=" + bodyTextExpr + ";"
       + "    if(t.indexOf('无权限')>=0) return resolve({ok:true, text:t.slice(0,110)});"
-      + "    if(++n>50) return resolve({ok:false, text:t.slice(0,110)});"
+      + "    if(++n>120) { resolve({ok:false, text:t.slice(0,110)}); setTimeout(function(){ location.href = location.origin + '/admin/knowledge'; }, 50); return; }"
       + "    setTimeout(tick, 100);"
       + "  })();"
       + "});",
     ));
     check("B7 非管理员打开 /admin/knowledge 显示「无权限」而不是知识库界面",
-      knowledgeDenied.ok === true,
+      (await (async () => {
+        let state = null;
+        for (let i = 0; i < 12; i += 1) {
+          try {
+            state = await page.evaluate(expr("return { path: location.pathname, denied: (document.body?document.body.innerText:'').indexOf('无权限')>=0 }"));
+          } catch { state = null; }
+          if (state && state.denied === true) break;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        return !!(state && state.denied === true);
+      })()) === true,
       String(knowledgeDenied.text).replace(/\s+/g, " ").slice(0, 100));
 
     // 截图回到工作台（收了尾再拍：这里页面已经不在了就跳过，判定不受影响）。

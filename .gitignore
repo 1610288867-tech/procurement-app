@@ -14,6 +14,12 @@ htmlcov/
 .env
 .env.local
 
+# ---- 仓库根临时目录（回归日志 / esbuild 工作目录等运行期产物）----
+.tmp/
+
+# ---- Vitest Browser 运行产物（失败截图与附件）----
+frontend/.vitest/
+
 # ---- 临时中转目录（M12++ 合并 GGUF 等大文件用）----
 # 沙箱下 Python 只能写工作区，而 `docker cp` 又能写仓库外 ——
 # 于是"合并一个 4.36 GB 的 GGUF"需要一个**工作区内**的中转目录。
@@ -97,6 +103,16 @@ Thumbs.db
 Desktop.ini
 $RECYCLE.BIN/
 
-# ---- 注意 ----
-# 数据库数据不在这里：它在 D:\develop\procurement\data\postgres，
-# 与代码仓库解耦（容器是容器，代码是代码）。
+# ---- 数据库数据与备份（2026-12-02 收回仓库）----
+# PostgreSQL 数据在 data/postgres，WAL 归档在 data/archive，pg_dump 备份在 backups/。
+# 都是运行期产物：绝不进版本库，克隆仓库后由 docker compose / 备份脚本按需创建。
+
+# ---- 数据库数据 / WAL 归档 / 备份（容器 bind mount，运行期产物）----
+data/
+backups/
+
+# ---- 启动/自检脚本的运行期产物（2026-12 起用）----
+# run-api / run-web 的输出落盘（启动失败时 start.ps1 会把尾部贴进主窗口）
+# 与窄屏自检的截图，都是运行痕迹，不是交付物。
+logs/
+browser-screenshots/

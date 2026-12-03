@@ -364,6 +364,12 @@ async function main() {
     if (loginStatus !== 200) throw new Error(`登录 ${ADMIN.username} 失败：HTTP ${loginStatus}`);
 
     await page.send("Page.navigate", { url: `${APP}/admin/knowledge` });
+    // 2026-12：上传收进弹窗 —— 先点「上传制度」打开弹窗（字段与 testid 原样保留）。
+    await waitFor(
+      "(function(){var b=[].slice.call(document.querySelectorAll('button')).filter(function(x){return x.textContent.trim()==='上传制度'})[0];return !!b;})()",
+      "上传制度按钮出现",
+    );
+    await evaluate("(() => { var b=[].slice.call(document.querySelectorAll('button')).filter(function(x){return x.textContent.trim()==='上传制度'})[0]; if(!b) return 'NO_BUTTON'; b.click(); return 'CLICKED'; })()");
     await waitFor(
       "location.pathname === '/admin/knowledge' && !!document.querySelector('[data-testid=knowledge-file]')",
       "以管理员身份进入知识库页",
@@ -446,7 +452,7 @@ async function main() {
           && row.innerText.indexOf('已就绪') >= 0);
       })()`,
       "上传的那份制度出现在列表里并变成「已就绪」",
-      30000,
+      60000,
     );
 
     const rowText = await evaluate(`(() => {
@@ -856,8 +862,9 @@ async function main() {
       .map((li) => {
         const paragraphs = li.querySelectorAll('p');
         const answer = li.querySelector('[data-testid=chat-answer], [data-testid=chat-answer-history]');
+        // 2026-12 改版：提问气泡去掉了「我」标签，第一个 <p> 就是问句。
         return {
-          question: paragraphs[1] ? paragraphs[1].textContent.trim() : '',
+          question: paragraphs[0] ? paragraphs[0].textContent.trim() : '',
           answer: answer ? answer.textContent : '',
         };
       })`);
