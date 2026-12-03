@@ -22,6 +22,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { request } from "../../api/client";
+import type { CoverageOut } from "../../api/generated/types.gen";
 import { formatFen } from "../../lib/money";
 import {
   Badge,
@@ -37,34 +38,9 @@ import {
   Table,
 } from "../../components/ui";
 
-// ================================================================ 类型（与后端形状一一对应）
+// ================================================================ 类型（契约供给，2026-12-03 批次 4）
 
-type CoverageGap = {
-  /** 品类编码（`categories.code`） */
-  policy_code: string;
-  detail: string;
-};
-
-type CoverageRow = {
-  clause_key: string;
-  version: number;
-  requirement: string;
-  source_quote: string;
-  /** IMPLEMENTED / UNVERIFIABLE / GAP */
-  status: string;
-  /** UNVERIFIABLE 的原因原文 */
-  reason: string | null;
-  /** 实际探测过的金额（分） */
-  probed_fen: number[];
-  gaps: CoverageGap[];
-};
-
-type Coverage = {
-  rows: CoverageRow[];
-  implemented: number;
-  unverifiable: number;
-  gap: number;
-};
+type Coverage = CoverageOut;
 
 /** 三档 → 中文与配色。键是开放集合：后端将来加档位时前端只显示原文、不会崩。 */
 const STATUS_STYLE: Record<
@@ -189,7 +165,7 @@ export default function AdminPolicyCoverage() {
                         <Cell className="max-w-md text-xs">
                           {row.status === "GAP" ? (
                             <ul className="space-y-1">
-                              {row.gaps.map((gap) => (
+                              {row.gaps?.map((gap) => (
                                 <li key={gap.policy_code}>
                                   <span className="font-mono text-danger">
                                     {gap.policy_code}
@@ -203,8 +179,8 @@ export default function AdminPolicyCoverage() {
                           ) : (
                             <span className="text-muted">
                               探过{" "}
-                              {row.probed_fen.length > 0
-                                ? row.probed_fen.map((fen) => `¥${yuan(fen)}`).join(" / ")
+                              {(row.probed_fen?.length ?? 0) > 0
+                                ? row.probed_fen?.map((fen) => `¥${yuan(fen)}`).join(" / ")
                                 : "（无金额档）"}
                               ，全部满足
                             </span>

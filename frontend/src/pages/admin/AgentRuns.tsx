@@ -34,6 +34,10 @@ import {
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { request } from "../../api/client";
+import type {
+  AgentRunDetailOut,
+  AgentRunListOut,
+} from "../../api/generated/types.gen";
 import { formatDateTime } from "../../lib/datetime";
 import {
   Badge,
@@ -50,38 +54,10 @@ import {
 } from "../../components/ui";
 import { Pagination } from "../../components/Pagination";
 
-// ================================================================ 类型（与后端形状一一对应）
+// ================================================================ 类型（契约供给，2026-12-03 批次 4）
 
-type RunStatus = "RUNNING" | "FINISHED" | "INTERRUPTED" | "FAILED";
-
-type RunStep = {
-  round: number;
-  /** tool_call / tool_result / answer / guard */
-  kind: string;
-  detail: string;
-  tool: string | null;
-  arguments: string | null;
-  /** 拿不到就是 null（不估算） */
-  duration_ms: number | null;
-  total_tokens: number | null;
-};
-
-type RunRow = {
-  id: string;
-  session_id: string;
-  actor_id: string;
-  question: string;
-  status: RunStatus;
-  stop_reason: string | null;
-  answer: string | null;
-  steps: number;
-  created_at: string;
-  updated_at: string;
-};
-
-type RunList = { rows: RunRow[]; total: number };
-
-type RunDetail = RunRow & { steps_detail: RunStep[] };
+type RunList = AgentRunListOut;
+type RunDetail = AgentRunDetailOut;
 
 const STATUS_STYLE: Record<
   string,
@@ -113,13 +89,13 @@ function when(iso: string): string {
   return formatDateTime(iso);
 }
 
-function ms(value: number | null): string {
+function ms(value: number | null | undefined): string {
   if (value === null || value === undefined) return "未上报";
   if (value < 1000) return String(Math.round(value)) + " ms";
   return (value / 1000).toFixed(2) + " s";
 }
 
-function tokens(value: number | null): string {
+function tokens(value: number | null | undefined): string {
   if (value === null || value === undefined) return "未上报";
   return value.toLocaleString("zh-CN");
 }
@@ -244,7 +220,7 @@ function RunDetailPanel({ detail }: { detail: RunDetail }) {
           <dt className="text-xs text-muted">总耗时</dt>
           <dd className="whitespace-nowrap tabular-nums text-body">
             {durations.length > 0
-              ? ms(durations.reduce((sum, value) => sum + (value ?? 0), 0))
+              ? ms(durations.reduce<number>((sum, value) => sum + (value ?? 0), 0))
               : "未上报"}
           </dd>
         </div>
@@ -252,7 +228,7 @@ function RunDetailPanel({ detail }: { detail: RunDetail }) {
           <dt className="text-xs text-muted">Token</dt>
           <dd className="whitespace-nowrap tabular-nums text-body">
             {tokenCounts.length > 0
-              ? tokens(tokenCounts.reduce((sum, value) => sum + (value ?? 0), 0))
+              ? tokens(tokenCounts.reduce<number>((sum, value) => sum + (value ?? 0), 0))
               : "未上报"}
           </dd>
         </div>

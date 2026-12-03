@@ -40,18 +40,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-#: 运行状态。只有四个，且**终态无出口**。
-RUN_RUNNING = "RUNNING"
-#: 跑完了（含"没调工具就答了"与"被护栏拦下"两种 —— 它们都是正常结束）。
-RUN_FINISHED = "FINISHED"
-#: 中断中：进程被杀或连接掉线留下的状态。**这是唯一可续跑的状态。**
-RUN_INTERRUPTED = "INTERRUPTED"
-#: 失败：构建 Agent 之前就出错了（取不到身份、数据库不可用等）。
-RUN_FAILED = "FAILED"
+from app.domain.enums import AgentRunStatus
 
-RUN_STATUSES: frozenset[str] = frozenset(
-    {RUN_RUNNING, RUN_FINISHED, RUN_INTERRUPTED, RUN_FAILED}
-)
+#: 运行状态。只有四个，且**终态无出口**。
+RUN_RUNNING = AgentRunStatus.RUNNING.value
+#: 跑完了（含"没调工具就答了"与"被护栏拦下"两种 —— 它们都是正常结束）。
+RUN_FINISHED = AgentRunStatus.FINISHED.value
+#: 中断中：进程被杀或连接掉线留下的状态。**这是唯一可续跑的状态。**
+RUN_INTERRUPTED = AgentRunStatus.INTERRUPTED.value
+#: 失败：构建 Agent 之前就出错了（取不到身份、数据库不可用等）。
+RUN_FAILED = AgentRunStatus.FAILED.value
+
+RUN_STATUSES: frozenset[str] = frozenset(status.value for status in AgentRunStatus)
 
 #: 可以续跑的状态。**只有 INTERRUPTED。**
 #: 为什么不把 RUNNING 也算上：一个处于 RUNNING 的行可能是**另一个进程正在跑**的，

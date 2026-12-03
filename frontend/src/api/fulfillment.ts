@@ -19,7 +19,10 @@ import { request } from "./client";
 import type {
   AppBoundariesHttpFulfillmentQueueOut,
   AppBoundariesHttpFulfillmentRequestSummaryOut,
+  AppBoundariesHttpSourcingQueueOut,
   CloseOut,
+  CompareOut,
+  AwardOut,
   InvoiceAddedOut,
   InvoiceOut,
   InvoiceVoidedOut,
@@ -35,6 +38,8 @@ import type {
   PaymentStatus,
   PayOut,
   PlaceOrderOut,
+  QuotationOut,
+  QuotationStatus,
   ReceiptOut,
   RefundOut,
   ReceiveOut,
@@ -46,24 +51,12 @@ import type {
 export type QueueItem = AppBoundariesHttpFulfillmentRequestSummaryOut;
 export type QueuePage = AppBoundariesHttpFulfillmentQueueOut;
 
+/** 询价队列与比价表类型：改由 OpenAPI 生成供给（2026-12-03 批次 4）。 */
+export type SourcingQueuePage = AppBoundariesHttpSourcingQueueOut;
+
 // ------------------------------------------------ 询价与定标（8.1）
 
-export type QuotationStatus = "SUBMITTED" | "EXPIRED" | "SELECTED" | "NOT_SELECTED";
-
-export type Quotation = {
-  id: string;
-  request_id: string;
-  supplier_id: string;
-  supplier_name: string;
-  amount_fen: number;
-  currency: string;
-  status: QuotationStatus;
-  selection_reason: string | null;
-  valid_until: string | null;
-  attachment_id: string | null;
-  created_by: string;
-  created_at: string;
-};
+export type Quotation = QuotationOut;
 
 /** 比价表。
  *
@@ -71,19 +64,8 @@ export type Quotation = {
  * （例如"至少需要 3 家…还差 1 家"）。读比价表永远成功，
  * 真正会拒绝的是定标 —— 所以界面上要把 `problems` 当**提示**渲染，不是报错条。
  */
-export type Compare = {
-  request: QueueItem;
-  quotations: Quotation[];
-  problems: string[];
-  threshold_fen: number;
-  min_quotations: number;
-};
-
-export type AwardResult = {
-  request: QueueItem;
-  quotation: Quotation;
-  deal_unit_price_fen: number;
-};
+export type Compare = CompareOut;
+export type AwardResult = AwardOut;
 
 // ------------------------------------------------ 订单与收货（8.2）
 
@@ -171,7 +153,7 @@ export const fulfillmentApi = {
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     if (params.offset !== undefined) query.set("offset", String(params.offset));
     const suffix = query.toString() ? `?${query}` : "";
-    return request<QueuePage>(`/api/v1/sourcing/queue${suffix}`);
+    return request<SourcingQueuePage>(`/api/v1/sourcing/queue${suffix}`);
   },
 
   /** 比价表：各家报价 + "还差什么才能定标"。**读永远成功**。 */

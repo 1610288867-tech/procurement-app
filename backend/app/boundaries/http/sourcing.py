@@ -44,6 +44,7 @@ from app.boundaries.deps import CurrentUser, SessionDep, require_roles
 from app.boundaries.http.requests import idempotency_key
 from app.config import get_settings
 from app.database import SessionFactory
+from app.domain.enums import QuotationStatus, RequestStatus
 from app.domain.permissions import ROLE_PROCUREMENT
 from app.domain.sourcing_policy import MIN_QUOTATIONS
 
@@ -77,7 +78,7 @@ class RequestSummaryOut(BaseModel):
     requester_id: uuid.UUID
     department_id: uuid.UUID
     amount_total_fen: int
-    status: str
+    status: RequestStatus
     version: int
 
 
@@ -88,7 +89,7 @@ class QuotationOut(BaseModel):
     supplier_name: str
     amount_fen: int
     currency: str
-    status: str
+    status: QuotationStatus
     selection_reason: str | None
     valid_until: datetime | None
     attachment_id: uuid.UUID | None

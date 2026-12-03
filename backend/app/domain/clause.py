@@ -66,6 +66,7 @@ from app.domain.approval_engine import (
     ApprovalStep,
     resolve_approval_chain,
 )
+from app.domain.enums import DeviationKind, PolicyCoverageStatus
 from app.domain.rules import RuleError, collect_paths, evaluate
 
 #: 探测口径。
@@ -93,16 +94,16 @@ PROBLEM_POLICY_UNREADABLE = "POLICY_UNREADABLE"
 #: 实际审批链与条款要求一致。
 DEVIATION_MATCH = "MATCH"
 #: **缺级**：条款要求的角色没走（真偏差，要告警）。
-DEVIATION_MISSING = "MISSING"
+DEVIATION_MISSING = DeviationKind.MISSING.value
 #: **多级**：走了条款没要求的角色（通常是加了内控，**只记录不告警**）。
-DEVIATION_EXTRA = "EXTRA"
+DEVIATION_EXTRA = DeviationKind.EXTRA.value
 
 #: 覆盖矩阵的三类结论（M15.1）。**三类必须分开**，因为"没差出问题"有两种完全不同的含义：
 #: 一种是"真的落到了策略上"，另一种是"这条条款压根没法机械核查"。
 #: 把后者并进前者，覆盖矩阵就会把"查不了"报成"已实现" —— 这正是 A′ 最怕的那种静默。
-COVERAGE_IMPLEMENTED = "IMPLEMENTED"
-COVERAGE_UNVERIFIABLE = "UNVERIFIABLE"
-COVERAGE_GAP = "GAP"
+COVERAGE_IMPLEMENTED = PolicyCoverageStatus.IMPLEMENTED.value
+COVERAGE_UNVERIFIABLE = PolicyCoverageStatus.UNVERIFIABLE.value
+COVERAGE_GAP = PolicyCoverageStatus.GAP.value
 
 #: `clause_key` 的允许形状：大写字母数字分段，用 `-` 连接（如 `EMERGENCY-PURCHASE-3.2`）。
 #:

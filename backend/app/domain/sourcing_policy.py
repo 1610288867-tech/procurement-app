@@ -41,18 +41,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-#: 报价状态（落库字面值，改一个就要写迁移刷历史数据）
-QUOTE_SUBMITTED = "SUBMITTED"
-QUOTE_EXPIRED = "EXPIRED"
-QUOTE_SELECTED = "SELECTED"
-QUOTE_NOT_SELECTED = "NOT_SELECTED"
+from app.domain.enums import QuotationStatus
 
-QUOTATION_STATUSES: tuple[str, ...] = (
-    QUOTE_SUBMITTED,
-    QUOTE_EXPIRED,
-    QUOTE_SELECTED,
-    QUOTE_NOT_SELECTED,
-)
+#: 报价状态（落库字面值，改一个就要写迁移刷历史数据）
+QUOTE_SUBMITTED = QuotationStatus.SUBMITTED.value
+QUOTE_EXPIRED = QuotationStatus.EXPIRED.value
+QUOTE_SELECTED = QuotationStatus.SELECTED.value
+QUOTE_NOT_SELECTED = QuotationStatus.NOT_SELECTED.value
+
+QUOTATION_STATUSES: tuple[str, ...] = tuple(status.value for status in QuotationStatus)
 
 #: 只有这两个状态的报价还能参与定标：
 #: `SELECTED` 是"已经定过了"，`NOT_SELECTED` 是"已经落选了" —— 都不该再被算进家数。

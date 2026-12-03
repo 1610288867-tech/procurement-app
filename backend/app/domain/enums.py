@@ -119,6 +119,54 @@ class MatchIssueCode(StrEnum):
     NO_INVOICE = "NO_INVOICE"
 
 
+class QuotationStatus(StrEnum):
+    """报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。"""
+
+    SUBMITTED = "SUBMITTED"
+    EXPIRED = "EXPIRED"
+    SELECTED = "SELECTED"
+    NOT_SELECTED = "NOT_SELECTED"
+
+
+class PolicyCoverageStatus(StrEnum):
+    """制度覆盖结论；不可机械核查显式单列，不允许并入“已实现”。"""
+
+    IMPLEMENTED = "IMPLEMENTED"
+    UNVERIFIABLE = "UNVERIFIABLE"
+    GAP = "GAP"
+
+
+class DeviationKind(StrEnum):
+    """审批偏差分类；`MATCH` 不进入偏差响应。"""
+
+    MISSING = "MISSING"
+    EXTRA = "EXTRA"
+
+
+class DeviationLevel(StrEnum):
+    """偏差展示等级：缺级告警，多级记录。"""
+
+    ALERT = "ALERT"
+    INFO = "INFO"
+
+
+class AgentRunStatus(StrEnum):
+    """Agent 运行状态；终态无出口，只有 INTERRUPTED 可续跑。"""
+
+    RUNNING = "RUNNING"
+    FINISHED = "FINISHED"
+    INTERRUPTED = "INTERRUPTED"
+    FAILED = "FAILED"
+
+
+class KnowledgeDocStatus(StrEnum):
+    """制度文档处理状态；归档用 `active` 表达，不混入处理状态。"""
+
+    PENDING = "PENDING"
+    READY = "READY"
+    FAILED = "FAILED"
+
+
 #: 审批任务状态（M6）。
 #: **刻意没有"还没轮到"这一档** —— 那件事由 `approval_flows.current_step_order`
 #: 表达（一个概念只存一处，两份状态必然漂移）。

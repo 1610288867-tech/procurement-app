@@ -12,7 +12,7 @@ from typing import Literal, Union, get_args, get_origin
 import pytest
 from pydantic import BaseModel
 
-from app.boundaries.http import fulfillment, settlement
+from app.boundaries.http import agent_runs, fulfillment, knowledge, policy, settlement, sourcing
 
 pytestmark = pytest.mark.unit
 
@@ -59,6 +59,12 @@ MATCH_ISSUE_CODES = frozenset(
         "NO_INVOICE",
     }
 )
+QUOTATION_STATUSES = frozenset({"SUBMITTED", "EXPIRED", "SELECTED", "NOT_SELECTED"})
+POLICY_COVERAGE_STATUSES = frozenset({"IMPLEMENTED", "UNVERIFIABLE", "GAP"})
+POLICY_DEVIATION_KINDS = frozenset({"MISSING", "EXTRA"})
+POLICY_DEVIATION_LEVELS = frozenset({"ALERT", "INFO"})
+AGENT_RUN_STATUSES = frozenset({"RUNNING", "FINISHED", "INTERRUPTED", "FAILED"})
+KNOWLEDGE_DOC_STATUSES = frozenset({"PENDING", "READY", "FAILED"})
 
 
 @pytest.mark.parametrize(
@@ -79,6 +85,13 @@ MATCH_ISSUE_CODES = frozenset(
         (settlement.PayOut, "request_status", REQUEST_STATUSES),
         (settlement.RefundOut, "request_status", REQUEST_STATUSES),
         (settlement.CloseOut, "status", REQUEST_STATUSES),
+        (sourcing.RequestSummaryOut, "status", REQUEST_STATUSES),
+        (sourcing.QuotationOut, "status", QUOTATION_STATUSES),
+        (policy.CoverageRowOut, "status", POLICY_COVERAGE_STATUSES),
+        (policy.DeviationRowOut, "kind", POLICY_DEVIATION_KINDS),
+        (policy.DeviationRowOut, "level", POLICY_DEVIATION_LEVELS),
+        (agent_runs.AgentRunOut, "status", AGENT_RUN_STATUSES),
+        (knowledge.DocOut, "status", KNOWLEDGE_DOC_STATUSES),
     ],
 )
 def test_response_wordlist_matches_the_database_and_api(

@@ -20,7 +20,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -36,12 +36,13 @@ from app.application.coordinators.agent_runs import (
 )
 from app.boundaries.deps import CurrentUser
 from app.database import get_session
+from app.domain.enums import AgentRunStatus
 from app.domain.permissions import ROLE_ADMIN
 from app.infrastructure.repositories.agent_run_repo import AgentRunRepository
 
 router = APIRouter(prefix="/api/v1/admin/agent-runs", tags=["管理员·Agent 轨迹"])
 
-RunStatus = Literal["RUNNING", "FINISHED", "INTERRUPTED", "FAILED"]
+RunStatus = AgentRunStatus
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
@@ -65,7 +66,7 @@ class AgentRunOut(BaseModel):
     session_id: uuid.UUID
     actor_id: uuid.UUID
     question: str
-    status: str
+    status: AgentRunStatus
     stop_reason: str | None = None
     answer: str | None = None
     steps: int
@@ -100,7 +101,7 @@ def _run_out(row: AgentRunSummary) -> AgentRunOut:
         session_id=row.session_id,
         actor_id=row.actor_id,
         question=row.question,
-        status=row.status,
+        status=AgentRunStatus(row.status),
         stop_reason=row.stop_reason,
         answer=row.answer,
         steps=row.steps,

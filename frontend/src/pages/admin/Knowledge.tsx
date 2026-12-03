@@ -27,6 +27,7 @@ import { MoreHorizontal } from "lucide-react";
 
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { request } from "../../api/client";
+import type { ChunkOut, DocOut, DocReferencesOut } from "../../api/generated/types.gen";
 import { useToast } from "../../components/Feedback";
 import { formatDateTime } from "../../lib/datetime";
 import {
@@ -52,49 +53,10 @@ import { Pagination } from "../../components/Pagination";
 
 // ================================================================ 类型（与后端形状一一对应）
 
-/** 一份制度文档（列表项）。`status` 三档与数据库 CHECK 约束同源。 */
-type KnowledgeDoc = {
-  id: string;
-  source_key: string;
-  title: string;
-  version: number;
-  effective_from: string;
-  filename: string | null;
-  status: string;
-  /** 是否参与检索；停用/归档 = false（批次 A3） */
-  active: boolean;
-  archive_reason: string | null;
-  archived_at: string | null;
-  embedding_model: string;
-  chunk_count: number;
-  content_chars: number;
-  failure_reason: string | null;
-  created_at: string;
-};
-
-/** 一个切分片段。字符区间是**相对原文**的偏移，出问题时用它回原文定位。 */
-type KnowledgeChunk = {
-  chunk_no: number;
-  content: string;
-  start_offset: number;
-  end_offset: number;
-  length: number;
-};
-
-/** 一份精确文档版本被历史回答引用的影响范围。 */
-type KnowledgeReferences = {
-  doc_id: string;
-  source_key: string;
-  title: string;
-  version: number;
-  reference_count: number;
-  recent_references: Array<{
-    question: string;
-    answered_at: string;
-    doc_versions: number[];
-    chunk_ids: string[];
-  }>;
-};
+/** 知识文档/切分/引用范围类型改由生成契约供给（2026-12-03 批次 4）。 */
+type KnowledgeDoc = DocOut;
+type KnowledgeChunk = ChunkOut;
+type KnowledgeReferences = DocReferencesOut;
 
 /** 上传表单拼出来的请求。`effective_from` 留空 = 让服务端按"立即生效"处理。 */
 type UploadInput = {

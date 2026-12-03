@@ -62,6 +62,7 @@ from app.boundaries.deps import CurrentUser, SessionDep, require_roles
 from app.boundaries.http.approvals import approval_coordinator
 from app.boundaries.http.requests import purchase_coordinator
 from app.config import get_settings
+from app.domain.enums import KnowledgeDocStatus
 from app.domain.permissions import ROLE_ADMIN
 from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
@@ -307,7 +308,7 @@ class DocOut(BaseModel):
     version: int
     effective_from: str
     filename: str | None
-    status: str
+    status: KnowledgeDocStatus
     #: 是否参与检索（批次 A3）：停用/归档 = False
     active: bool
     archive_reason: str | None = None

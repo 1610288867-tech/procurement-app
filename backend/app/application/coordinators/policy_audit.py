@@ -49,13 +49,14 @@ from app.domain.clause import (
     classify_coverage,
     classify_deviation,
 )
+from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
 from app.errors import NotFoundError
 
 #: 覆盖矩阵的排序权重：缺口在前（要处理），不可核查其次（要人工看），已实现最后。
-_COVERAGE_ORDER = {"GAP": 0, "UNVERIFIABLE": 1, "IMPLEMENTED": 2}
+_COVERAGE_ORDER = {status.value: rank for rank, status in enumerate(PolicyCoverageStatus)}
 
 #: 偏差报告的排序权重：缺级在前。
-_DEVIATION_ORDER = {"MISSING": 0, "EXTRA": 1}
+_DEVIATION_ORDER = {kind.value: rank for rank, kind in enumerate(DeviationKind)}
 
 
 @dataclass(frozen=True)
@@ -220,7 +221,11 @@ class PolicyAuditCoordinator:
                     request_title=str(bucket["request_title"]),
                     clause_key=clause_key,
                     kind=deviation.kind,
-                    level="ALERT" if deviation.kind == DEVIATION_MISSING else "INFO",
+                    level=(
+                        DeviationLevel.ALERT.value
+                        if deviation.kind == DEVIATION_MISSING
+                        else DeviationLevel.INFO.value
+                    ),
                     missing=deviation.missing,
                     extra=deviation.extra,
                 )
@@ -229,8 +234,8 @@ class PolicyAuditCoordinator:
         rows.sort(key=lambda row: (_DEVIATION_ORDER.get(row.kind, 9), row.request_code))
         return DeviationReport(
             rows=tuple(rows),
-            alert_count=sum(1 for row in rows if row.level == "ALERT"),
-            info_count=sum(1 for row in rows if row.level == "INFO"),
+            alert_count=sum(1 for row in rows if row.level == DeviationLevel.ALERT.value),
+            info_count=sum(1 for row in rows if row.level == DeviationLevel.INFO.value),
             anchored_requests=len(anchored),
             unverifiable_pairs=unverifiable,
         )

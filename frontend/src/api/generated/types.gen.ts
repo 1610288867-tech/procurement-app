@@ -72,10 +72,7 @@ export type AgentRunDetailOut = {
      * Session Id
      */
     session_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: AgentRunStatus;
     /**
      * Steps
      */
@@ -136,10 +133,7 @@ export type AgentRunOut = {
      * Session Id
      */
     session_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: AgentRunStatus;
     /**
      * Steps
      */
@@ -153,6 +147,13 @@ export type AgentRunOut = {
      */
     updated_at: string;
 };
+
+/**
+ * AgentRunStatus
+ *
+ * Agent 运行状态；终态无出口，只有 INTERRUPTED 可续跑。
+ */
+export type AgentRunStatus = 'RUNNING' | 'FINISHED' | 'INTERRUPTED' | 'FAILED';
 
 /**
  * AgentRunStepOut
@@ -1197,10 +1198,7 @@ export type CoverageRowOut = {
      * Source Quote
      */
     source_quote: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: PolicyCoverageStatus;
     /**
      * Version
      */
@@ -1323,6 +1321,20 @@ export type DepartmentOut = {
 };
 
 /**
+ * DeviationKind
+ *
+ * 审批偏差分类；`MATCH` 不进入偏差响应。
+ */
+export type DeviationKind = 'MISSING' | 'EXTRA';
+
+/**
+ * DeviationLevel
+ *
+ * 偏差展示等级：缺级告警，多级记录。
+ */
+export type DeviationLevel = 'ALERT' | 'INFO';
+
+/**
  * DeviationOut
  */
 export type DeviationOut = {
@@ -1360,14 +1372,8 @@ export type DeviationRowOut = {
      * Extra
      */
     extra?: Array<string>;
-    /**
-     * Kind
-     */
-    kind: string;
-    /**
-     * Level
-     */
-    level: string;
+    kind: DeviationKind;
+    level: DeviationLevel;
     /**
      * Missing
      */
@@ -1438,10 +1444,7 @@ export type DocOut = {
      * Source Key
      */
     source_key: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: KnowledgeDocStatus;
     /**
      * Title
      */
@@ -1781,6 +1784,13 @@ export type ItemsReplaceIn = {
      */
     version: number;
 };
+
+/**
+ * KnowledgeDocStatus
+ *
+ * 制度文档处理状态；归档用 `active` 表达，不混入处理状态。
+ */
+export type KnowledgeDocStatus = 'PENDING' | 'READY' | 'FAILED';
 
 /**
  * LoginIn
@@ -2321,6 +2331,13 @@ export type PlaceOrderOut = {
 };
 
 /**
+ * PolicyCoverageStatus
+ *
+ * 制度覆盖结论；不可机械核查显式单列，不允许并入“已实现”。
+ */
+export type PolicyCoverageStatus = 'IMPLEMENTED' | 'UNVERIFIABLE' | 'GAP';
+
+/**
  * QuotationIn
  */
 export type QuotationIn = {
@@ -2378,10 +2395,7 @@ export type QuotationOut = {
      * Selection Reason
      */
     selection_reason: string | null;
-    /**
-     * Status
-     */
-    status: string;
+    status: QuotationStatus;
     /**
      * Supplier Id
      */
@@ -2395,6 +2409,13 @@ export type QuotationOut = {
      */
     valid_until: string | null;
 };
+
+/**
+ * QuotationStatus
+ *
+ * 报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。
+ */
+export type QuotationStatus = 'SUBMITTED' | 'EXPIRED' | 'SELECTED' | 'NOT_SELECTED';
 
 /**
  * ReceiptOut
@@ -3421,10 +3442,7 @@ export type AppBoundariesHttpSourcingRequestSummaryOut = {
      * Requester Id
      */
     requester_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Title
      */
@@ -3444,7 +3462,7 @@ export type ListAgentRunsApiV1AdminAgentRunsGetData = {
          *
          * 按状态筛；不传则全量
          */
-        status?: 'RUNNING' | 'FINISHED' | 'INTERRUPTED' | 'FAILED' | null;
+        status?: AgentRunStatus | null;
         /**
          * Actor
          *

@@ -25,6 +25,7 @@ from app.application.coordinators.policy_audit import (
 )
 from app.boundaries.deps import CurrentUser, require_roles
 from app.database import get_session
+from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
 from app.domain.permissions import ROLE_ADMIN
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
@@ -64,7 +65,7 @@ class CoverageRowOut(BaseModel):
     requirement: str
     source_quote: str
     #: IMPLEMENTED / UNVERIFIABLE / GAP
-    status: str
+    status: PolicyCoverageStatus
     #: UNVERIFIABLE 的原因原文（**必须带出来**：没有原因的"不可核查"等于没说）
     reason: str | None = None
     probed_fen: list[int] = Field(default_factory=list)
@@ -88,9 +89,9 @@ class DeviationRowOut(BaseModel):
     request_title: str
     clause_key: str
     #: MISSING / EXTRA
-    kind: str
+    kind: DeviationKind
     #: ALERT / INFO
-    level: str
+    level: DeviationLevel
     missing: tuple[str, ...] = ()
     extra: tuple[str, ...] = ()
 
@@ -161,7 +162,7 @@ def _coverage_out(rows: list[CoverageRow]) -> CoverageOut:
                 version=row.version,
                 requirement=row.requirement,
                 source_quote=row.source_quote,
-                status=row.status,
+                status=PolicyCoverageStatus(row.status),
                 reason=row.reason,
                 probed_fen=list(row.probed_fen),
                 gaps=[

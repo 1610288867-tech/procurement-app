@@ -100,8 +100,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/AgentRunStatus"
           },
           "steps": {
             "title": "Steps",
@@ -204,8 +203,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/AgentRunStatus"
           },
           "steps": {
             "title": "Steps",
@@ -240,6 +238,17 @@
         ],
         "title": "AgentRunOut",
         "type": "object"
+      },
+      "AgentRunStatus": {
+        "description": "Agent 运行状态；终态无出口，只有 INTERRUPTED 可续跑。",
+        "enum": [
+          "RUNNING",
+          "FINISHED",
+          "INTERRUPTED",
+          "FAILED"
+        ],
+        "title": "AgentRunStatus",
+        "type": "string"
       },
       "AgentRunStepOut": {
         "properties": {
@@ -1868,8 +1877,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/PolicyCoverageStatus"
           },
           "version": {
             "title": "Version",
@@ -2098,6 +2106,24 @@
         "title": "DepartmentOut",
         "type": "object"
       },
+      "DeviationKind": {
+        "description": "审批偏差分类；`MATCH` 不进入偏差响应。",
+        "enum": [
+          "MISSING",
+          "EXTRA"
+        ],
+        "title": "DeviationKind",
+        "type": "string"
+      },
+      "DeviationLevel": {
+        "description": "偏差展示等级：缺级告警，多级记录。",
+        "enum": [
+          "ALERT",
+          "INFO"
+        ],
+        "title": "DeviationLevel",
+        "type": "string"
+      },
       "DeviationOut": {
         "properties": {
           "alert_count": {
@@ -2149,12 +2175,10 @@
             "type": "array"
           },
           "kind": {
-            "title": "Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/DeviationKind"
           },
           "level": {
-            "title": "Level",
-            "type": "string"
+            "$ref": "#/components/schemas/DeviationLevel"
           },
           "missing": {
             "default": [],
@@ -2268,8 +2292,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/KnowledgeDocStatus"
           },
           "title": {
             "title": "Title",
@@ -2803,6 +2826,16 @@
         ],
         "title": "ItemsReplaceIn",
         "type": "object"
+      },
+      "KnowledgeDocStatus": {
+        "description": "制度文档处理状态；归档用 `active` 表达，不混入处理状态。",
+        "enum": [
+          "PENDING",
+          "READY",
+          "FAILED"
+        ],
+        "title": "KnowledgeDocStatus",
+        "type": "string"
       },
       "LoginIn": {
         "properties": {
@@ -3692,6 +3725,16 @@
         "title": "PlaceOrderOut",
         "type": "object"
       },
+      "PolicyCoverageStatus": {
+        "description": "制度覆盖结论；不可机械核查显式单列，不允许并入“已实现”。",
+        "enum": [
+          "IMPLEMENTED",
+          "UNVERIFIABLE",
+          "GAP"
+        ],
+        "title": "PolicyCoverageStatus",
+        "type": "string"
+      },
       "QuotationIn": {
         "properties": {
           "amount_fen": {
@@ -3789,8 +3832,7 @@
             "title": "Selection Reason"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/QuotationStatus"
           },
           "supplier_id": {
             "format": "uuid",
@@ -3830,6 +3872,17 @@
         ],
         "title": "QuotationOut",
         "type": "object"
+      },
+      "QuotationStatus": {
+        "description": "报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。",
+        "enum": [
+          "SUBMITTED",
+          "EXPIRED",
+          "SELECTED",
+          "NOT_SELECTED"
+        ],
+        "title": "QuotationStatus",
+        "type": "string"
       },
       "ReceiptOut": {
         "description": "收货单（读接口的模型）。\n\n`fully_received` **不是列**，是\"每一行都收齐\"的判定结果\n（`domain/fulfillment.is_fully_received`）—— 它在协调者里算。\n缺省 `False`：拿不到判定时宁可显示\"没收齐\"（保守方向），\n也不要默认成\"已收齐\"而让下游以为可以付款了。",
@@ -5501,8 +5554,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "title": {
             "title": "Title",
@@ -5547,13 +5599,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "RUNNING",
-                    "FINISHED",
-                    "INTERRUPTED",
-                    "FAILED"
-                  ],
-                  "type": "string"
+                  "$ref": "#/components/schemas/AgentRunStatus"
                 },
                 {
                   "type": "null"

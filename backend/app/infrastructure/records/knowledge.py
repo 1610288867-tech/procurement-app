@@ -58,15 +58,16 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domain.embedding import VECTOR_DIM
+from app.domain.enums import KnowledgeDocStatus
 from app.infrastructure.records.base import Base
 
 #: 文档处理状态。`PENDING` 是"文件收下了、文本还没切"——
 #: 切分与 embedding 可能失败（文件坏了 / 没有可用文本），
 #: 那时文档停在 `FAILED` 并带上原因，**不是删掉**（否则用户不知道为什么没生效）。
-DOC_PENDING = "PENDING"
-DOC_READY = "READY"
-DOC_FAILED = "FAILED"
-DOC_STATUSES: tuple[str, ...] = (DOC_PENDING, DOC_READY, DOC_FAILED)
+DOC_PENDING = KnowledgeDocStatus.PENDING.value
+DOC_READY = KnowledgeDocStatus.READY.value
+DOC_FAILED = KnowledgeDocStatus.FAILED.value
+DOC_STATUSES: tuple[str, ...] = tuple(status.value for status in KnowledgeDocStatus)
 
 #: 消息角色。只有两种 —— 没有 system/tool 角色：这个助手**不能执行操作**，
 #: 所以也不需要"工具调用"这类角色（那是另一套权限模型）。
