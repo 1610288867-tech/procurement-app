@@ -44,6 +44,7 @@ from app.boundaries.http import (
     sourcing,
 )
 from app.boundaries.http import requests as requests_api
+from app.boundaries.http import tracking as tracking_api
 from app.config import get_settings
 from app.database import SessionFactory, engine
 from app.domain.model_resilience import CircuitOpenError
@@ -409,6 +410,7 @@ app.include_router(approvals.router)
 app.include_router(sourcing.router)
 app.include_router(fulfillment.router)
 app.include_router(settlement.router)
+app.include_router(tracking_api.router)
 app.include_router(knowledge.router)
 app.include_router(admin.router)
 app.include_router(audit.router)

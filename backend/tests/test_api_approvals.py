@@ -1159,10 +1159,30 @@ async def test_policy_without_fallback_is_rejected(world: World) -> None:
     assert "兜底" in response.json()["error"]["message"]
 
 
-async def test_policy_with_unreachable_step_is_rejected(world: World) -> None:
-    """验收 15（二）：有步骤永远不会被触发 → 同样 422。
+async def test_policy_with_high_but_reachable_step_is_accepted(world: World) -> None:
+    """阈值高于旧固定探针上限 ≠ 死步骤：策略驱动探针会探到阈值本身。
 
-    这一条是 M6 新增的**第四层校验**：引擎能算了，就顺手反推策略是否处处可达。
+    2026-12-02 语义修正：探测金额从策略生成后，gte 20_000_000 这一级
+    在 T / T-1 / T+1 三个边界点上真实可达，不再被误报 422。"""
+    response = await world.admin_client.post(
+        "/api/v1/admin/categories",
+        json={
+            "name": "高阈值可达",
+            "code": _code("TCAT"),
+            "approval_policy": {
+                "steps": [
+                    {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+                    {"order": 60, "role": "GM", "when": {"gte": ["amount_fen", 20_000_000]}},
+                ]
+            },
+        },
+    )
+    assert response.status_code in (200, 201)
+
+
+async def test_policy_with_unreachable_step_is_rejected(world: World) -> None:
+    """验收 15（二）：条件自相矛盾、任何金额都不触发的步骤 → 422。
+
     死步骤 = 管理员以为配了、实际永远不生效 = 审批层级**静默降低**。
     """
     response = await world.admin_client.post(
@@ -1173,8 +1193,7 @@ async def test_policy_with_unreachable_step_is_rejected(world: World) -> None:
             "approval_policy": {
                 "steps": [
                     {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
-                    # 探测金额最大 100,000 元（10,000,000 分），这里要 200,000 元才触发
-                    {"order": 60, "role": "GM", "when": {"gte": ["amount_fen", 20_000_000]}},
+                    {"order": 60, "role": "GM", "when": {"all": [{"gte": ["amount_fen", 20_000_000]}, {"lt": ["amount_fen", 19_999_999]}]}},
                 ]
             },
         },

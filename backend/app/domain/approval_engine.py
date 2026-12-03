@@ -177,30 +177,91 @@ def resolve_approval_chain(
     return unique
 
 
+def _amount_thresholds(node: Any) -> set[int]:
+    """从 when 条件里提取 amount_fen 的数值阈值（2026-12-02 策略驱动探针）。
+
+    认得全部比较符里的 amount_fen 数值形态，并递归 all/any/not；
+    提出来的值用作探测点：阈值本身、阈值减一分、阈值加一分 ——
+    只在边界上翻转生效的策略，固定金额探针永远探不到（修复前实测）。
+    """
+    out: set[int] = set()
+    if isinstance(node, Mapping):
+        for op, args in node.items():
+            if op in ("all", "any") and isinstance(args, list):
+                for sub in args:
+                    out |= _amount_thresholds(sub)
+            elif op == "not" and isinstance(args, Mapping):
+                out |= _amount_thresholds(args)
+            elif (
+                isinstance(args, list)
+                and len(args) == 2
+                and args[0] == "amount_fen"
+                and isinstance(args[1], int)
+                and not isinstance(args[1], bool)
+                and args[1] > 0
+            ):
+                out.add(args[1])
+    elif isinstance(node, list):
+        for sub in node:
+            out |= _amount_thresholds(sub)
+    return out
+
+
 def check_reachability(
     policy: Mapping[str, Any], *, urgency: str | None = None
 ) -> list[str]:
-    """第四层（最外层）校验：拿几个代表性金额反推策略是否"处处可达"。
+    """第四层（最外层）校验：策略驱动的金额探针反推策略是否处处可达。
 
-    查出三类问题，都是**不会报错、只会算错**的那种：
+    查出四类问题，都是不会报错、只会算错的那种：
 
-      1. **空审批链**：某个金额区间算出来一级都没有 = 无人审批直接通过；
-      2. **死步骤**：某一级在任何探测金额下都不会被触发 —— 管理员以为配了，
-         实际上永远不会生效，等于审批层级**静默降低**；
-      3. **加急级永远不生效**：`urgency_extra_step` 的条件在加急件上都不成立。
+      1. 重复角色：同一角色在链上出现两次 —— 求解时按角色去重，
+         后面的级别静默不生效，等于审批层级静默降低；
+      2. 空审批链：某个金额区间算出来一级都没有 = 无人审批直接通过；
+      3. 死步骤：某一级在任何探测金额下都不会被触发；
+      4. 加急级永远不生效：urgency_extra_step 的条件在加急件上都不成立。
 
-    `urgency` 传进来时会额外探一次加急上下文，免得"只在加急件上生效的那一级"
-    被误判成死步骤（策略 JSON 里那个条件正好是 `urgency == "URGENT"`）。
+    探测金额 2026-12-02 起从策略生成：固定金额之外，对每个 amount_fen
+    阈值 T 额外探 T-1 / T / T+1（边界前、边界点、边界后）——
+    只在边界上翻转的策略，固定金额永远探不到（修复前实测）。
 
-    返回问题列表（空 = 通过），调用方拿到非空列表应该直接 422。
+    urgency 传进来时额外探一次加急上下文。返回问题列表（空 = 通过）。
     """
     problems: list[str] = []
 
+    steps: Sequence[Any] = policy.get("steps") or ()
+
+    # ---- 重复角色（2026-12-02 新增）----
+    roles: dict[str, list[Any]] = {}
+    for step in steps:
+        if not isinstance(step, Mapping):
+            continue
+        role = step.get("role")
+        if role:
+            roles.setdefault(str(role), []).append(step.get("order"))
+    for role, orders in roles.items():
+        if len(orders) > 1:
+            shown = "、".join(str(o) for o in orders)
+            problems.append(
+                f"角色 {role} 在 order={shown} 重复出现（同一角色多级会被按角色去重，后面的级别静默不生效）"
+            )
+
+    # ---- 探测金额：固定 + 每个阈值的边界三点 ----
+    thresholds: set[int] = set()
+    for step in steps:
+        if isinstance(step, Mapping):
+            thresholds |= _amount_thresholds(step.get("when"))
+    urgency_step = policy.get("urgency_extra_step")
+    if isinstance(urgency_step, Mapping):
+        thresholds |= _amount_thresholds(urgency_step.get("when"))
+    probes = sorted(
+        {1, *PROBE_AMOUNTS_FEN, *(v for t in thresholds for v in (t - 1, t, t + 1) if v >= 0)}
+    )
+
     triggered: set[int] = set()
-    for amount in PROBE_AMOUNTS_FEN:
+    for amount in probes:
         try:
             chain = resolve_approval_chain(policy, {"amount_fen": amount})
-        except RuleError as exc:  # pragma: no cover - 结构错误在校验前就该被拦
+        except RuleError as exc:
             problems.append(f"金额 {amount} 分评估失败：{exc}")
             continue
         if not chain:
@@ -209,7 +270,6 @@ def check_reachability(
             )
         triggered |= {step.order for step in chain}
 
-    steps: Sequence[Any] = policy.get("steps") or ()
     for step in steps:
         if not isinstance(step, Mapping):
             continue
@@ -220,13 +280,12 @@ def check_reachability(
             )
 
     # 加急追加级：只在加急上下文里探一次，否则会被误判成死步骤
-    urgency_step = policy.get("urgency_extra_step")
     if isinstance(urgency_step, Mapping) and urgency is not None:
         try:
             urgent_chain = resolve_approval_chain(
                 policy, {"amount_fen": PROBE_AMOUNTS_FEN[-1], "urgency": urgency}
             )
-        except RuleError:  # pragma: no cover
+        except RuleError:
             urgent_chain = []
         if not any(step.order == int(urgency_step.get("order", DEFAULT_URGENCY_ORDER)) for step in urgent_chain):
             problems.append(
@@ -234,3 +293,4 @@ def check_reachability(
             )
 
     return problems
+

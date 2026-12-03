@@ -24,7 +24,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.database import SessionFactory
-from app.domain.permissions import ROLE_ADMIN
+from app.domain.permissions import ROLE_ADMIN, ROLE_REQUESTER
 from app.infrastructure.records.audit import AuditLogRecord
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
 from app.infrastructure.records.purchase import (
@@ -291,3 +291,66 @@ async def _clean_polluting_knowledge_docs() -> AsyncIterator[None]:
         await session.execute(delete(KnowledgeDocRecord).where(or_(*conditions)))
         await session.commit()
     yield
+
+# ---- 拒绝路径证据用例的最小世界（2026-12-02 阶段二.3；自包含，不依赖 _code）----
+@pytest.fixture
+async def rejection_world(user_factory, admin_client):
+    suffix = uuid.uuid4().hex[:8]
+    dept_response = await admin_client.post(
+        '/api/v1/admin/departments',
+        json={'name': f't-拒绝证据部门-{suffix}', 'code': f't-DEPT-{suffix}'},
+    )
+    assert dept_response.status_code in (200, 201), dept_response.text
+    department_id = dept_response.json()['id']
+    category_response = await admin_client.post(
+        '/api/v1/admin/categories',
+        json={
+            'name': f't-拒绝证据品类-{suffix}',
+            'code': f't-CAT-{suffix}',
+            'approval_policy': {'steps': [{'order': 10, 'role': 'DEPT_MANAGER', 'when': {'gte': ['amount_fen', 0]}}]},
+        },
+    )
+    assert category_response.status_code in (200, 201), category_response.text
+    category_id = category_response.json()['id']
+    budget_response = await admin_client.post(
+        '/api/v1/admin/budgets',
+        json={
+            'department_id': department_id,
+            'category_id': category_id,
+            'year': datetime.now(UTC).year,
+            'amount_fen': 5_000_000,
+        },
+    )
+    assert budget_response.status_code in (200, 201), budget_response.text
+    requester_account = await user_factory(roles=[ROLE_REQUESTER], department_id=uuid.UUID(department_id))
+    manager_account = await user_factory(roles=['DEPT_MANAGER'], department_id=uuid.UUID(department_id))
+    requester = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
+    manager = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
+    await login_as(requester, requester_account)
+    await login_as(manager, manager_account)
+
+    async def make_no_dept(roles):
+        account = await user_factory(roles=roles, department_id=None)
+        client = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
+        await login_as(client, account)
+        return client, account
+
+    class _RejectionWorld:
+        pass
+
+    w = _RejectionWorld()
+    w.admin = admin_client
+    w.requester = requester
+    w.requester_account = requester_account
+    w.manager = manager
+    w.department_id = department_id
+    w.category_id = category_id
+    w.make_no_dept = make_no_dept
+    w.user_factory = user_factory
+    w.admin = admin_client
+
+    async def login(client, account):
+        await login_as(client, account)
+    w.login = login
+    yield w
+

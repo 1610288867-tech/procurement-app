@@ -221,13 +221,27 @@ def test_reachability_ok_for_the_reference_policy() -> None:
     assert check_reachability(FULL_POLICY) == []
 
 
-def test_reachability_reports_a_step_that_never_triggers() -> None:
-    """配了但永远不会生效的一级 = 审批层级**静默降低**。"""
+def test_reachability_does_not_flag_high_but_reachable_threshold() -> None:
+    """阈值高于固定探针上限 ≠ 死步骤。
+
+    2026-12-02 起探测金额从策略生成：gte 阈值 T 本身就是探测点，
+    修复了固定探针把「高但完全可达的一级」误报成死步骤的假阳性。"""
     policy = {
         "steps": [
             {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
-            # 阈值高到探测金额都够不着（10_000_000 是探测上限，这里要 20_000_000）
             {"order": 20, "role": "GM", "when": {"gte": ["amount_fen", 20_000_000]}},
+        ]
+    }
+    assert check_reachability(policy) == []
+    assert check_reachability(policy, urgency="URGENT") == []
+
+
+def test_reachability_reports_a_step_that_never_triggers() -> None:
+    """条件自相矛盾（任何金额下都不成立）的一级 = 审批层级**静默降低**。"""
+    policy = {
+        "steps": [
+            {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+            {"order": 20, "role": "GM", "when": {"all": [{"gte": ["amount_fen", 20_000_000]}, {"lt": ["amount_fen", 19_999_999]}]}},
         ]
     }
     problems = check_reachability(policy)
@@ -294,3 +308,58 @@ def test_exclude_requester_keeps_order_for_all_mode() -> None:
     people = [_Person(f"u-{index}") for index in range(5)]
     kept = exclude_requester(people, "u-2")
     assert [item.id for item in kept] == ["u-0", "u-1", "u-3", "u-4"]
+
+
+def test_reachability_reports_duplicate_roles() -> None:
+    """同一角色出现两次会被按角色去重 —— 后面的级别静默不生效。"""
+    policy = {
+        "steps": [
+            {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+            {"order": 20, "role": "DEPT_HEAD", "when": {"gte": ["amount_fen", 100_000]}},
+            {"order": 30, "role": "DEPT_HEAD", "when": {"gte": ["amount_fen", 500_000]}},
+        ]
+    }
+    problems = check_reachability(policy)
+    assert any("DEPT_HEAD" in problem and "重复" in problem for problem in problems)
+
+
+def test_reachability_boundary_probes_cover_exact_window() -> None:
+    """只在 [T, T+1) 窗口内生效的两级 + 0 元兜底：边界三点探针让两级都不再是死步骤，全区间也非空。
+
+    T=250_000 不在固定探针里 —— 修复前两级都会被误报「永远不生效」。"""
+    policy = {
+        "steps": [
+            {"order": 5, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+            {"order": 10, "role": "PROCUREMENT", "when": {"gte": ["amount_fen", 250_000]}},
+            {"order": 20, "role": "FINANCE", "when": {"all": [{"gte": ["amount_fen", 250_000]}, {"lt": ["amount_fen", 250_001]}]}},
+        ]
+    }
+    assert check_reachability(policy) == []
+
+
+def test_reachability_reports_rule_evaluation_failure() -> None:
+    """非法条件（未知操作符）在求解时静默不成立：该级永不触发、全区间空链，两件事都要如实报出。"""
+    policy = {
+        "steps": [
+            {"order": 10, "role": "DEPT_MANAGER", "when": {"like": ["amount_fen", 0]}},
+        ]
+    }
+    problems = check_reachability(policy)
+    assert any("order=10" in problem for problem in problems)
+    assert any("审批链为空" in problem for problem in problems)
+
+
+def test_reachability_does_not_mutate_policy() -> None:
+    """历史快照复用场景：检查本身不得改动策略（提交时要按原样落快照）。"""
+    import copy
+
+    policy = {
+        "steps": [
+            {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+            {"order": 20, "role": "DEPT_HEAD", "when": {"gte": ["amount_fen", 100_000]}},
+        ],
+        "urgency_extra_step": {"order": 90, "role": "GM", "when": {"eq": ["urgency", "URGENT"]}},
+    }
+    snapshot = copy.deepcopy(policy)
+    check_reachability(policy, urgency="URGENT")
+    assert policy == snapshot

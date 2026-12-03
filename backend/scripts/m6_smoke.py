@@ -420,7 +420,7 @@ def main() -> int:
                 "approval_policy": {
                     "steps": [
                         {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
-                        {"order": 60, "role": "GM", "when": {"gte": ["amount_fen", 20_000_000]}},
+                        {"order": 60, "role": "GM", "when": {"all": [{"gte": ["amount_fen", 20_000_000]}, {"lt": ["amount_fen", 19_999_999]}]}},
                     ]
                 },
             },

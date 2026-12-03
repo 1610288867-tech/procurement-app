@@ -166,7 +166,16 @@ class CatalogRepository:
     async def list_budgets(
         self, *, department_id: uuid.UUID | None = None, year: int | None = None
     ) -> list[BudgetRecord]:
-        statement = select(BudgetRecord).order_by(BudgetRecord.year, BudgetRecord.id)
+        # 排序必须「新年度在前 + 新建在前」：管理员第一页要立刻看到刚建的预算。
+        # 2026-12-03 回归第 10 步根因：旧排序 year,id 的 id 是随机 uuid，同年度内
+        # 顺序等价于随机——202 条预算分 21 页，新行几乎永远进不了第一页，
+        # 浏览器自检 C3 等不到新行（此前能过只是第一页恰好有别的 ¥1,000.00 行）。
+        # created_at 并列时用 id 兜底；看板（budget_repo）同语义：新年度在前。
+        statement = select(BudgetRecord).order_by(
+            BudgetRecord.year.desc(),
+            BudgetRecord.created_at.desc(),
+            BudgetRecord.id.desc(),
+        )
         if department_id is not None:
             statement = statement.where(BudgetRecord.department_id == department_id)
         if year is not None:

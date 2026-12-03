@@ -15,9 +15,11 @@
  * 金额与状态在第一屏就完整，提交/撤回就在旁边 —— 这是主流详情页的常见结构。
  */
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import { api } from "../../api/client";
 import type { Category, ItemInput } from "../../api/client";
 import { useRequestFlow } from "../../api/hooks/useApprovals";
 import { useSubmissionPreview } from "../../api/hooks/useControl";
@@ -38,6 +40,7 @@ import { ApprovalTimeline } from "../../components/ApprovalTimeline";
 import { AttachmentSection } from "../../components/AttachmentSection";
 import { ControlEvidence } from "../../components/ControlEvidence";
 import { RequestTimeline } from "../../components/RequestTimeline";
+import { TrackingStages } from "../../components/TrackingStages";
 import { SubmissionPreview } from "../../components/SubmissionPreview";
 import {
   Button,
@@ -104,6 +107,11 @@ export default function RequestDetail() {
   const detail = useRequestDetail(id || null);
   // 审批进度（M6）：草稿没有审批流，所以这个查询会 404 —— 由 useRequestFlow 关掉重试
   const flow = useRequestFlow(id || null);
+  const trackingQuery = useQuery({
+      queryKey: ["tracking", id],
+      queryFn: () => api.tracking(id),
+      enabled: id !== undefined,
+    });
   // 品类只用来把 `form_data` 的 key 翻成人话（字段标题在 `form_schema` 里）
   const categoriesQuery = useCategories();
   const toast = useToast();
@@ -633,6 +641,20 @@ export default function RequestDetail() {
             <RequestTimeline events={detail.data.timeline} />
           </Card>
 
+          <Card
+            title="全链路"
+            id="section-tracking"
+            description="申请 → 审批 → 询价定标 → 订单 → 收货 → 发票 → 付款（只读汇总，后端统一派生）"
+          >
+            {trackingQuery.isError ? (
+              <ErrorNote error={trackingQuery.error} />
+            ) : trackingQuery.data ? (
+              <TrackingStages stages={trackingQuery.data.stages} />
+            ) : (
+              <Loading />
+            )}
+          </Card>
+
           {showEvidence && (
             <ControlEvidence
               requestId={request.id}
@@ -745,6 +767,7 @@ export default function RequestDetail() {
               ...(FULFILLMENT_STATUSES.includes(request.status)
                 ? [{ id: "section-fulfillment", label: "履约进度" }]
                 : []),
+              { id: "section-tracking", label: "全链路" },
               { id: "section-attachments", label: "附件" },
               { id: "section-timeline", label: `时间线（${detail.data.timeline.length}）` },
               ...(showEvidence
