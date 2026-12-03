@@ -20,7 +20,7 @@
 | Docker 启动 | Docker Desktop 刻意不设开机自启，由启动脚本按需拉起 |
 | Ollama | AI 门禁依赖真模型；容器后端要求 `-Serve -Container`，该模式会暴露到局域网 |
 | 模型目录 | 必须通过项目脚本启动，避免托盘实例使用另一模型目录 |
-| 数据库 I/O | Windows + Docker 绑定挂载的 WAL 写入中断已多次复现；2026-12-03 19:28 再次 `could not write to pg_wal/xlogtemp.*: Interrupted system call`，Postgres 自动崩溃恢复约 13 秒，回归首跑因此拿到一批 recovery-mode 连接失败。恢复且 `pg_is_in_recovery=false` 后原样重跑通过。若持续复现，检查宿主机 I/O/杀毒，不能把它误判为业务回归 |
+| 数据库 I/O | Windows + Docker 绑定挂载的 WAL 写入中断多次复现；2026-12-03 19:28、20:35 两次 `could not write to pg_wal/xlogtemp.*: Interrupted system call`，Postgres 自动崩溃恢复分别约 13 秒、1 分钟，两次回归首跑都因此拿到 recovery-mode 连接失败。恢复且 `pg_is_in_recovery=false` 后原样重跑均通过。若持续复现，检查宿主机 I/O/杀毒，不能把它误判为业务回归 |
 | 备份与 WAL 同盘 | 已有全量、恢复演练和 PITR，但同盘故障会一起丢失；生产需异盘或对象存储。2026-12-03 修复：迁移残留的旧 timeline 段与陈旧 `.ready` 让归档器自迁移起停摆（`archived_count=0`），旧段已移入 `data/archive/premigration/` 并清理陈旧 `.ready`，归档恢复推进 |
 | 连接池容量 | 开发配置为 5+5，写并发上限约 8–10；20 并发曾出现池排队超时。扩容调池/加 PgBouncer，不改预算守卫 |
 | 浏览器验收 | 固定调试端口不能并发复用；不同脚本并行会驱动错误浏览器 |
