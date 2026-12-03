@@ -57,8 +57,8 @@
 0. **当前专项（2026-12-03 用户修订六步计划）——停在第 1 步中段**：
    - **第 0 步 ✅ 完成**：REQUIREMENTS 阶段二对齐 + 可达性遗留行移除；RISKS/RUNBOOK 按性质记账（沙箱 TEMP、WAL PANIC、归档卡死修复）；`.vitest` 已 ignore、`frontend/public/favicon.svg` 核对为自有图标保留入库；`D:\procurement-app_next` 已删；改动按七组提交完毕（07424c3 → 94c4090，共 8 个本地提交，**未推送**）；提交态完整回归退出码 0（14:56 实测）。
    - **附带修复 ✅**：C3 根因（预算列表排序 year+随机 uuid）修复；浏览器自检 C3/C9/A7 三处弱断言改按行（toast 先于 refetch 落地会假通过，实测踩到）；WAL 归档器自迁移起被旧 timeline 段+陈旧 `.ready` 卡死，已修复并恢复推进（`data/archive/premigration/` 存旧段，950 个积压 `.ready` 随 60s 超时逐步排干）。
-   - **第 1 步 🔶 进行中**：import-linter 第一批 domain 契约已写入 `pyproject.toml` 并提交（94c4090）；**卡点：`pip install import-linter` 静默失败（输出为空，模块仍缺）**——下一步先排查 pip 安装（镜像源/网络，见 MAP 依赖下载注意事项），装通后依次：跑通 `lint-imports` 基线 → `scripts/import_linter_probe.py` 必然违约样本 → requirements.lock 钉版本 → CI 后端作业加步骤 → RUNBOOK 2.3 补命令。
-   - 第 2-5 步未启动：端口 DTO 审计 → OpenAPI 逐域切换 → 焦点环浏览器自验 → Next.js 试点。
+   - **第 1 步 ✅ 完成（fbefaf2，12-03）**：import-linter 2.17 装通（默认索引直连会挂死，走清华源 + 离线 wheel 方案）；基线绿（182 文件/1066 依赖，domain 契约 KEPT）；必然违约样本探针 `scripts/import_linter_probe.py` PASS；lock 钉版 import-linter==2.17；CI 后端作业 mypy 后加 `lint-imports`；RUNBOOK 2.3.1 记录用法与 GBK 编码坑（INI 必须纯 ASCII）。
+   - **第 2 步 ✅ 完成（12-03）**：端口审计结论 = 全部 84 个端口方法 Protocol/View 隔离、零 ORM/Session 泄漏（分类：已隔离，保持不变，不机械复制 DTO）；补行为证据 `tests/test_port_isolation.py`（Session 关闭后创建/列表返回值读全部协议字段零语句，2 passed）；查询数不随明细增长已有 test_query_plans 证据。第 3-5 步未启动：OpenAPI 逐域切换 → 焦点环浏览器自验 → Next.js 试点。
 1. **阶段二已完成（2026-12-03）**：阻断解除 + 完整 14 步回归退出码 0；复盘见 [PROGRESS.md](PROGRESS.md)。
 2. 用户侧待办：按 [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md) 做人工判定（自动化证据已在 `browser-screenshots/焦点环/`）。
 3. 未提交：阶段一+二全部改动在工作树，等待用户验收后决定提交/推送。
