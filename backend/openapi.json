@@ -1629,8 +1629,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "version": {
             "title": "Version",
@@ -2541,8 +2540,7 @@
             "type": "integer"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "request_version": {
             "title": "Request Version",
@@ -2610,8 +2608,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/InvoiceStatus"
           },
           "supplier_id": {
             "format": "uuid",
@@ -2638,6 +2635,15 @@
         "title": "InvoiceOut",
         "type": "object"
       },
+      "InvoiceStatus": {
+        "description": "发票状态：`ACTIVE` 参与匹配，`VOIDED` 只留审计痕迹。",
+        "enum": [
+          "ACTIVE",
+          "VOIDED"
+        ],
+        "title": "InvoiceStatus",
+        "type": "string"
+      },
       "InvoiceVoidedOut": {
         "description": "作废发票的响应。\n\n与 `InvoiceAddedOut` 同一个形状（合计 + 张数）：作废之后界面要立刻显示\n\"有效发票合计少了多少\"，而合计是**匹配的入参** ——\n让调用方自己减一次，就是把\"有效/作废\"的判据抄到前端去。",
         "properties": {
@@ -2653,8 +2659,7 @@
             "type": "integer"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "request_version": {
             "title": "Request Version",
@@ -2821,6 +2826,19 @@
         "title": "LoginIn",
         "type": "object"
       },
+      "MatchIssueCode": {
+        "description": "三单匹配问题码：前端按它决定高亮哪一列。",
+        "enum": [
+          "OVER_RECEIPT",
+          "AMOUNT_MISMATCH",
+          "SUPPLIER_MISMATCH",
+          "NO_ORDER",
+          "NO_RECEIPT",
+          "NO_INVOICE"
+        ],
+        "title": "MatchIssueCode",
+        "type": "string"
+      },
       "MatchIssueOut": {
         "description": "一条不匹配项。前端按 `code` 决定高亮哪一列，按 `expected`/`actual` 显示差异。",
         "properties": {
@@ -2836,8 +2854,7 @@
             "title": "Actual"
           },
           "code": {
-            "title": "Code",
-            "type": "string"
+            "$ref": "#/components/schemas/MatchIssueCode"
           },
           "expected": {
             "anyOf": [
@@ -3011,8 +3028,7 @@
             "type": "integer"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "title": {
             "title": "Title",
@@ -3358,16 +3374,14 @@
             "type": "string"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "request_version": {
             "title": "Request Version",
             "type": "integer"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/OrderStatus"
           },
           "supplier_id": {
             "format": "uuid",
@@ -3388,6 +3402,15 @@
         ],
         "title": "OrderOut",
         "type": "object"
+      },
+      "OrderStatus": {
+        "description": "订单状态：只允许主单履约链上两张凭证都合法的两档。",
+        "enum": [
+          "ORDERED",
+          "RECEIVED"
+        ],
+        "title": "OrderStatus",
+        "type": "string"
       },
       "PayIn": {
         "description": "执行付款。只收一个 `version`（乐观锁）—— 金额不接受客户端传值。",
@@ -3418,8 +3441,7 @@
             "type": "integer"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "request_version": {
             "title": "Request Version",
@@ -3451,8 +3473,7 @@
             "$ref": "#/components/schemas/PaymentOut"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "request_version": {
             "title": "Request Version",
@@ -3528,8 +3549,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/PaymentStatus"
           }
         },
         "required": [
@@ -3546,6 +3566,17 @@
         ],
         "title": "PaymentOut",
         "type": "object"
+      },
+      "PaymentStatus": {
+        "description": "付款单状态；字面值与数据库 CHECK、既有 API 完全一致。",
+        "enum": [
+          "PENDING",
+          "PAID",
+          "FAILED",
+          "REFUNDED"
+        ],
+        "title": "PaymentStatus",
+        "type": "string"
       },
       "PerformanceOrderOut": {
         "properties": {
@@ -3845,8 +3876,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ReceiptStatus"
           }
         },
         "required": [
@@ -3860,6 +3890,14 @@
         ],
         "title": "ReceiptOut",
         "type": "object"
+      },
+      "ReceiptStatus": {
+        "description": "收货单状态。第一版整单收货，没有走不到的 `PARTIALLY_RECEIVED`。",
+        "enum": [
+          "RECEIVED"
+        ],
+        "title": "ReceiptStatus",
+        "type": "string"
       },
       "ReceiveIn": {
         "description": "收货登记。\n\n`accepted` 的键是**订单明细 id**（字符串）→ 实收数量。\n**没出现的行按 0 处理**（整单收货要求每一行都有个结论）。",
@@ -3961,8 +3999,7 @@
             "type": "integer"
           },
           "request_status": {
-            "title": "Request Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "request_version": {
             "title": "Request Version",
@@ -5335,8 +5372,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "title": {
             "title": "Title",
@@ -5395,8 +5431,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/RequestStatus"
           },
           "title": {
             "title": "Title",

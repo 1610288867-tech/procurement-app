@@ -49,6 +49,12 @@ from app.application.coordinators.settlement import (
 from app.boundaries.deps import CurrentUser, SessionDep, require_roles
 from app.boundaries.http.requests import idempotency_key
 from app.database import SessionFactory
+from app.domain.enums import (
+    InvoiceStatus,
+    MatchIssueCode,
+    PaymentStatus,
+    RequestStatus,
+)
 from app.domain.permissions import ROLE_FINANCE, ROLE_PROCUREMENT
 
 router = APIRouter(tags=["发票与三单匹配"])
@@ -67,7 +73,7 @@ class RequestSummaryOut(BaseModel):
     code: str
     title: str
     amount_total_fen: int
-    status: str
+    status: RequestStatus
     version: int
 
 
@@ -85,7 +91,7 @@ class InvoiceOut(BaseModel):
     request_id: uuid.UUID
     supplier_id: uuid.UUID
     invoice_no: str
-    status: str
+    status: InvoiceStatus
     amount_fen: int
     tax_amount_fen: int
     issued_on: date | None
@@ -104,7 +110,7 @@ class InvoiceAddedOut(BaseModel):
     invoice: InvoiceOut
     invoice_total_fen: int
     invoice_count: int
-    request_status: str
+    request_status: RequestStatus
     request_version: int
 
 
@@ -119,7 +125,7 @@ class InvoiceVoidedOut(BaseModel):
     invoice: InvoiceOut
     invoice_total_fen: int
     invoice_count: int
-    request_status: str
+    request_status: RequestStatus
     request_version: int
 
 
@@ -151,7 +157,7 @@ class AddInvoiceIn(BaseModel):
 class MatchIssueOut(BaseModel):
     """一条不匹配项。前端按 `code` 决定高亮哪一列，按 `expected`/`actual` 显示差异。"""
 
-    code: str
+    code: MatchIssueCode
     message: str
     expected: int | None = None
     actual: int | None = None
@@ -176,7 +182,7 @@ class MatchRequestOut(BaseModel):
     id: uuid.UUID
     code: str
     title: str
-    status: str
+    status: RequestStatus
     version: int
     #: 申请金额。**它不是匹配基准** —— 放在这里是为了让对比页能显示"申请 vs 订单"的差额
     #: （询价压价之后订单通常更小，差额由预算的显式释放处理）
@@ -222,7 +228,7 @@ class PaymentOut(BaseModel):
     id: uuid.UUID
     request_id: uuid.UUID
     amount_fen: int
-    status: str
+    status: PaymentStatus
     attempt_no: int
     failure_reason: str | None
     created_by: uuid.UUID
@@ -244,7 +250,7 @@ class PaymentCreatedOut(BaseModel):
     payment: PaymentOut
     invoice_total_fen: int
     invoice_count: int
-    request_status: str
+    request_status: RequestStatus
     request_version: int
 
 
@@ -262,7 +268,7 @@ class PayOut(BaseModel):
     """
 
     payment: PaymentOut
-    request_status: str
+    request_status: RequestStatus
     request_version: int
     amount_fen: int
     released_fen: int
@@ -291,13 +297,13 @@ class RefundOut(BaseModel):
     amount_fen: int
     refunded_fen: int
     refundable_fen: int
-    request_status: str
+    request_status: RequestStatus
     request_version: int
 
 
 class CloseOut(BaseModel):
     request_id: uuid.UUID
-    status: str
+    status: RequestStatus
     version: int
 
 

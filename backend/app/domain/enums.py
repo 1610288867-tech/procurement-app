@@ -21,25 +21,31 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+
 # ============================ 付款状态（M10 / 8.4，实施计划 2455-2461） ============================
-PAYMENT_PENDING = "PENDING"  # 刚创建，还没付
-PAYMENT_PAID = "PAID"  # 已执行付款
-#: 付款尝试失败（**保留痕迹，允许重新发起**）。
-#: ⚠️ 这一档与 `uq_payment_active` 的部分唯一索引是配套的：
-#: 索引的条件是 `status <> 'FAILED'`，所以失败之后还能再建付款单 ——
-#: 普通 `UNIQUE(request_id)` 会让"允许重新发起"这条规则**根本执行不了**。
-PAYMENT_FAILED = "FAILED"
-#: 全额退款之后的付款单（M16 / 16.2）。
-#: ⚠️ **它不是"付款失败"**，也不是"没付过"：钱确实付出去了，只是又原路退回。
-#: 所以 `PAID` 的语义没有变 —— 部分退款时状态仍是 `PAID`，
-#: 只有累计退款额等于实付额才进入这一档。金额看 `refunded_fen`，不看状态。
-PAYMENT_REFUNDED = "REFUNDED"
-PAYMENT_STATUSES: tuple[str, ...] = (
-    PAYMENT_PENDING,
-    PAYMENT_PAID,
-    PAYMENT_FAILED,
-    PAYMENT_REFUNDED,
-)
+class PaymentStatus(StrEnum):
+    """付款单状态；字面值与数据库 CHECK、既有 API 完全一致。"""
+
+    PENDING = "PENDING"  # 刚创建，还没付
+    PAID = "PAID"  # 已执行付款
+    #: 付款尝试失败（**保留痕迹，允许重新发起**）。
+    #: ⚠️ 这一档与 `uq_payment_active` 的部分唯一索引是配套的：
+    #: 索引的条件是 `status <> 'FAILED'`，所以失败之后还能再建付款单 ——
+    #: 普通 `UNIQUE(request_id)` 会让"允许重新发起"这条规则**根本执行不了**。
+    FAILED = "FAILED"
+    #: 全额退款之后的付款单（M16 / 16.2）。
+    #: ⚠️ **它不是"付款失败"**，也不是"没付过"：钱确实付出去了，只是又原路退回。
+    #: 所以 `PAID` 的语义没有变 —— 部分退款时状态仍是 `PAID`，
+    #: 只有累计退款额等于实付额才进入这一档。金额看 `refunded_fen`，不看状态。
+    REFUNDED = "REFUNDED"
+
+
+# 既有调用方继续用常量；这些别名不再另立词表，而是由上面的枚举派生。
+PAYMENT_PENDING = PaymentStatus.PENDING.value
+PAYMENT_PAID = PaymentStatus.PAID.value
+PAYMENT_FAILED = PaymentStatus.FAILED.value
+PAYMENT_REFUNDED = PaymentStatus.REFUNDED.value
+PAYMENT_STATUSES: tuple[str, ...] = tuple(status.value for status in PaymentStatus)
 
 # 采购申请主单状态（M5 四个 + M6 两个 + M10 履约链全部）
 STATUS_DRAFT = "DRAFT"
@@ -80,6 +86,37 @@ class RequestStatus(StrEnum):
     # `PARTIALLY_RECEIVED` **永远不该加**：第一版只做整单收货，
     # 留一个走不到的状态会让"合法/非法转移"那批测试失去意义
     # （`domain/state_machine.py` 的文件头写了这条纪律）。
+
+
+class OrderStatus(StrEnum):
+    """订单状态：只允许主单履约链上两张凭证都合法的两档。"""
+
+    ORDERED = RequestStatus.ORDERED.value
+    RECEIVED = RequestStatus.RECEIVED.value
+
+
+class ReceiptStatus(StrEnum):
+    """收货单状态。第一版整单收货，没有走不到的 `PARTIALLY_RECEIVED`。"""
+
+    RECEIVED = RequestStatus.RECEIVED.value
+
+
+class InvoiceStatus(StrEnum):
+    """发票状态：`ACTIVE` 参与匹配，`VOIDED` 只留审计痕迹。"""
+
+    ACTIVE = "ACTIVE"
+    VOIDED = "VOIDED"
+
+
+class MatchIssueCode(StrEnum):
+    """三单匹配问题码：前端按它决定高亮哪一列。"""
+
+    OVER_RECEIPT = "OVER_RECEIPT"
+    AMOUNT_MISMATCH = "AMOUNT_MISMATCH"
+    SUPPLIER_MISMATCH = "SUPPLIER_MISMATCH"
+    NO_ORDER = "NO_ORDER"
+    NO_RECEIPT = "NO_RECEIPT"
+    NO_INVOICE = "NO_INVOICE"
 
 
 #: 审批任务状态（M6）。

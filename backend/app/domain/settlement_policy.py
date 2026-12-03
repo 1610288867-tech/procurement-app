@@ -35,29 +35,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.domain.enums import InvoiceStatus, MatchIssueCode
+
 #: 容差比例：**万分比**（200 bp = 2%）。用整数是为了不引入浮点误差。
 TOLERANCE_BP = 200
 #: 容差下限：50 元 = 5000 分。与比例**取较大者**。
 TOLERANCE_ABS_FEN = 5_000
 
 #: 问题码（前端按它决定高亮哪一列）
-ISSUE_OVER_RECEIPT = "OVER_RECEIPT"
-ISSUE_AMOUNT_MISMATCH = "AMOUNT_MISMATCH"
-ISSUE_SUPPLIER_MISMATCH = "SUPPLIER_MISMATCH"
+ISSUE_OVER_RECEIPT = MatchIssueCode.OVER_RECEIPT.value
+ISSUE_AMOUNT_MISMATCH = MatchIssueCode.AMOUNT_MISMATCH.value
+ISSUE_SUPPLIER_MISMATCH = MatchIssueCode.SUPPLIER_MISMATCH.value
 #: 结构性问题：压根没有订单 / 没有发票。它们不属于"三单对不上"，
 #: 而是"还没到能对账的地步" —— 但预检页同样要显示，所以也进问题列表。
-ISSUE_NO_ORDER = "NO_ORDER"
-ISSUE_NO_RECEIPT = "NO_RECEIPT"
-ISSUE_NO_INVOICE = "NO_INVOICE"
+ISSUE_NO_ORDER = MatchIssueCode.NO_ORDER.value
+ISSUE_NO_RECEIPT = MatchIssueCode.NO_RECEIPT.value
+ISSUE_NO_INVOICE = MatchIssueCode.NO_INVOICE.value
 
 # ---------------- 发票状态（M10 / 8.3 补：作废） ----------------
 #: 有效发票：参与三单匹配的金额求和。
-INVOICE_ACTIVE = "ACTIVE"
+INVOICE_ACTIVE = InvoiceStatus.ACTIVE.value
 #: 作废发票：**不参与求和**，且它的发票号可以重新登记。
 #: 用 `VOIDED` 而不是 `CANCELLED`：发票是**外部凭证**，
 #: 我们无权"取消"它 —— 能做的只是把它从自己的账里作废掉（原件仍在供应商那边）。
-INVOICE_VOIDED = "VOIDED"
-INVOICE_STATUSES: tuple[str, ...] = (INVOICE_ACTIVE, INVOICE_VOIDED)
+INVOICE_VOIDED = InvoiceStatus.VOIDED.value
+INVOICE_STATUSES: tuple[str, ...] = tuple(status.value for status in InvoiceStatus)
 
 
 class InvoiceError(ValueError):

@@ -37,6 +37,7 @@ from app.application.coordinators.fulfillment import (
 from app.boundaries.deps import CurrentUser, SessionDep, require_roles
 from app.boundaries.http.requests import idempotency_key
 from app.database import SessionFactory
+from app.domain.enums import OrderStatus, ReceiptStatus, RequestStatus
 from app.domain.permissions import ROLE_PROCUREMENT, ROLE_RECEIVER
 
 router = APIRouter(tags=["订单与收货"])
@@ -57,7 +58,7 @@ class RequestSummaryOut(BaseModel):
     code: str
     title: str
     amount_total_fen: int
-    status: str
+    status: RequestStatus
     version: int
 
 
@@ -100,10 +101,10 @@ class OrderOut(BaseModel):
     order_no: str
     supplier_id: uuid.UUID
     amount_fen: int = Field(validation_alias="amount")
-    status: str
+    status: OrderStatus
     ordered_at: datetime
     promised_on: date | None = None
-    request_status: str
+    request_status: RequestStatus
     request_version: int
 
 
@@ -122,7 +123,7 @@ class ReceiptOut(BaseModel):
     request_id: uuid.UUID
     order_id: uuid.UUID
     receiver_id: uuid.UUID
-    status: str
+    status: ReceiptStatus
     note: str | None
     received_at: datetime
     fully_received: bool = False

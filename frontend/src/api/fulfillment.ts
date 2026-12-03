@@ -16,20 +16,35 @@
  */
 
 import { request } from "./client";
+import type {
+  AppBoundariesHttpFulfillmentQueueOut,
+  AppBoundariesHttpFulfillmentRequestSummaryOut,
+  CloseOut,
+  InvoiceAddedOut,
+  InvoiceOut,
+  InvoiceVoidedOut,
+  MatchIssueOut,
+  MatchOrderOut,
+  MatchOut,
+  MatchReceiptOut,
+  OrderDetailOut,
+  OrderLineOut,
+  OrderOut,
+  PaymentCreatedOut,
+  PaymentOut,
+  PaymentStatus,
+  PayOut,
+  PlaceOrderOut,
+  ReceiptOut,
+  RefundOut,
+  ReceiveOut,
+} from "./generated/types.gen";
 
 // ================================================================ 类型
 
-/** 履约链里的申请摘要（队列用；字段比 `PurchaseRequest` 少，够排队看就行）。 */
-export type QueueItem = {
-  id: string;
-  code: string;
-  title: string;
-  amount_total_fen: number;
-  status: string;
-  version: number;
-};
-
-export type QueuePage = { items: QueueItem[]; total: number };
+/** 履约链队列与订单/收货类型：改由 OpenAPI 生成供给（2026-12-03 批次 3）。 */
+export type QueueItem = AppBoundariesHttpFulfillmentRequestSummaryOut;
+export type QueuePage = AppBoundariesHttpFulfillmentQueueOut;
 
 // ------------------------------------------------ 询价与定标（8.1）
 
@@ -72,18 +87,7 @@ export type AwardResult = {
 
 // ------------------------------------------------ 订单与收货（8.2）
 
-export type OrderLine = {
-  id: string;
-  order_id: string;
-  item_id: string | null;
-  line_no: number;
-  name: string;
-  spec: string | null;
-  quantity: number;
-  unit: string | null;
-  unit_price_fen: number;
-  amount_fen: number;
-};
+export type OrderLine = OrderLineOut;
 
 /** 订单。
  *
@@ -91,48 +95,21 @@ export type OrderLine = {
  * 差额由预算的"实付小于预留则显式释放"处理 —— 这是口径，不是 bug。
  * `request_status` / `request_version` 是**申请**的状态与版本（写操作要用后者）。
  */
-export type Order = {
-  id: string;
-  request_id: string;
-  order_no: string;
-  supplier_id: string;
-  amount_fen: number;
-  status: string;
-  ordered_at: string;
-  promised_on: string | null;
-  request_status: string;
-  request_version: number;
-};
+export type Order = OrderOut;
 
 /** 收货单。
  *
  * `fully_received` 是"这张申请收齐了没有"的判定，由后端算 ——
  * 客户端**不要**自己按状态推（那会随流程倒退，后端修过一次）。
  */
-export type Receipt = {
-  id: string;
-  request_id: string;
-  order_id: string;
-  receiver_id: string;
-  status: string;
-  note: string | null;
-  received_at: string;
-  fully_received: boolean;
-};
+export type Receipt = ReceiptOut;
 
 /** 订单详情。`receipt` 为 `null` 表示**还没收货**（不是错误）。 */
-export type OrderDetail = {
-  order: Order;
-  lines: OrderLine[];
-  receipt: Receipt | null;
-};
-
-export type PlaceOrderResult = { order: Order; lines: OrderLine[] };
-export type ReceiveResult = { order: Order; receipt: Receipt };
+export type OrderDetail = OrderDetailOut;
+export type PlaceOrderResult = PlaceOrderOut;
+export type ReceiveResult = ReceiveOut;
 
 // ------------------------------------------------ 发票与三单匹配（8.3）
-
-export type InvoiceStatus = "ACTIVE" | "VOIDED";
 
 /** 发票。
  *
@@ -141,91 +118,23 @@ export type InvoiceStatus = "ACTIVE" | "VOIDED";
  * `status` 为 `VOIDED` 的票**不参与金额求和**，界面上必须标出来
  * （否则用户会以为那张票还能拿去付款）。
  */
-export type Invoice = {
-  id: string;
-  request_id: string;
-  supplier_id: string;
-  invoice_no: string;
-  status: InvoiceStatus;
-  amount_fen: number;
-  tax_amount_fen: number;
-  issued_on: string | null;
-  attachment_id: string | null;
-  created_at: string;
-};
-
-export type InvoiceAdded = {
-  invoice: Invoice;
-  invoice_total_fen: number;
-  invoice_count: number;
-  request_status: string;
-  request_version: number;
-};
-
-export type MatchIssueCode =
-  | "OVER_RECEIPT"
-  | "AMOUNT_MISMATCH"
-  | "SUPPLIER_MISMATCH"
-  | "NO_ORDER"
-  | "NO_INVOICE";
+export type Invoice = InvoiceOut;
+export type InvoiceAdded = InvoiceAddedOut;
+export type InvoiceVoided = InvoiceVoidedOut;
 
 /** 一条不匹配项。界面按 `code` 决定高亮哪一列，按 `expected`/`actual` 显示差异。 */
-export type MatchIssue = {
-  code: MatchIssueCode;
-  message: string;
-  expected: number | null;
-  actual: number | null;
-};
-
-export type MatchOrder = {
-  id: string;
-  order_no: string;
-  supplier_id: string;
-  amount_fen: number;
-  ordered_qty: number;
-  line_count: number;
-};
-
-export type MatchReceipt = {
-  accepted_qty: number;
-  receipt_exists: boolean;
-  receipt_id: string | null;
-};
+export type MatchIssue = MatchIssueOut;
+export type MatchOrder = MatchOrderOut;
+export type MatchReceipt = MatchReceiptOut;
 
 /** 三单匹配预检结果（**只读**，不改任何状态）。
  *
  * `passed` 只是个便捷布尔值；**判定要以 `issues` 为准** ——
  * 问题列表能说清"哪里不对、差多少"，那才是它存在的意义。
  */
-export type MatchResult = {
-  request: {
-    id: string;
-    code: string;
-    title: string;
-    status: string;
-    version: number;
-    /** 申请金额。**不是匹配基准** —— 显示它是为了让人看到"申请 vs 订单"的差额 */
-    request_amount_fen: number;
-  };
-  order: MatchOrder | null;
-  receipt: MatchReceipt;
-  invoices: Invoice[];
-  invoice_total_fen: number;
-  invoice_count: number;
-  all_suppliers_match: boolean;
-  passed: boolean;
-  issues: MatchIssue[];
-};
+export type MatchResult = MatchOut;
 
 // ------------------------------------------------ 付款与归档（8.4）
-
-/** 付款状态。
- *
- * `PAID` 与 `REFUNDED` 的区别是"钱还在不在"：**部分退款后仍是 `PAID`**
- * （钱付过、只是退回来一部分），退满才进 `REFUNDED`。能退多少看 `refunded_fen`，
- * 不看状态 —— 用一个状态表达"退了一部分"，报表就再也算不出余额。
- */
-export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
 
 /** 付款单。
  *
@@ -233,57 +142,23 @@ export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";
  * `attempt_no`：同一张申请第几次尝试 —— `FAILED` 的行会留在列表里，
  * 界面要能说"这是第 2 次尝试"，否则多行会让人以为系统重复建单了。
  */
-export type Payment = {
-  id: string;
-  request_id: string;
-  amount_fen: number;
-  status: PaymentStatus;
-  attempt_no: number;
-  failure_reason: string | null;
-  created_by: string;
-  created_at: string;
-  paid_at: string | null;
-  /** 累计已退（M16）。可退余额 = `amount_fen - refunded_fen`（后端算好回给界面）。 */
-  refunded_fen: number;
-};
-
-export type PaymentCreated = {
-  payment: Payment;
-  invoice_total_fen: number;
-  invoice_count: number;
-  request_status: string;
-  request_version: number;
-};
+export type Payment = PaymentOut;
+export type PaymentCreated = PaymentCreatedOut;
 
 /** 执行付款的结果。
  *
  * `amount_fen` 与 `released_fen` 是**两笔流水的金额**，显式回给界面 ——
  * 财务点完"付款"要立刻看到"付了多少、释放了多少"，而不是自己去算。
  */
-export type PayResult = {
-  payment: Payment;
-  request_status: string;
-  request_version: number;
-  amount_fen: number;
-  released_fen: number;
-};
-
-export type CloseResult = { request_id: string; status: string; version: number };
+export type PayResult = PayOut;
+export type CloseResult = CloseOut;
 
 /** 一次退款的结果。
  *
  * `refunded_fen`（累计）与 `refundable_fen`（还能退多少）都由后端算好回给界面 ——
  * 前端自己拿 `amount_fen - 累计` 去减，只要有一次并发就会显示成"还能多退"。
  */
-export type RefundResult = {
-  payment: Payment;
-  refund_id: string;
-  amount_fen: number;
-  refunded_fen: number;
-  refundable_fen: number;
-  request_status: string;
-  request_version: number;
-};
+export type RefundResult = RefundOut;
 
 // ================================================================ 接口
 
@@ -402,7 +277,7 @@ export const fulfillmentApi = {
 
   /** 作废发票（改状态、留痕迹；作废后**不参与金额求和**，号可重新登记）。 */
   voidInvoice: (invoiceId: string, reason: string | null) =>
-    request<InvoiceAdded>(`/api/v1/invoices/${invoiceId}/void`, {
+    request<InvoiceVoided>(`/api/v1/invoices/${invoiceId}/void`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),

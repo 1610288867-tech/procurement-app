@@ -1119,7 +1119,7 @@ function MatchPanel({
                   className="rounded-md border border-danger/40 bg-danger-bg px-3 py-2 text-sm text-danger"
                 >
                   <span className="font-mono text-xs">{issue.code}</span> {issue.message}
-                  {issue.expected !== null && issue.actual !== null && (
+                  {typeof issue.expected === "number" && typeof issue.actual === "number" && (
                     <span className="ml-1">
                       （应为 {formatFen(issue.expected)}，实际 {formatFen(issue.actual)}）
                     </span>

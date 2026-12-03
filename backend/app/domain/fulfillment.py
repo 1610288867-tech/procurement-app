@@ -42,10 +42,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.domain.enums import ReceiptStatus
+
 #: 收货单状态（第一版只有"已收货"这一档）。
 #: 不做 `PARTIALLY_RECEIVED` —— 见模块说明。
-RECEIPT_RECEIVED = "RECEIVED"
-RECEIPT_STATUSES: tuple[str, ...] = (RECEIPT_RECEIVED,)
+RECEIPT_RECEIVED = ReceiptStatus.RECEIVED.value
+RECEIPT_STATUSES: tuple[str, ...] = tuple(status.value for status in ReceiptStatus)
 
 
 class SourcingOrderError(ValueError):

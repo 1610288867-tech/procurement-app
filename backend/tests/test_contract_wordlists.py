@@ -1,0 +1,90 @@
+"""Fulfillment / Settlement 响应词表契约测试（批次 3）。
+
+这里钉住的是 **字段值域**，不钉实现类：Pydantic 字段可以由 StrEnum 或
+Literal 供给，只要 OpenAPI 生成的可选值与数据库 CHECK 和既有 API 一致。
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Literal, Union, get_args, get_origin
+
+import pytest
+from pydantic import BaseModel
+
+from app.boundaries.http import fulfillment, settlement
+
+pytestmark = pytest.mark.unit
+
+def _allowed_values(annotation: object) -> frozenset[str]:
+    """从 Literal / StrEnum 注解提取响应值；裸 str 返回空集合。"""
+    if get_origin(annotation) is Union:
+        args = [arg for arg in get_args(annotation) if arg is not type(None)]
+        if len(args) == 1:
+            return _allowed_values(args[0])
+    if get_origin(annotation) is Literal:
+        return frozenset(str(value) for value in get_args(annotation))
+    if isinstance(annotation, type) and issubclass(annotation, StrEnum):
+        return frozenset(member.value for member in annotation)
+    return frozenset()
+
+
+REQUEST_STATUSES = frozenset(
+    {
+        "DRAFT",
+        "IN_APPROVAL",
+        "DISCARDED",
+        "WITHDRAWN",
+        "SOURCING",
+        "REJECTED",
+        "AWARDED",
+        "ORDERED",
+        "RECEIVED",
+        "INVOICED",
+        "PAID",
+        "CLOSED",
+    }
+)
+ORDER_STATUSES = frozenset({"ORDERED", "RECEIVED"})
+RECEIPT_STATUSES = frozenset({"RECEIVED"})
+INVOICE_STATUSES = frozenset({"ACTIVE", "VOIDED"})
+PAYMENT_STATUSES = frozenset({"PENDING", "PAID", "FAILED", "REFUNDED"})
+MATCH_ISSUE_CODES = frozenset(
+    {
+        "OVER_RECEIPT",
+        "AMOUNT_MISMATCH",
+        "SUPPLIER_MISMATCH",
+        "NO_ORDER",
+        "NO_RECEIPT",
+        "NO_INVOICE",
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("model", "field", "expected_values"),
+    [
+        (fulfillment.RequestSummaryOut, "status", REQUEST_STATUSES),
+        (fulfillment.OrderOut, "status", ORDER_STATUSES),
+        (fulfillment.OrderOut, "request_status", REQUEST_STATUSES),
+        (fulfillment.ReceiptOut, "status", RECEIPT_STATUSES),
+        (settlement.RequestSummaryOut, "status", REQUEST_STATUSES),
+        (settlement.InvoiceAddedOut, "request_status", REQUEST_STATUSES),
+        (settlement.InvoiceVoidedOut, "request_status", REQUEST_STATUSES),
+        (settlement.InvoiceOut, "status", INVOICE_STATUSES),
+        (settlement.MatchRequestOut, "status", REQUEST_STATUSES),
+        (settlement.MatchIssueOut, "code", MATCH_ISSUE_CODES),
+        (settlement.PaymentCreatedOut, "request_status", REQUEST_STATUSES),
+        (settlement.PaymentOut, "status", PAYMENT_STATUSES),
+        (settlement.PayOut, "request_status", REQUEST_STATUSES),
+        (settlement.RefundOut, "request_status", REQUEST_STATUSES),
+        (settlement.CloseOut, "status", REQUEST_STATUSES),
+    ],
+)
+def test_response_wordlist_matches_the_database_and_api(
+    model: type[BaseModel], field: str, expected_values: frozenset[str]
+) -> None:
+    annotation = model.model_fields[field].annotation
+    assert _allowed_values(annotation) == expected_values, (
+        f"{model.__name__}.{field} 必须有封闭值域"
+    )

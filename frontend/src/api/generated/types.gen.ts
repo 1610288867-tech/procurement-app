@@ -1015,10 +1015,7 @@ export type CloseOut = {
      * Request Id
      */
     request_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Version
      */
@@ -1616,10 +1613,7 @@ export type InvoiceAddedOut = {
      * Invoice Total Fen
      */
     invoice_total_fen: number;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    request_status: RequestStatus;
     /**
      * Request Version
      */
@@ -1666,10 +1660,7 @@ export type InvoiceOut = {
      * Request Id
      */
     request_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: InvoiceStatus;
     /**
      * Supplier Id
      */
@@ -1679,6 +1670,13 @@ export type InvoiceOut = {
      */
     tax_amount_fen: number;
 };
+
+/**
+ * InvoiceStatus
+ *
+ * 发票状态：`ACTIVE` 参与匹配，`VOIDED` 只留审计痕迹。
+ */
+export type InvoiceStatus = 'ACTIVE' | 'VOIDED';
 
 /**
  * InvoiceVoidedOut
@@ -1699,10 +1697,7 @@ export type InvoiceVoidedOut = {
      * Invoice Total Fen
      */
     invoice_total_fen: number;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    request_status: RequestStatus;
     /**
      * Request Version
      */
@@ -1802,6 +1797,13 @@ export type LoginIn = {
 };
 
 /**
+ * MatchIssueCode
+ *
+ * 三单匹配问题码：前端按它决定高亮哪一列。
+ */
+export type MatchIssueCode = 'OVER_RECEIPT' | 'AMOUNT_MISMATCH' | 'SUPPLIER_MISMATCH' | 'NO_ORDER' | 'NO_RECEIPT' | 'NO_INVOICE';
+
+/**
  * MatchIssueOut
  *
  * 一条不匹配项。前端按 `code` 决定高亮哪一列，按 `expected`/`actual` 显示差异。
@@ -1811,10 +1813,7 @@ export type MatchIssueOut = {
      * Actual
      */
     actual?: number | null;
-    /**
-     * Code
-     */
-    code: string;
+    code: MatchIssueCode;
     /**
      * Expected
      */
@@ -1927,10 +1926,7 @@ export type MatchRequestOut = {
      * Request Amount Fen
      */
     request_amount_fen: number;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Title
      */
@@ -2121,23 +2117,24 @@ export type OrderOut = {
      * Request Id
      */
     request_id: string;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    request_status: RequestStatus;
     /**
      * Request Version
      */
     request_version: number;
-    /**
-     * Status
-     */
-    status: string;
+    status: OrderStatus;
     /**
      * Supplier Id
      */
     supplier_id: string;
 };
+
+/**
+ * OrderStatus
+ *
+ * 订单状态：只允许主单履约链上两张凭证都合法的两档。
+ */
+export type OrderStatus = 'ORDERED' | 'RECEIVED';
 
 /**
  * PayIn
@@ -2169,10 +2166,7 @@ export type PayOut = {
      * Released Fen
      */
     released_fen: number;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    request_status: RequestStatus;
     /**
      * Request Version
      */
@@ -2197,10 +2191,7 @@ export type PaymentCreatedOut = {
      */
     invoice_total_fen: number;
     payment: PaymentOut;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    request_status: RequestStatus;
     /**
      * Request Version
      */
@@ -2255,11 +2246,15 @@ export type PaymentOut = {
      * Request Id
      */
     request_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: PaymentStatus;
 };
+
+/**
+ * PaymentStatus
+ *
+ * 付款单状态；字面值与数据库 CHECK、既有 API 完全一致。
+ */
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
 
 /**
  * PerformanceOrderOut
@@ -2440,11 +2435,15 @@ export type ReceiptOut = {
      * Request Id
      */
     request_id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: ReceiptStatus;
 };
+
+/**
+ * ReceiptStatus
+ *
+ * 收货单状态。第一版整单收货，没有走不到的 `PARTIALLY_RECEIVED`。
+ */
+export type ReceiptStatus = 'RECEIVED';
 
 /**
  * ReceiveIn
@@ -2521,10 +2520,7 @@ export type RefundOut = {
      * Refunded Fen
      */
     refunded_fen: number;
-    /**
-     * Request Status
-     */
-    request_status: string;
+    request_status: RequestStatus;
     /**
      * Request Version
      */
@@ -3333,10 +3329,7 @@ export type AppBoundariesHttpFulfillmentRequestSummaryOut = {
      * Id
      */
     id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Title
      */
@@ -3377,10 +3370,7 @@ export type AppBoundariesHttpSettlementRequestSummaryOut = {
      * Id
      */
     id: string;
-    /**
-     * Status
-     */
-    status: string;
+    status: RequestStatus;
     /**
      * Title
      */
