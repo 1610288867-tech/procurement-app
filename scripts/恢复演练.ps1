@@ -22,7 +22,7 @@
     要演练的备份文件（`备份数据库.ps1` 的产物，`.sql.gz`）。不传就取备份目录里最新的一份。
 
 .PARAMETER BackupDir
-    备份目录，默认 `D:\develop\procurement\backups`（只在不传 -BackupFile 时用）。
+    备份目录，默认仓库根 backups\（只在不传 -BackupFile 时用）。
 
 .PARAMETER Database
     源库名，默认 `procurement`。**它同时是要核对行数的库。**
@@ -39,7 +39,7 @@
     .\scripts\恢复演练.ps1
 
 .EXAMPLE
-    .\scripts\恢复演练.ps1 -BackupFile D:\develop\procurement\backups\procurement-20261015T130312Z.sql.gz
+    .\scripts\恢复演练.ps1 -BackupFile D:\procurement-app\backups\procurement-20261015T130312Z.sql.gz
 
 .EXAMPLE
     .\scripts\恢复演练.ps1 -Pitr
@@ -53,7 +53,7 @@
 param(
     [string]$BackupFile,
 
-    [string]$BackupDir = 'D:\develop\procurement\backups',
+    [string]$BackupDir = '',
 
     [string]$Database = 'procurement',
 
@@ -67,6 +67,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 未显式给 -BackupDir 时取仓库根 backups\（与备份数据库.ps1 的默认落点一致）
+if (-not $BackupDir) {
+    $BackupDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'backups'
+}
 
 function Invoke-Psql {
     param([Parameter(Position = 0)][string]$Sql, [string]$DbName = 'postgres', [switch]$StopOnError)

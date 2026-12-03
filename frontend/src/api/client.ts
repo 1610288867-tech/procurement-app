@@ -113,6 +113,29 @@ function refreshAccessToken(): Promise<boolean> {
   return refreshing;
 }
 
+/** 发一次请求并处理 401 → 静默续期 → 重放，返回**原始 Response**。
+ *
+ * `request()` 的传输层就是它：错误统一与 JSON 解出留在 request()，
+ * 这里只保留 Cookie / 同源 / 续期重放这些横向语义。
+ *
+ * 导出用途：`contract.ts` 把 hey-api 生成的客户端（src/api/generated）
+ * 绑定到这条传输路径 —— 契约类型归生成代码管，运行时行为与手写 api 一致。
+ */
+export async function sendWithRenewal(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  let response = await send(path, init);
+
+  if (response.status === 401 && !AUTH_PATHS.has(path)) {
+    if (await refreshAccessToken()) {
+      response = await send(path, init);
+    }
+  }
+
+  return response;
+}
+
 /** 发一次请求并解出 JSON。
  *
  * **导出**出去的用途：`fulfillment.ts`（M10 履约链）需要用它拼路由。
@@ -121,13 +144,7 @@ function refreshAccessToken(): Promise<boolean> {
  * 分部委之后，横的东西留在这里，竖的业务各自成文件。
  */
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let response = await send(path, init);
-
-  if (response.status === 401 && !AUTH_PATHS.has(path)) {
-    if (await refreshAccessToken()) {
-      response = await send(path, init);
-    }
-  }
+  const response = await sendWithRenewal(path, init);
 
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
@@ -323,13 +340,13 @@ export type Account = {
   roles: string[];
 };
 
-export type Supplier = {
-  id: string;
-  name: string;
-  code: string;
-  active: boolean;
-  qualification_expires_at: string | null;
-};
+/** 供应商。**类型改由 OpenAPI 生成供给**（SupplierOut，见 src/api/generated）：
+ *  后端字段一变，重新生成就会把差异暴露给 tsc 与 CI 的契约漂移检查，
+ *  不再靠人眼对字段 —— 这是契约改造后第一个改由契约供给的类型（2026-12）。
+ *  名字保持 `Supplier`，页面导入处一行不用动。 */
+import type { SupplierOut } from "./generated/types.gen";
+
+export type Supplier = SupplierOut;
 
 export type Department = {
   id: string;
@@ -677,7 +694,34 @@ export type BudgetTransaction = {
 
 // ------------------------------------------------------------------ 接口
 
+/** 全链路跟踪的阶段（2026-12-02 阶段二.4）。五档状态由后端统一派生。 */
+export type TrackingStage = {
+  key: string;
+  title: string;
+  state: string;
+  detail: string;
+};
+
+/** GET /requests/{id}/tracking 的只读汇总（阶段 + 三单金额对照）。 */
+export type TrackingView = {
+  request: { code: string; status: string } & Record<string, unknown>;
+  stages: TrackingStage[];
+  approval: { flow_status: string | null; current_step_order: number | null; tasks: unknown[] };
+  match: {
+    order_amount_fen: number | null;
+    invoice_amount_fen: number | null;
+    paid_amount_fen: number | null;
+    invoice_matches_order: boolean | null;
+    paid_matches_invoice: boolean | null;
+  };
+};
+
+// ------------------------------------------------------------------ 接口
+
 export const api = {
+  /** 全链路跟踪（只读）：申请→审批→询价定标→订单→收货→发票→付款。 */
+  tracking: (requestId: string) =>
+    request<TrackingView>(`/api/v1/requests/${requestId}/tracking`),
   live: () => request<{ status: string }>("/health/live"),
   ready: () => request<HealthReady>("/health/ready"),
   aiStatus: () => request<AiStatus>("/health/ai"),

@@ -32,6 +32,9 @@ RUN pip install --no-cache-dir -r requirements.lock.txt
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
+# backend/scripts 进镜像：全容器部署在容器内跑种子（python -m scripts.seed），
+# 不依赖宿主机 Python；.dockerignore 已同步放开 scripts/。
+COPY scripts ./scripts
 
 # 非 root + 可写的附件目录（UPLOAD_DIR 默认值在 config.py 里是 uploads，
 # 容器里改到 /data/uploads，由 compose 用时覆盖）

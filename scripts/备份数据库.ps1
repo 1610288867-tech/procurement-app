@@ -20,8 +20,8 @@
     用 `docker cp` 取出。这份备份的**生命周期与容器无关**。
 
 .PARAMETER BackupDir
-    备份落盘目录。默认 `D:\develop\procurement\backups`（与数据库数据同级，
-    **在仓库之外** —— 备份不该进版本库，见 README"仓库组成"）。
+    备份落盘目录。默认仓库根 backups\（与数据库同仓，
+    .gitignore 已排除 —— 备份不该进版本库）。
 
 .PARAMETER Keep
     保留最近多少份，超出部分按文件名（时间戳）从旧到新删。默认 14。取 0 = 不清理。
@@ -41,7 +41,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$BackupDir = 'D:\develop\procurement\backups',
+    [string]$BackupDir = '',
 
     [ValidateRange(0, 3650)]
     [int]$Keep = 14,
@@ -54,6 +54,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# 未显式给 -BackupDir 时落仓库根 backups\（与数据同仓、gitignore 排除）
+if (-not $BackupDir) {
+    $BackupDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'backups'
+}
 
 # ---- 前置检查：容器必须在跑（否则后面每个 docker 命令都会各报一次同样的错）----
 $state = docker inspect $Container --format '{{.State.Status}}' 2>&1

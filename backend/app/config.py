@@ -6,8 +6,8 @@
 注意这里**故意没有 cors_origins**：前端走 Vite 代理（同源），用不上 CORS。
 等 M12 打包成 APK、前后端真正分居两个源时再加回来。
 
-基础设施（PostgreSQL 容器）在 D:\\develop\\procurement\\docker-compose.yml，
-与本项目代码解耦：容器是容器，代码是代码。
+基础设施（PostgreSQL 容器）由仓库根目录的 docker-compose.yml 定义
+（2026-12-02 起自包含，数据在仓库内 data/）：容器是容器，代码是代码。
 """
 
 from functools import lru_cache
@@ -18,7 +18,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    # PostgreSQL（容器见 D:\develop\procurement\docker-compose.yml）
+    # PostgreSQL（容器编排见仓库根 docker-compose.yml）
     database_url: str = "postgresql+asyncpg://app:devpassword@localhost:5432/procurement"
 
     # M17.2：连接池**显式上限**。不给上限时 SQLAlchemy 默认 5 + 溢出 10，

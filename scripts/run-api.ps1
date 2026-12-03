@@ -43,5 +43,13 @@ if ($busy) {
 }
 
 Write-Host "后端启动中 → http://127.0.0.1:$Port/docs   （Ctrl+C 停止）"
+
+# 输出同时写入日志：窗口被意外关掉时，start.ps1 的失败分支和用户本人
+# 仍能从这里看到真实报错（每次启动覆盖旧内容，只保留最近一次）。
+$logDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$logFile = Join-Path $logDir 'run-api.latest.log'
+Write-Host "日志 → $logFile"
+
 Set-Location $backend
-& $python -m uvicorn app.main:app --reload --port $Port
+& $python -m uvicorn app.main:app --reload --port $Port 2>&1 | Tee-Object -FilePath $logFile

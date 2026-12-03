@@ -53,6 +53,12 @@ $apiPort   = 8000
 $webPort   = 5173
 $container = 'procurement-db'
 
+# 子脚本（run-api / run-web）把输出 tee 到这两个文件；
+# 新窗口哪怕闪退/被关掉，失败原因也会留在这里，本脚本的失败分支还会把尾部贴出来。
+$logDir    = Join-Path $repoRoot 'logs'
+$apiLog    = Join-Path $logDir 'run-api.latest.log'
+$webLog    = Join-Path $logDir 'run-web.latest.log'
+
 if ($ApiOnly -and $WebOnly) {
     throw "-ApiOnly 和 -WebOnly 不能同时给（那等于什么都不起）。"
 }
@@ -82,8 +88,10 @@ function Start-InNewWindow {
     # 取不到就退回 powershell.exe，不让这一步把整个启动流程卡住
     $shell = 'powershell.exe'
     try { $shell = (Get-Process -Id $PID).Path } catch { }
+    # -NoLogo -NoProfile：子窗口是纯服务进程。个人 profile 只会拖慢启动，
+    # profile 一旦报错，服务还没跑窗口就先一片红。
     Start-Process -FilePath $shell -ArgumentList @(
-        '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot $Script)
+        '-NoLogo', '-NoProfile', '-NoExit', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot $Script)
     )
 }
 
@@ -202,11 +210,11 @@ $webOk = if ($startWeb) { Wait-HttpOk -Url "http://localhost:$webPort/" -Service
 
 Write-Host ""
 if ($startApi) {
-    $apiVerdict = if ($apiOk) { "OK" } else { "未就绪 —— 看新窗口里的报错" }
+    $apiVerdict = if ($apiOk) { "OK" } else { "未就绪 —— 看 logs\run-api.latest.log（失败时会贴在下方）" }
     Write-Host "  后端  http://127.0.0.1:$apiPort/docs          [$apiVerdict]"
 }
 if ($startWeb) {
-    $webVerdict = if ($webOk) { "OK" } else { "未就绪 —— 看新窗口里的报错" }
+    $webVerdict = if ($webOk) { "OK" } else { "未就绪 —— 看 logs\run-web.latest.log（失败时会贴在下方）" }
     Write-Host "  前端  http://localhost:$webPort                [$webVerdict]"
 }
 
@@ -233,8 +241,17 @@ if ($startApi -and $apiOk) {
 }
 
 if (-not ($requestedServicesOk -and $readyOk)) {
+    # 子窗口可能闪退或被关掉，报错不能只留在那边：把日志尾部直接贴进主窗口。
     Write-Host ""
-    Write-Error "启动失败：请求的服务未全部就绪。"
+    foreach ($log in @($apiLog, $webLog)) {
+        if (Test-Path -LiteralPath $log) {
+            Write-Host "---- $(Split-Path -Leaf $log) 最后 40 行 ----"
+            Get-Content -LiteralPath $log -Tail 40 -ErrorAction SilentlyContinue |
+                ForEach-Object { Write-Host $_ }
+            Write-Host ""
+        }
+    }
+    Write-Error "启动失败：请求的服务未全部就绪。完整日志在 $logDir。"
     exit 1
 }
 

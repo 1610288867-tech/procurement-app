@@ -13,5 +13,4 @@ htmlcov/
 !.env.example
 uploads/
 .tmp/
-scripts/
 tests/

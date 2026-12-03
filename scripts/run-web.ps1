@@ -44,5 +44,12 @@ if ($ApiPort -ne 8000) {
     Write-Host "  代理 /api 与 /health → http://127.0.0.1:$ApiPort"
 }
 
+# 输出同时写入日志：窗口被意外关掉时，start.ps1 的失败分支和用户本人
+# 仍能从这里看到真实报错（每次启动覆盖旧内容，只保留最近一次）。
+$logDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'logs'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$logFile = Join-Path $logDir 'run-web.latest.log'
+Write-Host "日志 → $logFile"
+
 Set-Location $frontend
-npm run dev -- --port $Port
+npm run dev -- --port $Port 2>&1 | Tee-Object -FilePath $logFile
