@@ -62,8 +62,10 @@ npm run build && npm run start
 
 ## 待办（按用户计划顺序）
 
-1. 浏览器功能矩阵（Playwright + 系统 Edge）：并发 401 单飞计数、RSC 续期重放、写操作幂等链、
-   403（可见但无权）/404（范围外）断言、SSE 停止与断流。——2026-12-04 按用户指示暂停，等新 skill。
+1. ✅ 浏览器功能矩阵（2026-12-04 完成，42 项断言 39 通过）：并发 401 单飞计数、RSC 续期重放、写操作幂等链、
+   403/404 断言、SSE 停止与断流。agent-browser 在本环境不可用（daemon exit 126），实际用 Playwright 1.65.2 + 系统 Edge
+   （frontend 既有依赖）；脚本 [scripts/browser-matrix.mjs](scripts/browser-matrix.mjs)，证据 [browser-matrix-2026-12-04.log](browser-matrix-2026-12-04.log)。
+   两项实测缺口记录在案（submit 无 owner 守卫；UI 建单无法产出可提交草稿），待硬门槛阶段定性。
 2. 功能/安全硬门槛核验（权限、幂等、SSE 语义、缓存隔离、既有测试通过）。
 3. 同口径性能实测：Vite 现状 / Vite 懒加载（`eval/vite-lazy`，仅 router 改 React.lazy+Suspense）/
    Next（本目录）；冷热缓存、≥5 次中位数、浏览器证据。

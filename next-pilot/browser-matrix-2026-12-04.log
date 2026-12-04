@@ -1,0 +1,63 @@
+浏览器功能矩阵验证证据（2026-12-04，Playwright 1.65.2 + 系统 Edge headless，:3000 Next 生产服务 + :8000 FastAPI）
+工具链备注：agent-browser 0.45.0 在本会话环境 daemon 层不可用（open/connect/doctor 一律 exit 126 或静默挂起），按 README 原计划回落 Playwright + 系统 Edge（frontend 既有依赖，无新增安装）。
+脚本：next-pilot/scripts/browser-matrix.mjs（node 直跑；断言 42 项）
+
+==== 最终运行输出（39/41 PASS；2 个 FAIL 为真实授权缺口记录，非测试缺陷）====
+PASS T1 login 200  :: status=200
+PASS T1 access(path=/,httpOnly) + refresh(path=/api/v1/auth/refresh,httpOnly)  :: [{"n":"refresh_token","p":"/api/v1/auth/refresh","h":true},{"n":"access_token","p":"/","h":true}]
+PASS T1 header shows requester account
+PASS T1 workbench partitions render  :: tables=2
+PASS T1 logout 204  :: status=204
+PASS T1 logout clears both cookies  :: []
+PASS T1 /me 401 after logout  :: status=401
+PASS T1b re-login 200
+PASS T2 RSC renew: exactly 1 POST /auth/refresh  :: n=1
+PASS T2 renew did not land in failed state  :: error-box=0
+PASS T2 replayed RSC shows account again
+PASS T3pre UI create on budgeted category honestly 422 (缺口如实显示)  :: status=422 errBox=创建失败（422）：品类表单缺少必填字段：purpose
+PASS T3 setup: API draft+item ready  :: item=200
+PASS T3 detail shows DRAFT  :: DRAFT
+PASS T3 double-click: single POST and state advances (双击保护)  :: posts=1 secondClick=refused badge=IN_APPROVAL lastSubmit=200 hintVisible=submitted
+PASS T3 double-click: concurrent second fire (if any) must reuse idempotency key  :: posts=1 distinctIdemKeys=1
+PASS T4 setup: API draft+item ready  :: item=200
+PASS T4 tab1 submit ok  :: status=200
+PASS T4 tab1 shows 已提交  :: s1=200
+PASS T4 stale tab submit conflicts 409  :: status=409
+PASS T4 409 message shown honestly  :: 提交失败（409）：当前状态是 IN_APPROVAL，不能变成 IN_APPROVAL（可去的状态：['REJECTED','SOURCING','WITHDRAWN']）
+PASS T5 setup: API draft+item ready  :: item=200
+PASS T5 submit after expiry succeeds via renewal replay  :: lastSubmit=200 ui=false badge=IN_APPROVAL
+PASS T5 renewal during write: exactly 1 refresh  :: n=1
+PASS T5 submit attempted twice (401 + replay)  :: n=2
+PASS T5b draft4 in DRAFT with item  :: item=200
+PASS T6 SSE deltas streaming
+PASS T6 stop reports 已停止 or stream ended naturally
+PASS T6 exactly one stream request (no retry)  :: n=1
+PASS T6 offline mid-stream honest outcome  :: 服务端异常：会话存在性错误（真实发现：停止后会话失效，如实显示）
+PASS T6c EOF without done reports 正文不完整  :: 连接在回答结束前断开了：上面这段正文不完整。请重新提问。
+PASS T7 concurrent 401s share exactly 1 refresh  :: n=1
+PASS T8 admin login ok
+PASS T8 admin create rejected 422  :: status=422
+PASS T8 422 shown honestly  :: 创建失败（422）：当前账号没有所属部门，无法创建采购申请
+FAIL T9a finance submit other's draft → 403  :: status=200 —— 真实授权缺口：可见范围用户可提交他人草稿，无 owner 守卫（对照：submission-preview 为非本人 403）
+FAIL T9a error box shown  :: （提交成功故无错误框，同上）
+PASS T9b requester GET /budgets → 403  :: status=403
+PASS T9c detail 404 for out-of-scope request  :: PR-2026-B23C8BF4=visible PR-2026-A387E0C4=visible PR-2026-DA3A9C82=visible PR-2026-EF48538E=404
+PASS T10 logout 204  :: status=204
+PASS T10 cookies cleared  :: []
+
+==== 关键实测结论 ====
+1. 认证链（浏览器级）：双 Cookie 属性保真（access path=/ httpOnly；refresh path=/api/v1/auth/refresh httpOnly）；登出 204 清两 Cookie；登出后 /me 401。
+2. 并发 401 单飞：RSC 分区 401 与客户端并发 401（chat 挂载 + 立即提问、refresh 延迟 2s 干扰下）均恰好 1 次 POST /auth/refresh；401 中提交 → 单飞续期 → 同幂等键重放一次 → 200。
+3. 写操作链：双击保护（第二击被拒 posts=1）；两标签同草稿过期版本提交 409 如实显示；无部门账号建单 422 NO_DEPARTMENT 如实显示。
+4. SSE：meta/delta/step 流式渲染；停止 = AbortController（仅 1 次流请求、不重试）；done 帧前 EOF → 「正文不完整」如实报错。
+5. 权限边界：范围外申请 404（不暴露存在性）；requester 读 /budgets 403；可见但无权的「提交他人草稿」实测 200（缺口，见下）。
+
+==== 实测发现（待产品/安全确认，矩阵未改动任何业务代码）====
+[P1] POST /api/v1/requests/{id}/submit 无 owner 守卫：finance 打开 requester 的 DRAFT（可见范围=全公司）点击「提交审批」→ 200，草稿被他人提交进入审批。对照权限矩阵：submission-preview 明确「数据可见但非本人 → 403」，submit 未同源限制。
+[P1] 试点建单表单缺口：不支持品类必填表单字段（两有预算品类均要求 purpose）且无明细输入 → 纯 UI 下无法创建可提交草稿（有预算品类建单 422；无预算/回归残留品类则提交 422 无明细）。UI 错误如实显示 ✓。迁移决策需计入该切片功能缺口。
+[P2] SSE 停止后会话失效：停止后再用同一 session_id 提问 → 服务端 error 帧「会话不存在：<id>」（UI 如实显示）。待确认是否有意（停止应否保留会话历史）。
+[P2] 客户端路径续期后 RSC 头部不刷新：sendWithRenewal 处理 401 后不触发 router.refresh()，header 停留在未登录态（登出按钮不可见），需手动刷新。RSC 模式职责表「谁重放」未覆盖头部同步。
+[P3] 工作台在 access 过期时不触发续期：getAccount 401 → account=null → 各分区显示「登录后可见」，无 RenewOn401（/requests/new、/requests/[id]、/chat 三处续期正常）。
+
+==== 测试数据（全部 title 前缀「试点写操作验证-测试数据」，待清理审批）====
+见同日 NOW.md 记录；创建于开发库，含若干已提交单（IN_APPROVAL，含预算预留）与草稿、requester 名下若干 chat 会话与消息。
