@@ -65,7 +65,7 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   (isActive
     ? "bg-primary font-medium text-primary-fg before:absolute before:left-1 before:top-1/2 before:hidden before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-accent md:bg-white/10 md:text-sidebar-fg md:before:block"
     : "text-body hover:bg-hover hover:text-ink md:bg-transparent md:text-sidebar-muted md:hover:bg-white/[0.06] md:hover:text-sidebar-fg") +
-    " focus-visible:outline-sidebar-fg";
+    " focus-visible:outline-primary md:focus-visible:outline-sidebar-fg";
 
 /** 导航图标：lucide 线性图标（18px / strokeWidth 1.6），`currentColor` 跟随文字色。
  *  单独抽出来是为了让菜单项只写一次 `<NavItem icon={…}>`。映射表保持"名字 → 组件"，
@@ -189,7 +189,7 @@ function Sidebar() {
 
   return (
     <aside className="flex w-full shrink-0 flex-col gap-3 bg-section p-4 md:sticky md:top-0 md:h-screen md:w-60 md:border-r md:border-white/5 md:bg-sidebar md:p-4 md:text-sidebar-fg">
-      <Link to="/" className="flex shrink-0 items-center gap-3">
+      <Link to="/" className="flex shrink-0 items-center gap-3 focus-visible:outline-primary md:focus-visible:outline-sidebar-fg">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-fg">
           采
         </span>

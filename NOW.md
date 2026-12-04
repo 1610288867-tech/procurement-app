@@ -1,11 +1,13 @@
 # NOW · 当前目标、进展、阻塞、下一步
 
 > 接续任务先读本文件，再按 [PROJECT_INDEX.md](PROJECT_INDEX.md) 定位。历史证据不在此堆积。
-> 最后更新：2026-12-03
+> 最后更新：2026-12-04
 
 ## 一、当前专项
 
 **2026-12-02 新计划执行中（用户直接下达）：不再扩张业务模块，按「自包含部署 → OpenAPI 契约 → 组件测试 → 协调者拆分 → 审批边界与全链路跟踪」推进，执行到阶段二完成。临时目录 D:\procurement-app_next。**
+
+**2026-12-04 用户指示的顺序：焦点环收口 → Next.js 试点决策 → 云端模型验证（有真实密钥才启动）→ 公网/运维按需 → 求职材料。焦点环已收口（见下）；Next.js 试点未启动，待用户明确指示。**
 
 **阶段一（交付与工程基础）已完成；2026-12-02 `回归验收.ps1` 完整 14 步退出码 0：**
 
@@ -23,6 +25,8 @@
 - **二.4 ✅ 代码完成**：新增只读接口 `GET /api/v1/requests/{id}/tracking`（domain/tracking.py 纯函数派生五档状态 + tracking_repo 读模型 + tracking 协调者 + 边界注册），场景验收 5/5（正常/DRAFT/发票作废阻塞/已完成/越权 404）；前端申请详情页已接「全链路」面板（api.tracking + TrackingStages 组件 + 分区与导航项），tsc/vitest/build 全绿。
 - **二.5 ✅ 收尾回归解除（2026-12-03）**：C3 卡点根因是 `catalog_repo.list_budgets` 排序 `year, id`——id 是随机 uuid，同年度内顺序等价随机，203 条预算分 21 页，新建行几乎永远进不了第一页；此前能过只是第一页恰好有别的 ¥1,000.00 行的侥幸，昨晚测试数据把第一页变成全 ¥50,000 行后暴露为确定性失败（与 react-router/vite 升级无关）。修复：排序改 `year DESC, created_at DESC, id DESC`（新建在最前，与看板「新年度在前」同语义）+ C3 断言改按行检查（同 C9 2026-11-05 的教训，旧「body 含金额」弱断言会假通过）。环境事实：接缝⑧（Agent 带单号）在 Ollama 进程未运行时以空回答失败，RUNBOOK 前置条件已补。
 
+- **焦点环收口 ✅（2026-12-04，用户直接下达本轮任务）**：12 类页面键盘逐站走查 + 截图人眼判定完成（[清单第三节](docs/焦点环人工走查清单.md)记录表）；复核 2026-12-02 点名的 39 个机器疑似点（收敛 6 类；旧「solid 0px」读数为采集时序伪象）。判 N 修复 3 处并复验可见：①侧栏品牌链接深底环对比不足 ②窄屏顶栏导航白环白底不可见（App.tsx 两处自适应环色 `focus-visible:outline-primary md:…outline-sidebar-fg`）③chat 输入框 `outline-none` 抵消全局环（Chat.tsx 移除）。Enter/Space 可取消操作全执行（新增/停用弹窗、行内改总额开→取消、看切分、更多操作下拉、履约抽屉、会话选择、密码显隐）；写操作（同意/驳回/认领/删除/登记收货等）按规则不触发——未认领任务详情只显示「认领」。**完整 14 步回归退出码 0（2026-12-04 实测；首次运行撞上 Postgres 12:31 恢复窗口报 asyncpg CannotConnectNow，属宿主机资源类已知问题，复跑即绿）**。逐站证据 browser-screenshots/焦点环走查/（git 忽略，本地保留）。
+
 提交基线：2026-12-03 已按七组完成阶段一/二分组提交（第六组为文档，第七组为浏览器自检 C9/A7 按行断言修复；本地 `master` 领先 `origin/master`，**未推送**——推送等用户指示）；此前基线 `07424c3`。最终提交态完整回归退出码 0。
 
 求职定位不限定 Agent 岗：以后端工程和完整业务闭环为主线，全栈/前端均可，AI 为可选加分项。
@@ -31,7 +35,7 @@
 
 - 已完成：M0–M11、M13–M18、阶段 1–9/11–12、H-001–H-007、H-009、前端 2.0 计划一、提交预演、内控证据包及采购内控深化 A/B/D0/C/D。
 - 未做：M12 桌面/移动端、阶段 10 线上实例、前端计划二。
-- 开放残余：Agent C-04/I-04、真云端 LLM 未验证、焦点环人工判定待用户（自动化证据已备，见 RISKS #14）；npm 依赖漏洞已清零（原 #29 关闭）。详见 [RISKS.md](RISKS.md)。
+- 开放残余：Agent C-04/I-04、真云端 LLM 未验证；焦点环 #14 已于 2026-12-04 关闭（判定完成 + 3 处修复）。详见 [RISKS.md](RISKS.md)。
 - 启动脚本 #27/#28 已在 2026-12-01 修复：数据库入口只起 db，失败路径非零退出。
 - `seed_demo.py` 已在一次性数据库 `procurement_seed_iso_20261201` 取得端到端证据：空 schema 迁移后 12 条 DEMO 数据状态、明细、预算和事件一致；重复执行指纹不变；`--purge` 后 DEMO 标识全 0；隔离库已删除。
 
@@ -54,7 +58,7 @@
 
 ## 四、下一步
 
-0. **当前专项（2026-12-03 用户修订六步计划）——契约五批次完成，停在焦点环收口前**：
+0. **当前专项（2026-12-03 用户修订六步计划）——契约五批次完成；焦点环收口已于 2026-12-04 完成（见「一、当前专项」）**：
    - **第 0 步 ✅ 完成**：REQUIREMENTS 阶段二对齐 + 可达性遗留行移除；RISKS/RUNBOOK 按性质记账（沙箱 TEMP、WAL PANIC、归档卡死修复）；`.vitest` 已 ignore、`frontend/public/favicon.svg` 核对为自有图标保留入库；`D:\procurement-app_next` 已删；改动按七组提交完毕（07424c3 → 94c4090，共 8 个本地提交，**未推送**）；提交态完整回归退出码 0（14:56 实测）。
    - **附带修复 ✅**：C3 根因（预算列表排序 year+随机 uuid）修复；浏览器自检 C3/C9/A7 三处弱断言改按行（toast 先于 refetch 落地会假通过，实测踩到）；WAL 归档器自迁移起被旧 timeline 段+陈旧 `.ready` 卡死，已修复并恢复推进（`data/archive/premigration/` 存旧段，950 个积压 `.ready` 随 60s 超时逐步排干）。
    - **第 1 步 ✅ 完成（fbefaf2，12-03）**：import-linter 2.17 装通（默认索引直连会挂死，走清华源 + 离线 wheel 方案）；基线绿（182 文件/1066 依赖，domain 契约 KEPT）；必然违约样本探针 `scripts/import_linter_probe.py` PASS；lock 钉版 import-linter==2.17；CI 后端作业 mypy 后加 `lint-imports`；RUNBOOK 2.3.1 记录用法与 GBK 编码坑（INI 必须纯 ASCII）。
@@ -65,7 +69,7 @@
    - **批次 4 ✅ 完成（回归退出码 0，12-03）**：7 处裸露词表全部入约——sourcing 申请/报价 status、policy coverage status 与 deviation kind/level、Agent run response status、knowledge doc status；domain 补 `QuotationStatus`、`PolicyCoverageStatus`、`DeviationKind/Level`、`AgentRunStatus`、`KnowledgeDocStatus`，旧常量改枚举派生。前端 sourcing/policy/AgentRuns/Knowledge 对应类型改生成供给；Agent 工具行为、知识索引与审计范围未改。契约测试扩到 22 passed，专项 180 passed，完整回归退出码 0（12-03 20:05 实测）。
    - **批次 5 ✅ 完成（回归退出码 0，12-03）**：Auth / Chat 普通契约收口。`UserOut.roles` 改 8 值 `UserRole`，历史消息 `role` 改 `ChatMessageRole`，Ask 的 `agent_stop_reason` 收进实际 6 值词表，确认草稿响应 `status` 钉 `DRAFT`。`Account`、会话列表、历史消息和确认草稿响应改生成类型；SSE 继续走 `lib/sse.ts` + 流式读取，Auth Cookie、401 静默续期、原请求重放和流式停止行为不变。契约测试 26 passed，Auth/Chat/tokens 专项 86 passed，SSE/续期前端专项 20 passed，完整回归退出码 0（12-03 20:50 实测）。
 1. **阶段二已完成（2026-12-03）**：阻断解除 + 完整 14 步回归退出码 0；复盘见 [PROGRESS.md](PROGRESS.md)。
-2. 用户侧待办：按 [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md) 做人工判定（自动化证据已在 `browser-screenshots/焦点环/`）。
+2. ~~用户侧待办：焦点环人工判定~~ ✅ 已完成（2026-12-04，见清单第三节）。下一步为 Next.js 受控试点（工作台 + 合格供应商列表两页，独立分支/目录，范围与验收按 2026-12-04 用户指示），待用户明确启动。
 3. 提交基线：阶段一+二已分组提交（`07424c3` → `8f2f016`，12 个本地提交，**未推送**——推送等用户指示）。
 
 ## 五、运行与证据入口

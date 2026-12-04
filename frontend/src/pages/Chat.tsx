@@ -422,7 +422,7 @@ export default function Chat() {
                 }}
                 placeholder={EXAMPLE_QUESTIONS[0]}
                 maxLength={500}
-                className="max-h-48 min-h-[24px] w-full flex-1 resize-none bg-transparent text-sm leading-6 text-ink outline-none placeholder:text-faint"
+                className="max-h-48 min-h-[24px] w-full flex-1 resize-none bg-transparent text-sm leading-6 text-ink placeholder:text-faint"
               />
               {streaming ? (
                 <Button
