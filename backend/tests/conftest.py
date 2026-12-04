@@ -24,7 +24,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.database import SessionFactory
-from app.domain.permissions import ROLE_ADMIN, ROLE_REQUESTER
+from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE, ROLE_REQUESTER
 from app.infrastructure.records.audit import AuditLogRecord
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
 from app.infrastructure.records.purchase import (
@@ -324,16 +324,22 @@ async def rejection_world(user_factory, admin_client):
     assert budget_response.status_code in (200, 201), budget_response.text
     requester_account = await user_factory(roles=[ROLE_REQUESTER], department_id=uuid.UUID(department_id))
     manager_account = await user_factory(roles=['DEPT_MANAGER'], department_id=uuid.UUID(department_id))
+    finance_account = await user_factory(roles=[ROLE_FINANCE], department_id=None)
     requester = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
     manager = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
+    finance = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
     await login_as(requester, requester_account)
     await login_as(manager, manager_account)
+    await login_as(finance, finance_account)
 
-    async def make_no_dept(roles):
-        account = await user_factory(roles=roles, department_id=None)
+    async def make_user(roles, department_id=None):
+        account = await user_factory(roles=roles, department_id=department_id)
         client = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
         await login_as(client, account)
         return client, account
+
+    async def make_no_dept(roles):
+        return await make_user(roles, None)
 
     class _RejectionWorld:
         pass
@@ -346,6 +352,9 @@ async def rejection_world(user_factory, admin_client):
     w.department_id = department_id
     w.category_id = category_id
     w.make_no_dept = make_no_dept
+    w.make_user = make_user
+    w.finance = finance
+    w.finance_account = finance_account
     w.user_factory = user_factory
     w.admin = admin_client
 

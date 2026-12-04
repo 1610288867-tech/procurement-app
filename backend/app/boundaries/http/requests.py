@@ -464,6 +464,7 @@ async def replace_items(
     response_model=RequestOut,
     summary="提交（幂等）",
     responses={
+        403: {"description": "申请可见但不是当前用户自己的申请"},
         409: {"description": "版本过期 / 已在审批中 / 同键不同载荷"},
         422: {"description": "缺少幂等键，或申请不满足提交条件"},
     },
@@ -495,7 +496,10 @@ async def submit_request(
     "/{request_id}/withdraw",
     response_model=RequestOut,
     summary="撤回（幂等）",
-    responses={409: {"description": "版本过期 / 状态不允许撤回 / 同键不同载荷"}},
+    responses={
+        403: {"description": "申请可见但不是当前用户自己的申请"},
+        409: {"description": "版本过期 / 状态不允许撤回 / 同键不同载荷"},
+    },
 )
 async def withdraw_request(
     request_id: uuid.UUID,

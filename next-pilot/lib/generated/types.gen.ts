@@ -5968,6 +5968,10 @@ export type SubmitRequestApiV1RequestsRequestIdSubmitPostData = {
 
 export type SubmitRequestApiV1RequestsRequestIdSubmitPostErrors = {
     /**
+     * 申请可见但不是当前用户自己的申请
+     */
+    403: unknown;
+    /**
      * 版本过期 / 已在审批中 / 同键不同载荷
      */
     409: unknown;
@@ -6073,6 +6077,10 @@ export type WithdrawRequestApiV1RequestsRequestIdWithdrawPostData = {
 };
 
 export type WithdrawRequestApiV1RequestsRequestIdWithdrawPostErrors = {
+    /**
+     * 申请可见但不是当前用户自己的申请
+     */
+    403: unknown;
     /**
      * 版本过期 / 状态不允许撤回 / 同键不同载荷
      */

@@ -814,13 +814,25 @@ class PurchaseCoordinator(AttachmentOpsMixin):
         """一次状态推进的全部动作。
 
         顺序很讲究：
-          1. 先做**状态机检查**（转移合不合法）—— 不合法直接 409，别去动数据库
+          0. 先做**授权检查**（owner 校验）—— 可见但不是自己的申请直接 403：
+             提交/撤回是「处置自己的申请」，不是任何可见者的权力；
+          1. 再做**状态机检查**（转移合不合法）—— 不合法直接 409，别去动数据库
           2. 再做**业务前置检查**（明细、金额）—— 提交前的最后一道闸
           3. 最后才是条件更新；受影响行数为 0 = 版本过期或状态不对 → 409
+
+        2026-12-04 P1 修复：此前没有第 0 步，可见范围大的角色（如 FINANCE）
+        能提交/撤回**别人的**申请——预演 403、正式 200，两套语义分裂。
+        「_reload」的范围读取负责 404（范围外不暴露存在性），这里负责 403。
         """
         record = await self._reload(
             request_id, actor_id=actor_id, roles=roles, department_id=department_id
         )
+        if record.requester_id != actor_id:
+            raise BusinessError(
+                "只能操作自己提交的申请",
+                status_code=403,
+                code="FORBIDDEN",
+            )
         current = record.status
 
         if not can_transition(current, target.value):
@@ -1090,7 +1102,7 @@ class PurchaseCoordinator(AttachmentOpsMixin):
             actor_id=actor_id,
         )
 
-    async def _require_own_draft(
+    async def _require_visible_and_owned(
         self,
         *,
         request_id: uuid.UUID,
@@ -1098,10 +1110,11 @@ class PurchaseCoordinator(AttachmentOpsMixin):
         roles: Sequence[str],
         department_id: uuid.UUID | None,
     ) -> PurchaseRequestView:
-        """写草稿前的两道门：可见范围内（否则 404）+ 是自己的草稿（否则 403）。
+        """写操作共用的两道门：可见范围内（否则 404）+ 是自己的申请（否则 403）。
 
         "不是自己的"给 403 而不是 404：这张单子他**本来就看得见**
         （部门主管能看见本部门的单子），只是不许改 —— 两种语义要分清。
+        状态闸（是否 DRAFT / 是否审批中）由调用方叠加，这里不判状态。
         """
         scope = await self._scope_for(
             actor_id=actor_id, roles=roles, department_id=department_id
@@ -1117,6 +1130,23 @@ class PurchaseCoordinator(AttachmentOpsMixin):
                 status_code=403,
                 code="FORBIDDEN",
             )
+        return record
+
+    async def _require_own_draft(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+    ) -> PurchaseRequestView:
+        """写草稿前的三道门：可见范围（404）+ 本人（403）+ 草稿态（409）。"""
+        record = await self._require_visible_and_owned(
+            request_id=request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
         if record.status != RequestStatus.DRAFT.value:
             raise ConflictError(
                 f"只有草稿可以修改，当前状态是 {record.status}"
