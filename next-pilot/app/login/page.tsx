@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-// 登录是唯一的客户端交互：POST 到本应用域的 /api/auth/login（route handler
-// 原样转发 FastAPI 的 Set-Cookie），成功后浏览器拿到与 Vite 版同一份会话 Cookie。
+// 登录：POST /api/v1/auth/login 经统一代理转发 FastAPI。
+// 登录成功时 FastAPI 下发两条 Set-Cookie（access path=/ + refresh path=/api/v1/auth/refresh），
+// 代理用 headers.getSetCookie() 逐条转发，属性原样保留。
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -14,7 +15,7 @@ export default function LoginPage() {
     e.preventDefault();
     setBusy(true); setError("");
     const form = new FormData(e.currentTarget);
-    const res = await fetch("/api/auth/login", {
+    const res = await fetch("/api/v1/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: String(form.get("username") ?? ""), password: String(form.get("password") ?? "") }),

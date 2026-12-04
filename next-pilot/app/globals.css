@@ -22,3 +22,8 @@ td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
 input { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; }
 button { border: 0; border-radius: 8px; padding: 8px 16px; background: var(--primary); color: var(--primary-fg); font: inherit; cursor: pointer; }
 .error-box { border: 1px solid #e4b8ae; background: #f9efec; color: #a8503f; border-radius: 12px; padding: 14px 16px; }
+.linkbtn { background: transparent; color: inherit; padding: 4px 8px; opacity: 0.92; }
+.linkbtn:hover { text-decoration: underline; }
+.linkbtn.active { text-decoration: underline; }
+.account { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; }
+textarea, select { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: inherit; background: #fff; }

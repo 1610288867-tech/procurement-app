@@ -1,47 +1,76 @@
-# Next.js 受控试点（2026-12-04）
+# Next.js 试点 v2（2026-12-04 底盘再评估中）
 
-范围（用户圈定，仅两项）：**工作台 `/`** 与 **合格供应商列表 `/suppliers`**。
-独立于现有 React 工作树（`frontend/` 不动）；FastAPI 仍是权限、业务写入与事务的唯一权威。
+按用户 2026-12-04 计划，把本目录从「两页技术演示」升级为「可支撑迁移决策的对照实现」。
+冻结约束不变：`frontend/`、FastAPI、数据库、业务规则都不动；所有实验只在本目录与 `eval/` 进行。
+
+## 范围
+
+六条垂直切片（两栈同口径）：
+
+| 场景 | 路径 | 验证点 |
+| --- | --- | --- |
+| 登录/登出 | `/login` + 布局账号区 | 双 Cookie、续期、失效、登出清两张 |
+| 工作台 | `/` | 多查询聚合、分区失败隔离、角色差异（FINANCE/ADMIN 预算卡） |
+| 合格供应商 | `/suppliers` | 搜索 + 分页 + URL 状态 + 两种空结果（与 Vite 同 PAGE_SIZE=10） |
+| 申请详情 | `/requests/[id]` | 多分区（概要/明细/审批进度/附件/时间线）、404/403、长内容 |
+| 写操作 | `/requests/new` → 详情页提交 | 幂等键（一次动作一把、重试复用）、双击保护、401 续期、422/409 如实显示 |
+| 制度助手 | `/chat` | SSE meta/delta/step/done、停止（AbortController）、断流如实报错 |
+
+## 认证职责表（v2 核心）
+
+```
+浏览器 ──(同源 /api/v1/*)──▶ Next 代理 app/api/v1/[...path]/route.ts ──▶ FastAPI :8000（唯一权威）
+                              │ headers.getSetCookie() 逐条转发全部 Set-Cookie
+                              │ （login 两条 / refresh 一条 / logout 两条删除头，属性原样保留）
+```
+
+- **谁读 Cookie**：RSC（lib/api.ts）只读 access_token——refresh 的 `Path=/api/v1/auth/refresh`
+  使浏览器永远不会把它发给页面路由；RSC 拿不到、也不该拿到。
+- **谁刷新**：浏览器。refresh cookie 只在浏览器 POST `/api/v1/auth/refresh` 时携带；
+  因此 RSC/中间件都无法服务端续期（这是 Path 属性的安全价值，也是 RSC 模式的真实成本）。
+- **谁更新响应**：代理路由（getSetCookie 逐条 append，不合并、不丢属性）。
+- **谁重放**：RSC 401 → `components/renew-on-401.tsx` 触发 `lib/auth-client.ts` 的
+  `refreshOnce()` 单飞 → `router.refresh()` 让 RSC 带新 access 重放原请求；
+  客户端 fetch 由 `sendWithRenewal` 401 → 单飞续期 → 只重放一次；
+  并发的多个 401 共享同一次刷新，失败则如实进入"请重新登录"。
+
+## 已验证事实（2026-12-04，curl 级）
+
+| 检查 | 结果 |
+| --- | --- |
+| 经代理登录 | 200 + **两条** Set-Cookie（access path=/；refresh path=/api/v1/auth/refresh） |
+| /auth/me | 200，返回账号 JSON |
+| /auth/refresh | 200 + 一条新 access Set-Cookie；refresh cookie 确实只出现在这条路径 |
+| RSC 工作台 HTML | 含业务数据；`eyJhbGci`（JWT 前缀）0 次、`access_token` 字样 0 次 |
+| 经代理登出 | 204 + 两条删除头（Path 与下发一致）；登出后 /me 401 |
+| next build | ✓ 8 条动态路由；First Load JS 103–109 kB gzip |
+
+## 契约与同口径
+
+- 类型全部来自生成契约拷贝 `lib/generated/types.gen.ts`（源：`frontend/src/api/generated/types.gen.ts`，
+  由 CI 契约漂移门禁守护；两栈同一份类型，删除了试点手写的 `ReqItem`/`Supplier` 等）。
+- SSE 帧解析 `lib/sse.ts` 与 Vite 版逐字同源；金额换算仍只有 `lib/money.ts` 一处。
 
 ## 运行
 
 ```powershell
 cd next-pilot
-npm install            # npmmirror 已配为默认 registry
-npm run dev            # http://localhost:3000（后端需在 8000 运行）
-npm run build          # 产物与 First Load JS 用于对比
+npm install
+npm run dev          # http://localhost:3000（后端需在 8000 运行）
+npm run build && npm run start
 ```
 
-登录：admin / Dev-Passw0rd!（POST 经 app/api/auth/login/route.ts 原样转发 FastAPI 的 Set-Cookie）。
+## 待办（按用户计划顺序）
 
-## 必验项对应
+1. 浏览器功能矩阵（Playwright + 系统 Edge）：并发 401 单飞计数、RSC 续期重放、写操作幂等链、
+   403（可见但无权）/404（范围外）断言、SSE 停止与断流。——2026-12-04 按用户指示暂停，等新 skill。
+2. 功能/安全硬门槛核验（权限、幂等、SSE 语义、缓存隔离、既有测试通过）。
+3. 同口径性能实测：Vite 现状 / Vite 懒加载（`eval/vite-lazy`，仅 router 改 React.lazy+Suspense）/
+   Next（本目录）；冷热缓存、≥5 次中位数、浏览器证据。
+4. 迁移成本清单 → 决策报告（停止点 = 提交报告供审核，不开始迁移）。
 
-| 要求 | 落点 |
-| --- | --- |
-| App Router 嵌套路由 | app/layout.tsx → app/suppliers/page.tsx（根布局 + 页面段） |
-| Server Components | app/page.tsx、app/suppliers/page.tsx 均为 RSC，数据在服务端取 |
-| loading.tsx / error.tsx | app/ 与 app/suppliers/ 各一份 |
-| Metadata | 根 layout（title 模板）+ 页面级覆盖 |
-| 服务端读 FastAPI | lib/api.ts serverGet（cookies/headers 转发、no-store） |
-| 不建无意义转发层 | 读接口全部服务端直连；唯一转发点是登录 POST（Cookie 下发必需） |
-| 不引入 Prisma/Drizzle | 无 ORM；数据层只有 serverGet |
-| 不迁移 SSE/审批/付款/Agent/附件 | 未实现 |
+## 已知边界
 
-## 实测结论（2026-12-04，保留 Vite 主线）
-
-| 维度 | Next 试点 | Vite 现行 |
-| --- | --- | --- |
-| 客户端 JS | First Load JS 106 kB/页（gzip，共享 103 kB），两页均 ƒ 动态 SSR | 单包 540 kB raw / ≈170 kB gzip，任意路由全量前置加载 |
-| 首屏 | HTML 即含数据（SSR 直读 FastAPI），curl time_total 0.57–0.96 s | 空壳先渲染，数据等 JS 加载后再取（本机 JS 秒级到齐，感知差异小） |
-| 认证转发 | Cookie 由登录 route handler 原样下发；服务端读取带 Cookie 直连 | vite proxy + client.ts 的 401 静默续期重放（RSC 模式无对应物，需重设计——迁移成本主项） |
-| 测试 | 试点未建测试栈 | Vitest/Playwright/契约测试体系已成 |
-| 部署 | 需要 Node 运行时（或 standalone 产物 + 容器） | 静态 dist + 既有反代即可 |
-
-**决策：两页只读场景 Vite 已满足，Next 无明确收益 → 保留 Vite 主线，试点目录归档不迁移。**
-
-实测留痕：browser-screenshots/next-试点/（未登录/公开列表/搜索/登录后工作台截图）；功能断言：登录 Cookie 链路 ✓、供应商 14 行 ✓、搜索 002→2 行 ✓、工作台 PR-2026 数据 ✓、Metadata 标题模板 ✓。
-
-## 已知边界（对比结论见当轮报告）
-
-- 401 静默续期重放（frontend/src/api/client.ts）在 RSC 模式没有对应物：服务端读取遇 401 直接当未登录处理；若迁移需要重新设计（这是成本项，不是试点能白嫖的）。
-- 写操作、SSE、附件上传、Agent 流均不在试点内。
+- 附件上传进度条、Agent 会话管理完整 UI 不在试点内（详情页只列附件 + 下载链接）。
+- 登录失败限流：后端连错 5 次 429，验证脚本必须用正确口令。
+- `eval/vite-lazy` 的 npm 警告 allow-scripts（esbuild postinstall）不影响构建，已实测 `vite build` ✓。

@@ -5,6 +5,12 @@
 
 ## 一、当前专项
 
+**2026-12-04 下午底盘再评估进行中（用户直接下达，冻结 frontend/ 与后端；停止新增业务功能；Next 实验只在 next-pilot/ 与 eval/）。**
+- 已完成：next-pilot v2——统一 `/api/v1` 代理（`getSetCookie` 逐条转发多 Cookie）、浏览器单飞续期（`lib/auth-client.ts`）、RSC 401 恢复组件（RenewOn401）、六场景切片（工作台/供应商 URL 搜索分页/申请详情+幂等提交/新建草稿/制度助手 SSE/登录登出）、类型改由生成契约拷贝供给；curl 级认证链全绿（登录 2×Set-Cookie、续期 1×、登出 204 清 2、页面 HTML 无令牌泄漏、登出后 401）；`next build` ✓（First Load JS 103–109 kB gzip）。`eval/vite-lazy` 对照建成（仅 router 改 React.lazy+Suspense），`vite build` ✓（共享 97 kB gzip + 路由分块 2.5–66 kB）。设计与证据见 [next-pilot/README.md](next-pilot/README.md)。
+- 进行中（**按用户指示暂停，等用户带来的新 skill**）：浏览器功能矩阵验证（并发 401 单飞计数、RSC 续期重放、写操作幂等链、403/404、SSE 停止/断流）。Next 生产服务器在 :3000 后台运行（被回收时：`cd next-pilot && npm run start`；后端 8000 与 db 正常）。
+- 后续顺序：浏览器功能矩阵 → 功能/安全硬门槛 → 同口径性能实测（Vite 现状 / Vite 懒加载 / Next，冷热缓存 ≥5 次中位数）→ 迁移成本清单 → 决策报告（停止点 = 提交报告供审核，不开始迁移）。
+- 环境事实：本会话 DSH 的编辑类工具（tools.edit / ops_edit_file）结果负载会间歇性毒化 run_code 输出序列化（副作用已生效但整程序报 lossless JSON 失败）；已改用 write 全量替换 + 单独 bash 规避，记入决策报告附录。
+
 **2026-12-02 新计划执行中（用户直接下达）：不再扩张业务模块，按「自包含部署 → OpenAPI 契约 → 组件测试 → 协调者拆分 → 审批边界与全链路跟踪」推进，执行到阶段二完成。临时目录 D:\procurement-app_next。**
 
 **2026-12-04 用户指示的顺序：焦点环收口 → Next.js 试点决策 → 云端模型验证（有真实密钥才启动）→ 公网/运维按需 → 求职材料。焦点环已收口（见下）；**Next.js 受控试点已完成并归档（next-pilot/，工作台+合格供应商两页 RSC 直读 FastAPI，未登录/登录/搜索全链路实测，First Load JS 106 kB vs Vite 单包 ≈170 kB gzip；两页只读场景 Vite 已满足，无明确收益，按预设标准决策：保留 Vite 主线，试点不迁移）；云端模型验证仍待真实密钥；公网/运维按需；求职材料待技术试点收尾后集中完成。**
