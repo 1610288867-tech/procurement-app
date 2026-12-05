@@ -10,6 +10,9 @@
  * 转发 FastAPI），不再经过 Vite 代理。
  */
 
+/** 续期成功后广播的事件名：RSC 头部同步器（AuthRefreshSync）监听它刷新布局账号区。 */
+export const AUTH_RENEWED_EVENT = "auth-renewed";
+
 const AUTH_PATHS = new Set([
   "/api/v1/auth/login",
   "/api/v1/auth/refresh",
@@ -28,6 +31,10 @@ export function refreshOnce(): Promise<boolean> {
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
         });
+        if (res.ok && typeof window !== "undefined") {
+          // 客户端续期成功 → 通知 RSC 头部同步（没有这一步，账号区停留在旧渲染）
+          window.dispatchEvent(new Event(AUTH_RENEWED_EVENT));
+        }
         return res.ok;
       } catch {
         return false;

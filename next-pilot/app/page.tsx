@@ -30,9 +30,7 @@ export default async function Home() {
 
   const [requests, tasks, suppliers, ready, budgets] = await Promise.all([
     serverGet<RequestPageOut>("/api/v1/requests?limit=5"),
-    account
-      ? serverGet<TodoPageOut>("/api/v1/approvals/tasks?limit=5&offset=0")
-      : Promise.resolve(null),
+    serverGet<TodoPageOut>("/api/v1/approvals/tasks?limit=5&offset=0"),
     serverGet<SupplierOut[]>("/api/v1/suppliers"),
     serverGet<{ status: string; components?: Record<string, string> }>("/health/ready", { auth: false }),
     canSeeBudgets
@@ -72,7 +70,8 @@ export default async function Home() {
             </table>
           )
         ) : requests.unauthorized ? (
-          account ? <RenewOn401 /> : <p className="muted">登录后可见。</p>
+          // access 过期 ≠ 没有会话：一律进续期流程（失败态由 RenewOn401 引导重新登录）
+          <RenewOn401 />
         ) : (
           <p className="error-box">读取失败（{requests.status}）：{requests.error}</p>
         )}

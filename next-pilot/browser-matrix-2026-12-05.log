@@ -1,0 +1,36 @@
+浏览器功能矩阵验证（next-pilot v3，2026-12-05）——43/43 通过
+工具链：Playwright 1.65.2 + 系统 Edge headless；:3000 Next 生产构建 + :8000 FastAPI + Ollama 0.40.3
+脚本：next-pilot/scripts/browser-matrix.mjs（本轮重写：建单链改为纯 UI，不再用 API 辅助建单）
+
+v3 新增/变化：
+- 纯 UI 建单链：/requests/new 选品类 → 动态表单（purpose 必填，选品类后按需拉详情）→ 明细行（元→分）→
+  「创建草稿并保存明细」（两步提交与主线同口径）→ 详情页。
+- 详情页新增「明细编辑」：整表替换 PUT items（version 乐观锁），保存后 router.refresh 金额重算。
+- T2b 工作台 access 过期：各分区无条件进续期（RenewOn401），单飞 1 次、恢复渲染、无「登录后可见」死角。
+- T7 客户端续期后 RSC 头部自动刷新：AuthRefreshSync 监听 AUTH_RENEWED_EVENT → router.refresh，
+  不 reload 即可见登出按钮。
+- T9a owner 守卫转正：finance 提交他人草稿 → 403「只能操作自己提交的申请」（后端 eaf26bc 修复后）。
+- T6b SSE 停止后同会话继续：定性记录用例——当前行为在「正常继续」与「会话不存在（后端会话未落库，
+  主业务缺陷待修）」之间摇摆，取决于停止时机与后端落库时序；断言=必须有明确结果，绝不静默伪装完成。
+- T8 无部门账号：前端预检本地拦下并说清原因（不发请求）；后端 422 NO_DEPARTMENT 已有 curl/回归级证据。
+
+==== 最终运行输出（43/43）====
+PASS T1 登录/双 Cookie 属性保真/登出清理/me 401（6 项）
+PASS T2 RSC 401 单飞续期重放（3 项）
+PASS T2b 工作台过期恢复：单飞 1 次、头部恢复、无「登录后可见」死角（3 项）
+PASS T3/T3b 纯 UI 建单（动态表单 purpose+明细行）→ DRAFT → 金额 ¥1,000 重算 →
+     明细编辑改数量保存 200 → 金额 ¥2,000 重算（5 项）
+PASS T4 两标签提交 200/409 如实显示（4 项）
+PASS T5 提交遇 401 → 单飞续期 → 同幂等键重放 200（4 项）
+PASS T6 SSE 流式/停止/单次流请求 + T6b 停止后继续明确结果 + T6c EOF 未收尾报「正文不完整」（5 项）
+PASS T7 并发 401 单飞 1 次 + 头部免 reload 刷新（2 项）
+PASS T8 无部门预检如实提示且零请求（2 项）
+PASS T9a finance 提交他人草稿 403（owner 守卫）+ 403 如实显示（2 项）
+PASS T9b requester /budgets 403；T9c 范围外申请 404（2 项）
+PASS T10 登出 204 + 双 Cookie 清理（2 项）
+
+==== 主业务待修（定性证据，本轮未改后端）====
+SSE 停止后同会话继续：API 层复现（.tmp/sse_probe.py，2026-12-05）——
+meta 先回 session_id，客户端中止后该会话不在 /chat/sessions 列表；
+用该 session_id 再问 → error 帧「会话不存在：<id>」。会话持久化发生在流正常结束之后。
+修复方向：后端 chat 流在会话创建（meta 前后）即落库，abort 不回滚会话记录。

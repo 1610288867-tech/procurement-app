@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
 
+import { AuthRefreshSync } from "@/components/auth-refresh-sync";
 import { LogoutButton } from "@/components/logout-button";
 import { getAccount } from "@/lib/api";
 
@@ -16,6 +17,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="zh-CN">
       <body>
+        <AuthRefreshSync />
         <header>
           <strong>企业采购审批</strong>
           <span className="muted" style={{ color: "rgba(247,250,248,.7)", fontSize: 12 }}>Next 受控试点</span>

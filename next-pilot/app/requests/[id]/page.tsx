@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ItemsEditor } from "@/components/items-editor";
 import { RenewOn401 } from "@/components/renew-on-401";
 import { SubmitAction } from "@/components/submit-action";
 import { serverGet } from "@/lib/api";
@@ -65,10 +66,18 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
         {request.status === "DRAFT" && (
           <div style={{ marginTop: 10 }}>
             <SubmitAction requestId={request.id} version={request.version} />
+            <p className="muted" style={{ marginBottom: 0 }}>
+              先在下方「明细编辑」保存明细（金额会重算），再点提交。
+            </p>
           </div>
         )}
       </section>
 
+      {request.status === "DRAFT" && (
+        <ItemsEditor requestId={request.id} version={request.version} initialItems={items} />
+      )}
+
+      {request.status !== "DRAFT" && (
       <section className="card">
         <h2>明细（{items.length}）</h2>
         <table>
@@ -84,6 +93,7 @@ export default async function RequestDetailPage({ params }: { params: Promise<{ 
           </tbody>
         </table>
       </section>
+      )}
 
       <section className="card">
         <h2>审批进度</h2>
