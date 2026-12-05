@@ -10,6 +10,8 @@ from typing import Any
 from app.application.agent import AgentStep, run_agent
 from app.application.coordinators.auth import Principal
 from app.application.coordinators.knowledge._core import KnowledgeOpsCore
+from app.database import SessionFactory
+from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 from app.application.coordinators.knowledge._shared import (
     SMALLTALK_ANSWER,
     _seeded_sources,
@@ -408,13 +410,18 @@ class QAOpsMixin(KnowledgeOpsCore):
 
         # 阶段 11：每次请求按当前生效版本取 Prompt（评测可覆盖到 V2）。
         grounded_prompt = select_prompt("grounded_answer")
-        session = await self._ensure_session(
-            user_id=user_id, session_id=session_id, question=question
+        # 会话与用户问题的独立持久化边界（2026-12-05 P1）：get-or-create 会话
+        # （含归属校验）→ 取上一轮上下文 → 写用户问题，三步在独立事务里立即提交。
+        # 修复前它们随请求事务等到回答收尾才提交，客户端在流中途断开（停止/关页）
+        # 会整体回滚——meta 里刚发给前端的 session_id 在库里并不存在，前端拿它
+        # 继续提问就得到「会话不存在」。中止现在只回滚「回答」，未完成回答照旧
+        # 不会伪装成 done（前端语义不变）。rewrite 在 seed 内执行是有意的：
+        # 它取的「上一轮」必须早于本次问题入库（append 在 rewrite 之后）。
+        seeded = await self._persist_session_seed(
+            user_id=user_id, question=question, session_id=session_id
         )
-        # **先取上下文，再写当前问题**：改写要的是“上一轮”，不是这一轮。
-        rewritten = rewrite_retrieval_query(
-            question, await self._rewrite_context(session_id=session.id)
-        )
+        session = seeded["session"]
+        rewritten = seeded["rewritten"]
         retrieval_question = rewritten.query
         if rewritten.used_context:
             logger.info(
@@ -422,11 +429,6 @@ class QAOpsMixin(KnowledgeOpsCore):
                 rewritten.reason,
                 retrieval_question,
             )
-
-        seq = await self._knowledge.next_seq(session.id)
-        await self._knowledge.append_message(
-            session_id=session.id, role="USER", content=question, seq=seq
-        )
 
         # 检索耗时**把"算查询向量"也算进去**：真模型时这一步是检索的主要耗时
         # （一次 HTTP 往返 + 一次前向），不算进去的话
@@ -535,6 +537,40 @@ class QAOpsMixin(KnowledgeOpsCore):
             "prompt_version": grounded_prompt.version,
             "user_prompt": build_user_prompt(question, sources) if sources else "",
         }
+
+    async def _persist_session_seed(
+        self,
+        *,
+        user_id: uuid.UUID,
+        question: str,
+        session_id: uuid.UUID | None,
+    ) -> dict[str, Any]:
+        """会话与用户问题的独立持久化边界（2026-12-05 P1 修复）。
+
+        用独立事务重放「get-or-create 会话（含归属校验）→ 取上一轮上下文 →
+        写用户问题」并立即提交；请求事务此后只负责「回答」部分——客户端中止
+        回滚的只是回答，会话与用户问题已经可靠落库。
+
+        返回的 session 对象来自独立会话（expire_on_commit=False，不失效），
+        后续只读其 id 等已加载属性。
+        """
+        async with SessionFactory() as seed_session:
+            seed_repo = KnowledgeRepository(seed_session)
+            session = await self._ensure_session(
+                user_id=user_id,
+                session_id=session_id,
+                question=question,
+                repo=seed_repo,
+            )
+            rewritten = rewrite_retrieval_query(
+                question, await self._rewrite_context(session_id=session.id)
+            )
+            seq = await seed_repo.next_seq(session.id)
+            await seed_repo.append_message(
+                session_id=session.id, role="USER", content=question, seq=seq
+            )
+            await seed_session.commit()
+        return {"session": session, "rewritten": rewritten}
 
     def _reason(
         self, decision: Any, *, used_remote: bool, agent_ran: bool = False

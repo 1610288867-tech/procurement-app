@@ -39,5 +39,14 @@ export default defineConfig({
       // 所以这里要单独转发一次——否则前端调 /health/ready 会 404。
       "/health": { target: apiTarget, changeOrigin: true },
     },
+    // 生产构建的预览（vite preview）也要同一套代理：性能实测与验收打的是
+    // 构建产物而非 dev server，没有它 /api 在 preview 下就不通（2026-12-05 性能实测所需）。
+    preview: {
+      port: 4173,
+      proxy: {
+        "/api": { target: apiTarget, changeOrigin: true },
+        "/health": { target: apiTarget, changeOrigin: true },
+      },
+    },
   },
 });

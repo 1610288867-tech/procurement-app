@@ -84,18 +84,27 @@ class SessionsOpsMixin(KnowledgeOpsCore):
     # ------------------------------------------------------------------ 提问（核心）
 
     async def _ensure_session(
-        self, *, user_id: uuid.UUID, session_id: uuid.UUID | None, question: str
+        self,
+        *,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID | None,
+        question: str,
+        repo: Any | None = None,
     ) -> Any:
         """拿到会话；没给就新建一个，标题取问题的前若干字。
 
         会话**归属校验**在这里：给了别人的 session_id 一律 404，
         不能把问题追加到别人的会话里（那既是越权、也会把两个人的对话混在一起）。
+
+        「repo」参数（2026-12-05 P1）：允许在独立事务的仓储上重放同一套
+        get-or-create + 归属校验——qa 的会话种子持久化用它（缺省仍是请求事务）。
         """
+        repo = repo or self._knowledge
         if session_id is None:
-            return await self._knowledge.create_session(
+            return await repo.create_session(
                 user_id=user_id, title=question[:TITLE_LENGTH]
             )
-        session = await self._knowledge.get_session(session_id)
+        session = await repo.get_session(session_id)
         if session is None or session.user_id != user_id:
             raise NotFoundError(f"会话不存在：{session_id}")
         return session
