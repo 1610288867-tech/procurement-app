@@ -25,6 +25,7 @@
 | 查当前风险与验证边界 | `RISKS.md` |
 | 查阶段验收与复盘 | `PROGRESS.md` |
 | 追溯旧过程 | [docs/history/README.md](docs/history/README.md)，先搜索再读 |
+| Next 迁移判定依据 | [next-pilot/迁移决策报告-2026-12-05.md](next-pilot/迁移决策报告-2026-12-05.md)（保留 Vite+落地懒加载；性能实测与成本清单） |
 
 ## 三、专题文档与事实唯一来源
 
