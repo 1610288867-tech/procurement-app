@@ -9,34 +9,42 @@
  * **真正的权限由后端独立校验** —— 前端藏菜单拦不住 Postman。
  */
 
+import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router-dom";
 
 import RequireAuth from "./components/RequireAuth";
 import { BUDGET_ROLES, FULFILLMENT_ROLES } from "./lib/roles";
-import Chat from "./pages/Chat";
-import Home from "./pages/Home";
-import Login from "./pages/Login";
-import NotFound from "./pages/NotFound";
-import Fulfillment from "./pages/Fulfillment";
-import SupplierList from "./pages/SupplierList";
-import TaskDetail from "./pages/approver/TaskDetail";
-import TaskList from "./pages/approver/TaskList";
-import RequestDetail from "./pages/requester/RequestDetail";
-import RequestList from "./pages/requester/RequestList";
-import RequestNew from "./pages/requester/RequestNew";
-import AdminBudgets from "./pages/admin/Budgets";
-import AdminCategories from "./pages/admin/Categories";
-import AdminKnowledge from "./pages/admin/Knowledge";
-import AdminPolicyCoverage from "./pages/admin/PolicyCoverage";
-import AdminAgentRuns from "./pages/admin/AgentRuns";
-import AdminAuditLog from "./pages/admin/AuditLog";
-import AdminSuppliers from "./pages/admin/Suppliers";
-import AdminSupplierPerformance from "./pages/admin/SupplierPerformance";
-import BudgetBoard from "./pages/finance/BudgetBoard";
+
+const Home = lazy(() => import("./pages/Home"));
+const Login = lazy(() => import("./pages/Login"));
+const SupplierList = lazy(() => import("./pages/SupplierList"));
+const RequestList = lazy(() => import("./pages/requester/RequestList"));
+const RequestNew = lazy(() => import("./pages/requester/RequestNew"));
+const RequestDetail = lazy(() => import("./pages/requester/RequestDetail"));
+const TaskList = lazy(() => import("./pages/approver/TaskList"));
+const TaskDetail = lazy(() => import("./pages/approver/TaskDetail"));
+const BudgetBoard = lazy(() => import("./pages/finance/BudgetBoard"));
+const Fulfillment = lazy(() => import("./pages/Fulfillment"));
+const Chat = lazy(() => import("./pages/Chat"));
+const AdminKnowledge = lazy(() => import("./pages/admin/Knowledge"));
+const AdminSuppliers = lazy(() => import("./pages/admin/Suppliers"));
+const AdminCategories = lazy(() => import("./pages/admin/Categories"));
+const AdminBudgets = lazy(() => import("./pages/admin/Budgets"));
+const AdminPolicyCoverage = lazy(() => import("./pages/admin/PolicyCoverage"));
+const AdminAgentRuns = lazy(() => import("./pages/admin/AgentRuns"));
+const AdminAuditLog = lazy(() => import("./pages/admin/AuditLog"));
+const AdminSupplierPerformance = lazy(() => import("./pages/admin/SupplierPerformance"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+
+/** 分块加载期间的兜底：保持与骨架一致的占位高度即可。 */
+function RouteFallback() {
+  return <div style={{ padding: 24, color: "#64716b" }}>加载中…</div>;
+}
 
 export default function AppRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<RouteFallback />}>
+      <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/login" element={<Login />} />
 
@@ -214,6 +222,7 @@ export default function AppRoutes() {
       {/* 兜底：地址打错 / 链接过期时给一条回去的路。
           放在最后一行，React Router 按顺序匹配，前面的具体路径优先。 */}
       <Route path="*" element={<NotFound />} />
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

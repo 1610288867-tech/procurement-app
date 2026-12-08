@@ -1,11 +1,12 @@
 # NOW · 当前目标、进展、阻塞、下一步
 
 > 接续任务先读本文件，再按 [PROJECT_INDEX.md](PROJECT_INDEX.md) 定位。历史证据不在此堆积。
-> 最后更新：2026-12-04
+> 最后更新：2026-12-08
 
 ## 一、当前专项
 
-**2026-12-04 下午底盘再评估进行中（用户直接下达，冻结 frontend/ 与后端；停止新增业务功能；Next 实验只在 next-pilot/ 与 eval/）。**
+- **Vite 路由懒加载落地与 Next 决策收口 ✅（2026-12-08，用户直接下达）**：`eval/vite-lazy` 验证的 `React.lazy + Suspense` 改法已定点合入 [frontend/src/router.tsx](frontend/src/router.tsx)；20 个页面组件按路由拆分，路由路径、守卫、认证续期、SSE 和权限行为不变。生产构建主 JS 为 97.03 kB gzip，20 个路由 chunk 为 0.49–24.31 kB gzip。同环境静态路由基线与懒加载版各实测 5 次冷启动（Playwright 解压 body 口径）：工作台 627.2→364.7 KB（-41.9%），供应商 629.3→352.6 KB（-44.0%）。占位「加载中…」可见且加载后消失，直访 `/requests`、刷新和 375px 导航复测正常。**Next 决策正式定案：保留 Vite、不迁移；`next-pilot/` 只保留为 RSC 参考实现。完整 14 步回归退出码 0（2026-12-08 17:3x：1096 pytest、前端 tsc/Vitest/build、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁、清理干净）。**
+- 2026-12-04 底盘再评估与 2026-12-05 四步计划已收口；以下过程记录保留为验收依据。
 - 已完成：next-pilot v2——统一 `/api/v1` 代理（`getSetCookie` 逐条转发多 Cookie）、浏览器单飞续期（`lib/auth-client.ts`）、RSC 401 恢复组件（RenewOn401）、六场景切片（工作台/供应商 URL 搜索分页/申请详情+幂等提交/新建草稿/制度助手 SSE/登录登出）、类型改由生成契约拷贝供给；curl 级认证链全绿（登录 2×Set-Cookie、续期 1×、登出 204 清 2、页面 HTML 无令牌泄漏、登出后 401）；`next build` ✓（First Load JS 103–109 kB gzip）。`eval/vite-lazy` 对照建成（仅 router 改 React.lazy+Suspense），`vite build` ✓（共享 97 kB gzip + 路由分块 2.5–66 kB）。设计与证据见 [next-pilot/README.md](next-pilot/README.md)。
 - **浏览器功能矩阵验证 ✅（2026-12-04，42 项断言 39 通过；2 个 FAIL 为真实缺口记录，1 项为瞬态提示的实质等价判定）**：agent-browser 0.45.0 在本会话环境不可用（daemon 层 exit 126/静默挂起，含 --cdp 附着），按 README 原计划回落 Playwright 1.65.2 + 系统 Edge（frontend 既有依赖，无新增安装）。脚本 [browser-matrix.mjs](next-pilot/scripts/browser-matrix.mjs)，逐条证据 [browser-matrix-2026-12-04.log](next-pilot/browser-matrix-2026-12-04.log)。浏览器级实测通过：双 Cookie 属性保真（access path=/ httpOnly；refresh path=/api/v1/auth/refresh httpOnly）、登出 204 清两 Cookie 后 /me 401、RSC 分区 401 与客户端并发 401 均恰 1 次 /auth/refresh（单飞）、401 中提交→同幂等键重放成功、双击保护（第二击被拒、单次 POST）、两标签过期版本 409 如实显示、admin 无部门建单 422 如实显示、范围外申请 404、requester 读 /budgets 403、SSE 流式/停止（1 次流请求不重试）/done 帧前 EOF 报「正文不完整」。**实测发现（待确认，未改业务代码）**：① submit 无 owner 守卫——finance 可提交 requester 的草稿（200；对照 submission-preview 非本人 403）；② 试点建单表单不支持品类必填表单（purpose）与明细输入，纯 UI 产不出可提交草稿（有预算品类建单 422；无预算品类提交 422）；③ SSE 停止后会话失效——同会话再问报「会话不存在」（如实显示）；④ 客户端路径续期后 RSC 头部不刷新（登出按钮不可见，需手动刷新）；⑤ 工作台 access 过期不触发续期（account null 短路，无 RenewOn401）。Next 生产服务器仍在 :3000 后台运行（被回收时：`cd next-pilot && npm run start`；后端 8000 与 db 正常）。矩阵测试数据待清理审批：title 前缀「试点写操作验证-测试数据」共 22 张（12 张 IN_APPROVAL 含预算预留 ¥12,000、5 张带明细 DRAFT、7 张早期无明细 DRAFT），另 requester 名下 chat 会话含本次新增约 4 个；testdata_cleanup.py 现有前缀模式不覆盖，清理方式待用户确认。
 - **主业务提交/撤回授权修复 ✅（2026-12-04 P1，用户定性为非有意设计）**：`submit`/`withdraw` 此前经 _do_transition 只做可见范围读取 + 状态机检查，可见范围大的角色（FINANCE 等）可提交/撤回**他人**申请（浏览器矩阵实测 finance 200；预演 403、正式 200 语义分裂）。修复：_do_transition 第 0 步加 owner 校验（可见但非本人 403 FORBIDDEN；范围外仍 404 不暴露存在性），抽 _require_visible_and_owned 供 _require_own_draft 复用（404/403/DRAFT-409 三道门语义不变）。TDD 先行：新增 [test_submit_withdraw_authorization.py](backend/tests/test_submit_withdraw_authorization.py) 5 用例（finance 提交他人 403、范围外 404、本人 200、finance 撤回他人审批中 403、本人撤回精确释放预留到基线；拒绝路径 8 表行级快照含 approval_flows 一字不变）。契约：submit/withdraw 补 403 描述，openapi.json 重导出 + 前端生成 + next-pilot 拷贝同步。后端全量 1092 passed；Ruff（app/tests/scripts 口径）/Mypy/import-linter 全绿。**完整 14 步回归退出码 0（2026-12-04 19:1x 实测：1092 pytest、冒烟 19/19、探针 22/22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁、清理干净）**；接缝⑧首次因 LLM 抄错单号 flaky 失败，探针单跑 22/22 后整轮复跑即绿（模型非确定性，非代码缺陷）。
@@ -15,12 +16,12 @@
   ④ **缺口修复**：(a) SSE 停止后同会话继续——**定性为主业务缺陷**（API 层复现：meta 先回 session_id，客户端中止后会话未落库，再问报「会话不存在」；.tmp/sse_probe.py 证据；会话持久化在流正常结束之后），Vite/Next 同 API 同语义；按「本轮只改 next-pilot」边界未动后端，待用户授权单独修复；矩阵 T6b 以「明确结果、绝不静默伪装完成」记录（两轮分别观察到成功继续与会话不存在，行为随停止时机摇摆，佐证定性）。(b) 客户端续期后 RSC 头部同步：auth-client 续期成功 dispatch AUTH_RENEWED_EVENT，新增 [auth-refresh-sync.tsx](next-pilot/components/auth-refresh-sync.tsx) 监听后 router.refresh()——免 reload 恢复登出按钮（矩阵 T7 实测）。(c) 工作台 access 过期：tasks 请求无条件化、requests 分区 unauthorized 一律 RenewOn401（过期进续期、真无会话由失败态引导登录），矩阵 T2b 实测单飞 1 次、恢复渲染、无死角。
   ⑤ **硬门槛**：[browser-matrix.mjs](next-pilot/scripts/browser-matrix.mjs) 重写为 v3（纯 UI 建单，删除 API 辅助），**43/43 全绿**（原 41 项语义 + UI 完整链 + 金额重算 + 工作台恢复 + 头部刷新 + owner 403 转正 + SSE 定性）；证据 [browser-matrix-2026-12-05.log](next-pilot/browser-matrix-2026-12-05.log)。**完整 14 步回归退出码 0（2026-12-05 11:4x：1092 pytest、ruff+mypy、前端三件套、冒烟 19、探针 22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁、清理干净）**。矩阵测试数据按业务路径终结（撤回/丢弃），活跃 0、预留基线恢复；本轮 chat 会话 8 个存证 ID（后端无删除端点）。
 - **SSE 会话持久化边界修复 ✅（2026-12-05 P1，主业务）**：chat 流的「get-or-create 会话（含归属校验）→ 取上一轮上下文 → 写用户问题」三步从请求事务拆入独立事务立即提交（[_persist_session_seed](backend/app/application/coordinators/knowledge/qa.py)，[_ensure_session](backend/app/application/coordinators/knowledge/sessions.py) 参数化 repo）；客户端中止只回滚「回答」，meta 里发给前端的 session_id 从此真实存在。TDD：新增 [test_chat_session_persistence.py](backend/tests/test_chat_session_persistence.py) 4 用例（meta 时已入库/同会话继续不报错不重复建/跨用户拒绝/正常完成语义不变；ASGITransport 无法模拟中止回滚——中止语义由真服务 .tmp/sse_probe.py 端到端验证：中止后会话在列表、同会话再问 200 正常继续）。后端全量 1096 passed；Ruff/Mypy/import-linter 全绿；**完整 14 步回归退出码 0（2026-12-05 12:1x）**。Vite 与 Next 同受益（非 Next 成本项）。未完成回答不伪装 done 的前端语义不变。
-  - 后续顺序（用户 2026-12-05 四步计划）：① ~~SSE 会话持久化修复~~ ✅（a852f02）→ ② ~~同口径性能实测~~ ✅（[perf-2026-12-05.md](next-pilot/perf-2026-12-05.md)：可读时间同量级、Next LCP 系统性劣化、/api 请求数 8-11→0-1、传输与 Node 内存计入成本）→ ③ ~~迁移成本评估~~ ✅（复用/改写清单见报告§三）→ ④ ~~决策报告~~ ✅（[迁移决策报告-2026-12-05.md](next-pilot/迁移决策报告-2026-12-05.md)，提交 a8e1aba 供审核）。**结论：保留 Vite 主线并落地已验证的路由懒加载优化（落地动作待审核后执行），Next 不进入迁移候选、保留为 RSC 参考实现。**
+  - 后续顺序（用户 2026-12-05 四步计划）：① ~~SSE 会话持久化修复~~ ✅（a852f02）→ ② ~~同口径性能实测~~ ✅（[perf-2026-12-05.md](next-pilot/perf-2026-12-05.md)：可读时间同量级、Next LCP 系统性劣化、/api 请求数 8-11→0-1、传输与 Node 内存计入成本）→ ③ ~~迁移成本评估~~ ✅（复用/改写清单见报告§三）→ ④ ~~决策报告~~ ✅（[迁移决策报告-2026-12-05.md](next-pilot/迁移决策报告-2026-12-05.md)，a8e1aba；2026-12-08 已采纳）。**结论：保留 Vite 主线；已验证的路由懒加载优化已于 2026-12-08 落地；Next 不进入迁移候选、保留为 RSC 参考实现。**
 - 环境事实：本会话 DSH 的编辑类工具（tools.edit / ops_edit_file）结果负载会间歇性毒化 run_code 输出序列化（副作用已生效但整程序报 lossless JSON 失败）；已改用 write 全量替换 + 单独 bash 规避，记入决策报告附录。2026-12-04 补充：agent-browser 0.45.0 CLI 本体命令（--version/skills/session id）可用，但一切需要 daemon/浏览器的命令静默失败或挂起，`agent-browser … | head` 的管道会被其派生 daemon 继承导致外层等待假死——矩阵改用 Playwright + 系统 Edge；另 run_code 返回值里含 undefined 字段也会报 lossless JSON 失败（同日实测）。2026-12-04 晚补充：空闲约 1.5h 后全栈被回收（Docker Desktop/后端 8000/Next 3000/Ollama 全停）——dev-up.ps1 拉起 db（非正常关机后 healthy 需数分钟 WAL 恢复，轮询即绿）、uvicorn 手动起 8000、ollama.ps1 -Serve 脱离会话独立进程；回归前端构建的 esbuild 清 %TEMP% 被拒，按 RUNBOOK 以 TMP/TEMP/TMPDIR 重定向 .tmp\regression-tmp 解决；接缝⑧为 LLM 抄号非确定 flaky（探针单跑 22/22、整轮复跑即绿）。
 
 **2026-12-02 新计划执行中（用户直接下达）：不再扩张业务模块，按「自包含部署 → OpenAPI 契约 → 组件测试 → 协调者拆分 → 审批边界与全链路跟踪」推进，执行到阶段二完成。临时目录 D:\procurement-app_next。**
 
-**2026-12-04 用户指示的顺序：焦点环收口 → Next.js 试点决策 → 云端模型验证（有真实密钥才启动）→ 公网/运维按需 → 求职材料。焦点环已收口（见下）；**Next.js 受控试点已完成并归档（next-pilot/，工作台+合格供应商两页 RSC 直读 FastAPI，未登录/登录/搜索全链路实测，First Load JS 106 kB vs Vite 单包 ≈170 kB gzip；两页只读场景 Vite 已满足，无明确收益，按预设标准决策：保留 Vite 主线，试点不迁移）；云端模型验证仍待真实密钥；公网/运维按需；求职材料待技术试点收尾后集中完成。**
+**2026-12-04 用户指示的顺序：焦点环收口 → Next.js 试点决策 → 云端模型验证（有真实密钥才启动）→ 公网/运维按需 → 求职材料。焦点环与 Next.js 试点均已收口（见上）；主线保留 Vite 并已落地路由懒加载；云端模型验证仍待真实密钥；公网/运维按需；求职材料待后续集中完成。**
 
 **阶段一（交付与工程基础）已完成；2026-12-02 `回归验收.ps1` 完整 14 步退出码 0：**
 
@@ -61,7 +62,7 @@
 | 后端 / 前端源码 | 129 个 `.py` / 80 个 `.ts,.tsx`（前端含 11 个测试文件与生成契约目录），2026-12-02 复核 |
 | 数据表 / 迁移 | 33 张业务表 / 34 个迁移，head `d7a1c2e3f4b5` |
 | HTTP 接口 | 78 条路径 / 89 个操作 |
-| 最近完整 14 步回归 | **2026-12-03 契约批次 5 后：退出码 0**；后端 1087、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁 113 条通过、清理干净 |
+| 最近完整 14 步回归 | **2026-12-08 路由懒加载后：退出码 0**；后端 1096、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁 113 条通过、清理干净 |
 | 2026-12-01 分层复核 | 后端 unit 676 + integration 366 通过；Ruff/Mypy、前端 tsc、46 条 Vitest、Docker 生产构建通过 |
 | 2026-12-01 启动脚本复核 | 默认 `dev-up.ps1` 只起 db；停掉 api/web 容器后本机双端冷启动退出码 0；`/health/ready` 为 up。前端启动失败、8000/5173 被错误服务占用、db 停止均退出码 1；PowerShell 5.1 正常路径和 `启动-数据库.bat` 均退出码 0。未跑完整回归 |
 | 2026-12-02 前端改版复核 | 窄屏 21/21、浏览器 28/28、知识库实测 6/6 单独通过后，`回归验收.ps1` 完整 14 步退出码 0（冒烟 19/19、探针 22/22、AI 门禁 113 条 recall 0.95/mrr 0.90、清理干净）。同步改动：自检断言随账号区中文角色与侧栏 240px 更新（浏览器 A4/B1、窄屏 B7、m11 问句取 paragraphs[0]） |
@@ -82,7 +83,7 @@
    - **批次 4 ✅ 完成（回归退出码 0，12-03）**：7 处裸露词表全部入约——sourcing 申请/报价 status、policy coverage status 与 deviation kind/level、Agent run response status、knowledge doc status；domain 补 `QuotationStatus`、`PolicyCoverageStatus`、`DeviationKind/Level`、`AgentRunStatus`、`KnowledgeDocStatus`，旧常量改枚举派生。前端 sourcing/policy/AgentRuns/Knowledge 对应类型改生成供给；Agent 工具行为、知识索引与审计范围未改。契约测试扩到 22 passed，专项 180 passed，完整回归退出码 0（12-03 20:05 实测）。
    - **批次 5 ✅ 完成（回归退出码 0，12-03）**：Auth / Chat 普通契约收口。`UserOut.roles` 改 8 值 `UserRole`，历史消息 `role` 改 `ChatMessageRole`，Ask 的 `agent_stop_reason` 收进实际 6 值词表，确认草稿响应 `status` 钉 `DRAFT`。`Account`、会话列表、历史消息和确认草稿响应改生成类型；SSE 继续走 `lib/sse.ts` + 流式读取，Auth Cookie、401 静默续期、原请求重放和流式停止行为不变。契约测试 26 passed，Auth/Chat/tokens 专项 86 passed，SSE/续期前端专项 20 passed，完整回归退出码 0（12-03 20:50 实测）。
 1. **阶段二已完成（2026-12-03）**：阻断解除 + 完整 14 步回归退出码 0；复盘见 [PROGRESS.md](PROGRESS.md)。
-2. ~~用户侧待办：焦点环人工判定~~ ✅ 已完成（2026-12-04，见清单第三节）。下一步为 Next.js 受控试点（工作台 + 合格供应商列表两页，独立分支/目录，范围与验收按 2026-12-04 用户指示），待用户明确启动。
+2. ~~用户侧待办：焦点环人工判定~~ ✅ 已完成（2026-12-04，见清单第三节）。Next.js 受控试点与 Vite 路由懒加载也已收口（2026-12-08，见「一、当前专项」）。
 3. 提交基线：阶段一+二已分组提交（`07424c3` → `8f2f016`，12 个本地提交，**未推送**——推送等用户指示）。
 
 ## 五、运行与证据入口
