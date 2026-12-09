@@ -219,6 +219,24 @@ def _amount_thresholds(node: Any) -> set[int]:
     return out
 
 
+def amount_thresholds(*policies: Mapping[str, Any]) -> set[int]:
+    """供策略模拟等调用方复用的公开阈值收集入口。
+
+    只读取 `when`，不改策略；参数接受一或多份完整策略。
+    """
+    out: set[int] = set()
+    for policy in policies:
+        steps = policy.get("steps")
+        if isinstance(steps, (list, tuple)):
+            for step in steps:
+                if isinstance(step, Mapping):
+                    out |= _amount_thresholds(step.get("when"))
+        urgency = policy.get("urgency_extra_step")
+        if isinstance(urgency, Mapping):
+            out |= _amount_thresholds(urgency.get("when"))
+    return out
+
+
 def check_reachability(
     policy: Mapping[str, Any], *, urgency: str | None = None
 ) -> list[str]:
