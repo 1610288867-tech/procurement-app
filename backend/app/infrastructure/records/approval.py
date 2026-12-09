@@ -145,6 +145,9 @@ class ApprovalTaskRecord(Base):
     #: **可空**：历史单据、以及没在策略里绑定条款的步骤都是 NULL ——
     #: 存量数据不改，偏差报告只判定有锚点的那部分。
     clause_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 提交时命中的条款版本。NULL 只允许出现在本列启用前的历史数据；
+    #: 新提交绑定了 clause_key 时必须填版本，否则偏差归因会退回“猜现行版本”。
+    clause_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

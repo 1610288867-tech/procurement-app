@@ -657,6 +657,7 @@ class PurchaseCoordinator(AttachmentOpsMixin):
                             "mode": plan.step.mode,
                             "source": plan.step.source,
                             "clause_key": plan.step.clause_key,
+                            "clause_version": plan.step.clause_version,
                             "candidate_count": plan.candidate_count,
                             "planned_task_count": plan.planned_task_count,
                             "reason": (
@@ -841,9 +842,10 @@ class PurchaseCoordinator(AttachmentOpsMixin):
                 f"（可去的状态：{sorted(item.value for item in allowed_targets(current))}）"
             )
 
+        submission_items: Sequence[PurchaseItemView] = []
         if require_items:
-            items = await self._requests.list_items(request_id)
-            await self._validate_submission(record=record, items=items)
+            submission_items = await self._requests.list_items(request_id)
+            await self._validate_submission(record=record, items=submission_items)
 
         extra: dict[str, Any] = {}
         budget: Any = None
@@ -890,6 +892,31 @@ class PurchaseCoordinator(AttachmentOpsMixin):
         # 建链失败（例如某一级没人可审）会让整个事务回滚 —— 状态也一起退回去，
         # 不会留下"状态已进审批中、但没人能审"的卡死单据。
         if target is RequestStatus.IN_APPROVAL and self._approval is not None:
+            input_snapshot = {
+                "request_id": str(record.id),
+                "code": record.code,
+                "title": record.title,
+                "reason": record.reason,
+                "amount_fen": int(record.amount_total),
+                "urgency": record.urgency,
+                "framework_contract": False,
+                "department_id": str(record.department_id),
+                "category_id": str(record.category_id),
+                "requester_id": str(record.requester_id),
+                "form_data": dict(record.form_data or {}),
+                "needed_on": record.needed_on.isoformat() if record.needed_on else None,
+                "items": [
+                    {
+                        "name": item.name,
+                        "spec": item.spec,
+                        "quantity": int(item.quantity),
+                        "unit": item.unit,
+                        "unit_price_fen": int(item.unit_price),
+                        "amount_fen": int(item.amount),
+                    }
+                    for item in submission_items
+                ],
+            }
             await self._build_approval_chain(
                 request_id=request_id,
                 requester_id=record.requester_id,
@@ -898,6 +925,7 @@ class PurchaseCoordinator(AttachmentOpsMixin):
                 amount_fen=record.amount_total,
                 urgency=record.urgency,
                 actor_id=actor_id,
+                input_snapshot=input_snapshot,
             )
 
         # ---- M7：撤回时释放预留（驳回那条在审批模块，见 ApprovalCoordinator.reject）----
@@ -1078,6 +1106,7 @@ class PurchaseCoordinator(AttachmentOpsMixin):
         amount_fen: int,
         urgency: str,
         actor_id: uuid.UUID,
+        input_snapshot: Mapping[str, Any] | None = None,
     ) -> None:
         """读品类策略（连同版本号）→ 建链。
 
@@ -1100,6 +1129,7 @@ class PurchaseCoordinator(AttachmentOpsMixin):
             policy=policy,
             policy_version=category.version,
             actor_id=actor_id,
+            input_snapshot=input_snapshot,
         )
 
     async def _require_visible_and_owned(

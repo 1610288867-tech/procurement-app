@@ -1,6 +1,6 @@
 # ER 图与当前数据模型
 
-> 当前共 **33 张业务表**。本文维护表清单、关系和关键不变量；字段类型、默认值、索引和约束的实现事实以
+> 当前共 **34 张业务表**。本文维护表清单、关系和关键不变量；字段类型、默认值、索引和约束的实现事实以
 > `backend/app/infrastructure/records/` 与 `backend/migrations/versions/` 为准。
 > 22 表规划及早期实现进度见 [历史快照](history/ER-图-全文-2026-12-01.md)。
 > 最后更新：2026-12-01
@@ -24,6 +24,7 @@
 | 审批 | `approval_flows` | 审批实例、当前级、策略快照与策略版本 |
 |  | `approval_tasks` | 或签/会签任务、候选人、决定和意见 |
 |  | `clauses` | 条款来源、人工确认、可核查性和审批要求 |
+|  | `decision_records` | 提交时输入、策略、条款与输出审批链的追加式决策快照 |
 | 履约 | `quotations` | 报价单价、有效期、状态、定标理由和附件 |
 |  | `purchase_orders` | 订单快照、供应商、金额和承诺交期 |
 |  | `purchase_order_lines` | 独立订单明细快照 |
@@ -82,13 +83,17 @@ purchase_requests ──< approval_flows
                          └──< approval_tasks
                                 ├── step_order / role / mode
                                 ├── assignee_id / decided_by
-                                └── status / comment / version
+                                ├── status / comment / version
+                                └── clause_key / clause_version
+purchase_requests ──1── decision_records（提交事务写入）
 ```
 
 - 所有审批任务可在提交时建立，但只有 `step_order = current_step_order` 的当前级可处理。
 - `SINGLE` 表示该级任一合格人员处理；`ALL` 表示预分配的合格人员全部处理。
 - 提交人排除、部门范围和当前级判断都必须进入实际查询或条件更新。
 - 历史策略通过快照与版本复核，不用当前品类策略覆盖历史解释。
+- 新锚点按 `(clause_key, clause_version)` 归因；缺版本的存量锚点按证据不足单列。
+- `decision_records` 只追加和读取：保存输入、策略、命中条款和输出链；重放不读取现行策略，也没有任务、预算、事件或状态副作用。
 
 ## 四、预算与资金关系
 

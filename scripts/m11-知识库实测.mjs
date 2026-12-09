@@ -611,7 +611,7 @@ async function main() {
       // 收尾条件：按钮回到「提问」（这一轮真的结束了）且正文已经稳定 400ms。
       // 稳定性是防"最后一个 delta 与按钮复位撞在一起"时把正文截断。
       let stableSince = null;
-      while (Date.now() - started < 30000) {
+      while (Date.now() - started < 120000) {
         const last = samples[samples.length - 1];
         if (last && last.len > 0 && !last.pending) {
           if (stableSince === null) stableSince = Date.now();
@@ -853,7 +853,7 @@ async function main() {
         + " const last = turns[turns.length - 1];"
         + " return !!last && last.getAttribute('data-status') === 'done'; })()",
       "追问这一轮的 data-status 变成 done（服务端已落库）",
-      15000,
+      60000,
     );
 
     // 页面上：逐条核对三轮问答（第 1 轮必须还在，且正文非空）

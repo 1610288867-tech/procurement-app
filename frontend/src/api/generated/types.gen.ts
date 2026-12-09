@@ -247,6 +247,12 @@ export type ApprovalStepIn = {
      */
     clause_key?: string | null;
     /**
+     * Clause Version
+     *
+     * 提交时命中的条款版本；绑定 clause_key 的新策略必须携带
+     */
+    clause_version?: number | null;
+    /**
      * Mode
      *
      * SINGLE 或签 / ALL 会签
@@ -316,6 +322,10 @@ export type ApprovalStepPreviewOut = {
      * Clause Key
      */
     clause_key?: string | null;
+    /**
+     * Clause Version
+     */
+    clause_version?: number | null;
     /**
      * Mode
      */
@@ -1194,6 +1204,10 @@ export type CoverageRowOut = {
      */
     gaps?: Array<CoverageGapOut>;
     /**
+     * Mode
+     */
+    mode: 'EXACT' | 'PROBE' | 'NONE';
+    /**
      * Probed Fen
      */
     probed_fen?: Array<number>;
@@ -1214,6 +1228,89 @@ export type CoverageRowOut = {
      * Version
      */
     version: number;
+};
+
+/**
+ * DecisionDetailOut
+ */
+export type DecisionDetailOut = {
+    /**
+     * Actual Chain
+     */
+    actual_chain: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Clause Snapshots
+     */
+    clause_snapshots: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Current Chain
+     */
+    current_chain: Array<{
+        [key: string]: unknown;
+    }>;
+    divergence?: DecisionDivergenceOut | null;
+    /**
+     * Engine Version
+     */
+    engine_version: string;
+    /**
+     * Input Snapshot
+     */
+    input_snapshot: {
+        [key: string]: unknown;
+    };
+    /**
+     * Original Chain
+     */
+    original_chain: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Planned Chain
+     */
+    planned_chain: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Policy Snapshot
+     */
+    policy_snapshot: {
+        [key: string]: unknown;
+    };
+    /**
+     * Policy Version
+     */
+    policy_version: number;
+    /**
+     * Replay Compatibility
+     */
+    replay_compatibility: 'COMPATIBLE' | 'INCOMPATIBLE';
+    /**
+     * Request Id
+     */
+    request_id: string;
+};
+
+/**
+ * DecisionDivergenceOut
+ */
+export type DecisionDivergenceOut = {
+    /**
+     * Extra
+     */
+    extra?: Array<string>;
+    /**
+     * Missing
+     */
+    missing?: Array<string>;
 };
 
 /**
@@ -1257,6 +1354,48 @@ export type DecisionOut = {
      * Step Completed
      */
     step_completed?: boolean | null;
+};
+
+/**
+ * DecisionReplayOut
+ */
+export type DecisionReplayOut = {
+    /**
+     * Compatible
+     */
+    compatible: boolean;
+    /**
+     * Engine Version
+     */
+    engine_version: string;
+    /**
+     * Matches Original
+     */
+    matches_original?: boolean | null;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Original Chain
+     */
+    original_chain: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Replayed
+     */
+    replayed: boolean;
+    /**
+     * Replayed Chain
+     */
+    replayed_chain: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
+     * Request Id
+     */
+    request_id: string;
 };
 
 /**
@@ -1350,6 +1489,10 @@ export type DeviationLevel = 'ALERT' | 'INFO';
  */
 export type DeviationOut = {
     /**
+     * Actual Evaluated Requests
+     */
+    actual_evaluated_requests: number;
+    /**
      * Alert Count
      */
     alert_count: number;
@@ -1362,9 +1505,21 @@ export type DeviationOut = {
      */
     info_count: number;
     /**
+     * Match Count
+     */
+    match_count: number;
+    /**
      * Rows
      */
     rows: Array<DeviationRowOut>;
+    /**
+     * Unanchored Requests
+     */
+    unanchored_requests: number;
+    /**
+     * Unknown Anchor Pairs
+     */
+    unknown_anchor_pairs: number;
     /**
      * Unverifiable Pairs
      */
@@ -1379,6 +1534,10 @@ export type DeviationRowOut = {
      * Clause Key
      */
     clause_key: string;
+    /**
+     * Clause Version
+     */
+    clause_version: number;
     /**
      * Extra
      */
@@ -3054,6 +3213,10 @@ export type TaskOut = {
      * Clause Key
      */
     clause_key?: string | null;
+    /**
+     * Clause Version
+     */
+    clause_version?: number | null;
     /**
      * Comment
      */
@@ -5491,6 +5654,74 @@ export type ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponses = {
 };
 
 export type ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponse = ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponses[keyof ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponses];
+
+export type GetDecisionApiV1RequestsRequestIdDecisionGetData = {
+    body?: never;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/decision';
+};
+
+export type GetDecisionApiV1RequestsRequestIdDecisionGetErrors = {
+    /**
+     * 申请不可见，或还没有提交时决策记录
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetDecisionApiV1RequestsRequestIdDecisionGetError = GetDecisionApiV1RequestsRequestIdDecisionGetErrors[keyof GetDecisionApiV1RequestsRequestIdDecisionGetErrors];
+
+export type GetDecisionApiV1RequestsRequestIdDecisionGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DecisionDetailOut;
+};
+
+export type GetDecisionApiV1RequestsRequestIdDecisionGetResponse = GetDecisionApiV1RequestsRequestIdDecisionGetResponses[keyof GetDecisionApiV1RequestsRequestIdDecisionGetResponses];
+
+export type ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostData = {
+    body?: never;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/decision/replay';
+};
+
+export type ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostErrors = {
+    /**
+     * 申请不可见，或还没有提交时决策记录
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostError = ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostErrors[keyof ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostErrors];
+
+export type ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: DecisionReplayOut;
+};
+
+export type ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostResponse = ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostResponses[keyof ReplayDecisionApiV1RequestsRequestIdDecisionReplayPostResponses];
 
 export type DiscardRequestApiV1RequestsRequestIdDiscardPostData = {
     body: VersionIn;

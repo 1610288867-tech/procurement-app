@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -41,6 +42,7 @@ from app.domain.approval_engine import (
     exclude_requester,
     resolve_approval_chain,
 )
+from app.domain.decision import DECISION_ENGINE_VERSION, decision_output
 from app.domain.enums import (
     FLOW_APPROVED,
     FLOW_REJECTED,
@@ -55,6 +57,7 @@ from app.domain.events import APPROVAL_COMPLETED, APPROVAL_REJECTED
 from app.domain.org import descendant_ids, parent_map
 from app.domain.permissions import RequestScope, resolve_request_scope
 from app.errors import BusinessError, ConflictError, NotFoundError, PermissionDeniedError
+from app.infrastructure.repositories.decision_repo import DecisionRepository
 
 #: 需要"按申请人部门（含子部门）"解析候选人的角色。
 #: 其余角色（采购 / 财务 / GM）职责本身就跨部门，全局找人。
@@ -92,6 +95,8 @@ class ApprovalCoordinator:
         catalog: CatalogRepositoryPort,
         uow: UnitOfWork,
         budgets: BudgetLedgerPort | None = None,
+        clauses: Any | None = None,
+        decisions: DecisionRepository | None = None,
     ) -> None:
         self._approvals = approvals
         self._requests = requests
@@ -101,6 +106,8 @@ class ApprovalCoordinator:
         self._uow = uow
         # 预算账本（M7）：驳回要释放预留 —— 与"主单变 REJECTED"同一个事务。
         self._budgets = budgets
+        self._clauses = clauses
+        self._decisions = decisions
 
     # ================================================================ 建链（提交时）
 
@@ -116,6 +123,7 @@ class ApprovalCoordinator:
         policy: Mapping[str, Any],
         policy_version: int,
         actor_id: uuid.UUID,
+        input_snapshot: Mapping[str, Any] | None = None,
     ) -> tuple[Any, Sequence[ApprovalTaskView]]:
         """按策略算出审批链，建 1 条流 + N 条任务，并写事件。
 
@@ -123,6 +131,7 @@ class ApprovalCoordinator:
         （见 `PurchaseCoordinator.submit`）。任何一步失败都要整体回滚，
         否则会出现"状态已进审批中，但审批链没建出来"这种卡死的单子。
         """
+        historical_policy, clause_snapshots = await self._resolve_clause_history(policy)
         context = {
             "amount_fen": amount_fen,
             "urgency": urgency,
@@ -131,7 +140,7 @@ class ApprovalCoordinator:
             "category_id": str(category_id),
             "requester_id": str(requester_id),
         }
-        chain = resolve_approval_chain(policy, context)
+        chain = resolve_approval_chain(historical_policy, context)
         if not chain:
             raise BusinessError(
                 "这份审批策略算出的审批链为空（没有任何一级需要审批）",
@@ -149,12 +158,24 @@ class ApprovalCoordinator:
             request_id=request_id,
             # 建流时把"当前级"设成第一级 —— 从这一刻起它就是唯一事实来源
             current_step_order=chain[0].order,
-            policy_snapshot=dict(policy),
+            policy_snapshot=historical_policy,
             policy_version=policy_version,
         )
         tasks = await self._approvals.add_tasks(
             flow_id=flow.id, request_id=request_id, tasks=task_specs
         )
+
+        if self._decisions is not None:
+            await self._decisions.create(
+                request_id=request_id,
+                policy_version=policy_version,
+                engine_version=DECISION_ENGINE_VERSION,
+                input_snapshot=dict(input_snapshot or context),
+                policy_snapshot=historical_policy,
+                clause_snapshots=clause_snapshots,
+                output_chain=decision_output(chain),
+            )
+
         await self._events.append(
             request_id=request_id,
             event_type="APPROVAL_STARTED",
@@ -171,6 +192,91 @@ class ApprovalCoordinator:
             },
         )
         return flow, tasks
+
+    async def _resolve_clause_history(
+        self, policy: Mapping[str, Any]
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """把策略里的条款锚点补成 `(key, version)`，并保存条款原件。"""
+        if self._clauses is None:
+            return deepcopy(dict(policy)), []
+
+        anchors: set[tuple[str, int]] = set()
+        keyed_steps: list[dict[str, Any]] = []
+        for source in [*policy.get("steps", []), policy.get("urgency_extra_step")]:
+            if not isinstance(source, Mapping):
+                continue
+            clause_key = source.get("clause_key")
+            if not isinstance(clause_key, str) or not clause_key:
+                continue
+            version = source.get("clause_version")
+            if isinstance(version, int) and not isinstance(version, bool) and version > 0:
+                anchors.add((clause_key, version))
+                keyed_steps.append({**source, "clause_version": version})
+            else:
+                keyed_steps.append({**source, "clause_version": None})
+
+        snapshots_by_pair: dict[tuple[str, int], dict[str, Any]] = {}
+        active_by_key: dict[str, Any] = {}
+        if anchors:
+            for record in await self._clauses.list_for_anchors(sorted(anchors)):
+                snapshots_by_pair[(record.clause_key, record.version)] = self._clause_snapshot(record)
+        for record in await self._clauses.list_active():
+            active_by_key[record.clause_key] = record
+
+        enriched = deepcopy(dict(policy))
+        for source in keyed_steps:
+            key = str(source["clause_key"])
+            version = source.get("clause_version")
+            if version is None:
+                active = active_by_key.get(key)
+                if active is None:
+                    raise BusinessError(
+                        f"审批策略绑定的条款 {key} 在提交时没有生效版本",
+                        status_code=422,
+                        code="CLAUSE_ANCHOR_NOT_FOUND",
+                    )
+                version = int(active.version)
+            pair = (key, int(version))
+            if pair not in snapshots_by_pair:
+                raise BusinessError(
+                    f"审批策略绑定的条款 {key} 第 {version} 版不存在",
+                    status_code=422,
+                    code="CLAUSE_ANCHOR_NOT_FOUND",
+                )
+
+            for target in [*enriched.get("steps", [])]:
+                if isinstance(target, Mapping) and target.get("clause_key") == key:
+                    declared = target.get("clause_version")
+                    if declared is None:
+                        enriched_step = dict(target)
+                        enriched_step["clause_version"] = int(version)
+                        index = enriched["steps"].index(target)
+                        enriched["steps"][index] = enriched_step
+            urgency = enriched.get("urgency_extra_step")
+            if isinstance(urgency, Mapping) and urgency.get("clause_key") == key and urgency.get("clause_version") is None:
+                enriched["urgency_extra_step"] = {
+                    **urgency,
+                    "clause_version": int(version),
+                }
+
+        used = sorted({(key, int(version)) for source in keyed_steps for key, version in [
+            (str(source["clause_key"]), int(source["clause_version"]))
+        ] if source.get("clause_version") is not None})
+        return enriched, [snapshots_by_pair[pair] for pair in used]
+
+    @staticmethod
+    def _clause_snapshot(record: Any) -> dict[str, Any]:
+        return {
+            "clause_id": str(record.id),
+            "clause_key": str(record.clause_key),
+            "version": int(record.version),
+            "requirement": record.requirement,
+            "source_quote": record.source_quote,
+            "condition": dict(record.condition or {}),
+            "required_roles": [str(role) for role in (record.required_roles or [])],
+            "effective_from": record.effective_from.isoformat(),
+            "effective_to": record.effective_to.isoformat() if record.effective_to else None,
+        }
 
     async def plan_chain(
         self,
@@ -279,6 +385,7 @@ class ApprovalCoordinator:
                         "mode": MODE_ALL,
                         "assignee_id": candidate.id,
                         "clause_key": step.clause_key,
+                        "clause_version": step.clause_version,
                     }
                     for candidate in candidates
                 ]
@@ -297,6 +404,7 @@ class ApprovalCoordinator:
                         "mode": MODE_SINGLE,
                         "assignee_id": None,
                         "clause_key": step.clause_key,
+                        "clause_version": step.clause_version,
                     }
                 ]
                 planned.append(

@@ -23,6 +23,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.application.coordinators.decision import DecisionCoordinator
 from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import PurchaseRequestView
@@ -34,9 +35,11 @@ from app.domain.enums import RequestStatus
 from app.errors import BusinessError
 from app.infrastructure.image_probe import decode_image
 from app.infrastructure.object_store import LocalObjectStore
+from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.attachment_repo import AttachmentRepository
 from app.infrastructure.repositories.budget_repo import BudgetRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
+from app.infrastructure.repositories.decision_repo import DecisionRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.infrastructure.runtime import new_session as runtime_new_session
@@ -105,6 +108,16 @@ async def idempotency_key(
             code="IDEMPOTENCY_KEY_TOO_LONG",
         )
     return x_idempotency_key
+
+
+def decision_coordinator(session: SessionDep) -> DecisionCoordinator:
+    """决策详情/重放和申请详情使用同一张主表与同一套可见范围。"""
+    return DecisionCoordinator(
+        requests=PurchaseRepository(session),
+        catalog=CatalogRepository(session),
+        decisions=DecisionRepository(session),
+        approvals=ApprovalRepository(session),
+    )
 
 
 IdempotencyKey = Annotated[str, Depends(idempotency_key)]
@@ -248,6 +261,7 @@ class ApprovalStepPreviewOut(BaseModel):
     mode: Literal["SINGLE", "ALL"]
     source: Literal["POLICY", "URGENCY"]
     clause_key: str | None = None
+    clause_version: int | None = None
     candidate_count: int
     planned_task_count: int
     reason: str
@@ -273,6 +287,48 @@ class SubmissionPreviewOut(BaseModel):
     approval_steps: list[ApprovalStepPreviewOut]
     budget: BudgetPreviewOut | None = None
     issues: list[SubmissionIssueOut]
+
+
+class DecisionStepOut(BaseModel):
+    order: int
+    role: str
+    mode: str
+    source: str | None = None
+    status: str | None = None
+    clause_key: str | None = None
+    clause_version: int | None = None
+
+
+class DecisionDivergenceOut(BaseModel):
+    missing: list[str] = Field(default_factory=list)
+    extra: list[str] = Field(default_factory=list)
+
+
+class DecisionDetailOut(BaseModel):
+    request_id: uuid.UUID
+    policy_version: int
+    engine_version: str
+    input_snapshot: dict[str, Any]
+    policy_snapshot: dict[str, Any]
+    clause_snapshots: list[dict[str, Any]]
+    original_chain: list[dict[str, Any]]
+    planned_chain: list[dict[str, Any]]
+    current_chain: list[dict[str, Any]]
+    actual_chain: list[dict[str, Any]]
+    divergence: DecisionDivergenceOut | None = None
+    replay_compatibility: Literal["COMPATIBLE", "INCOMPATIBLE"]
+    created_at: datetime
+
+
+class DecisionReplayOut(BaseModel):
+    request_id: uuid.UUID
+    engine_version: str
+    compatible: bool
+    replayed: bool
+    matches_original: bool | None = None
+    original_chain: list[dict[str, Any]]
+    replayed_chain: list[dict[str, Any]]
+    message: str
 
 
 class TimelineOut(BaseModel):
@@ -402,6 +458,44 @@ async def submission_preview(
         roles=user.roles,
     )
     return SubmissionPreviewOut.model_validate(body)
+
+
+@router.get(
+    "/{request_id}/decision",
+    response_model=DecisionDetailOut,
+    summary="提交时决策详情（只读）",
+    responses={404: {"description": "申请不可见，或还没有提交时决策记录"}},
+)
+async def get_decision(
+    request_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> DecisionDetailOut:
+    """展示提交时的输入、策略、条款与输出快照，以及当前计划/实际轨迹。"""
+    body = await decision_coordinator(session).detail(
+        request_id,
+        actor_id=user.id,
+        roles=list(user.roles),
+        department_id=user.department_id,
+    )
+    return DecisionDetailOut.model_validate(body)
+
+
+@router.post(
+    "/{request_id}/decision/replay",
+    response_model=DecisionReplayOut,
+    summary="只读重放提交时决策（零副作用）",
+    responses={404: {"description": "申请不可见，或还没有提交时决策记录"}},
+)
+async def replay_decision(
+    request_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> DecisionReplayOut:
+    """只用历史快照重放；引擎不兼容时明确返回 VIEW_ONLY，不伪装重放成功。"""
+    body = await decision_coordinator(session).replay(
+        request_id,
+        actor_id=user.id,
+        roles=list(user.roles),
+        department_id=user.department_id,
+    )
+    return DecisionReplayOut.model_validate(body)
 
 
 @router.patch(

@@ -36,6 +36,7 @@ spec = app.openapi()
 OUT.write_text(
     json.dumps(spec, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
     encoding="utf-8",
+    newline="\n",
 )
 print(f"已导出 OpenAPI：{OUT}")
 print(f"路径 {len(spec.get('paths', {}))} 条 / 操作 "

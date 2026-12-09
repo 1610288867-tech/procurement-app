@@ -52,6 +52,13 @@ const STATUS_STYLE: Record<
   IMPLEMENTED: { label: "已实现", tone: "success" },
 };
 
+/** 核查强度也必须显式：EXACT 是穷尽结论，PROBE 是弱结论，NONE 是没查。 */
+const MODE_LABEL: Record<string, string> = {
+  EXACT: "精确阈值",
+  PROBE: "弱探测",
+  NONE: "未核查",
+};
+
 /** 分 → 元；`probed_fen` 是给人看的证据，不该逼他自己除以 100。
  *  换算只走 `lib/money.ts`（项目里唯一允许做单位换算的地方）。 */
 function yuan(fen: number): string {
@@ -153,6 +160,11 @@ export default function AdminPolicyCoverage() {
                         </Cell>
                         <Cell>
                           <Badge tone={style.tone}>{style.label}</Badge>
+                          <span className="ml-1 inline-block align-middle">
+                            <Badge tone={row.mode === "EXACT" ? "success" : "neutral"}>
+                              {MODE_LABEL[row.mode] ?? row.mode}
+                            </Badge>
+                          </span>
                         </Cell>
                         <Cell className="max-w-md">
                           <span className="block">{row.requirement || "—"}</span>

@@ -264,6 +264,14 @@ def validate_policy(policy: Mapping[str, Any]) -> list[str]:
             if isinstance(number, float):
                 problems.append(f"阈值 {number} 是浮点数；金额一律整数「分」")
 
+        if step.get("clause_key") is not None:
+            version = step.get("clause_version")
+            if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+                problems.append(
+                    f"order={order!r} 绑定了 clause_key，但 clause_version "
+                    "不是正整数；历史条款无法按版本核查"
+                )
+
         if is_zero_amount_fallback(when):
             has_fallback = True
 

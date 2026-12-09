@@ -84,7 +84,7 @@ class ApprovalRepository:
         而"现在轮到谁"由流的 `current_step_order` 单独表达 —— 见 `domain/enums.py`
         里"任务状态刻意没有 WAITING"的说明。
 
-        `tasks` 每项：`step_order / role / mode / assignee_id / clause_key`。
+        `tasks` 每项：`step_order / role / mode / assignee_id / clause_key / clause_version`。
         `assignee_id` 只有会签会预分配；或签留 NULL（谁先认领谁审）。
         `clause_key` 可缺省（策略没绑条款时就是 NULL）。
         """
@@ -99,6 +99,7 @@ class ApprovalRepository:
                 status=TASK_PENDING,
                 assignee_id=item.get("assignee_id"),
                 clause_key=item.get("clause_key"),
+                clause_version=item.get("clause_version"),
             )
             self.session.add(record)
             records.append(record)
@@ -527,6 +528,7 @@ class ApprovalRepository:
             select(
                 ApprovalTaskRecord.request_id.label("request_id"),
                 ApprovalTaskRecord.clause_key.label("clause_key"),
+                ApprovalTaskRecord.clause_version.label("clause_version"),
             )
             .where(ApprovalTaskRecord.clause_key.is_not(None))
             .distinct()
@@ -540,6 +542,7 @@ class ApprovalRepository:
                 PurchaseRequestRecord.status,
                 ApprovalFlowRecord.status,
                 anchor.c.clause_key,
+                anchor.c.clause_version,
                 ApprovalTaskRecord.role,
                 ApprovalTaskRecord.status,
             )
@@ -562,11 +565,29 @@ class ApprovalRepository:
                     "request_status": row[3],
                     "flow_status": row[4],
                     "clause_key": row[5],
-                    "role": row[6],
-                    "task_status": row[7],
+                    "clause_version": row[6],
+                    "role": row[7],
+                    "task_status": row[8],
                 }
             )
         return rows
+
+    async def count_unanchored_requests(self) -> int:
+        """没有条款锚点的审批流数量；0 不代表合规，只代表无可归因证据。"""
+        anchored = (
+            select(ApprovalTaskRecord.request_id)
+            .where(ApprovalTaskRecord.clause_key.is_not(None))
+            .distinct()
+            .subquery("anchored")
+        )
+        statement = (
+            select(func.count())
+            .select_from(ApprovalFlowRecord)
+            .where(
+                ApprovalFlowRecord.request_id.not_in(select(anchored.c.request_id))
+            )
+        )
+        return int((await self.session.scalar(statement)) or 0)
 
 
 __all__ = ["ApprovalRepository", "MODE_ALL", "TASK_APPROVED", "TASK_REJECTED"]

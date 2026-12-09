@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -39,6 +39,8 @@ router = APIRouter(
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
+ClauseCheckMode = Literal["EXACT", "PROBE", "NONE"]
+
 
 def policy_audit_coordinator(session: AsyncSession) -> PolicyAuditCoordinator:
     return PolicyAuditCoordinator(
@@ -61,6 +63,8 @@ class CoverageGapOut(BaseModel):
 
 class CoverageRowOut(BaseModel):
     clause_key: str
+    #: EXACT（条款阈值穷尽探测）/ PROBE（固定探针弱结论）/ NONE（不可核查）
+    mode: ClauseCheckMode
     version: int
     requirement: str
     source_quote: str
@@ -88,6 +92,7 @@ class DeviationRowOut(BaseModel):
     request_code: str
     request_title: str
     clause_key: str
+    clause_version: int
     #: MISSING / EXTRA
     kind: DeviationKind
     #: ALERT / INFO
@@ -103,6 +108,10 @@ class DeviationOut(BaseModel):
     alert_count: int
     info_count: int
     anchored_requests: int
+    actual_evaluated_requests: int
+    match_count: int
+    unknown_anchor_pairs: int
+    unanchored_requests: int
     unverifiable_pairs: int
 
 
@@ -159,6 +168,7 @@ def _coverage_out(rows: list[CoverageRow]) -> CoverageOut:
         rows=[
             CoverageRowOut(
                 clause_key=row.clause_key,
+                mode=cast(ClauseCheckMode, row.mode),
                 version=row.version,
                 requirement=row.requirement,
                 source_quote=row.source_quote,
@@ -184,6 +194,10 @@ def _deviation_out(report: DeviationReport) -> DeviationOut:
         alert_count=report.alert_count,
         info_count=report.info_count,
         anchored_requests=report.anchored_requests,
+        actual_evaluated_requests=report.actual_evaluated_requests,
+        match_count=report.match_count,
+        unknown_anchor_pairs=report.unknown_anchor_pairs,
+        unanchored_requests=report.unanchored_requests,
         unverifiable_pairs=report.unverifiable_pairs,
     )
 

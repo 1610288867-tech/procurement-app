@@ -81,6 +81,11 @@ class ApprovalStepIn(BaseModel):
         description="这一级在落实哪一条制度条款（可选）。形状由服务端再校验："
         "大写字母数字分段、用 - 连接，如 EMERGENCY-PURCHASE-3.2",
     )
+    clause_version: int | None = Field(
+        default=None,
+        ge=1,
+        description="提交时命中的条款版本；绑定 clause_key 的新策略必须携带",
+    )
 
 
 class ApprovalPolicyIn(BaseModel):

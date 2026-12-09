@@ -36,6 +36,8 @@ from app.domain.enums import RequestStatus
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.budget_repo import BudgetRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
+from app.infrastructure.repositories.clause_repo import ClauseRepository
+from app.infrastructure.repositories.decision_repo import DecisionRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.infrastructure.repositories.user_repo import UserRepository
@@ -62,6 +64,8 @@ def approval_coordinator(session: SessionDep) -> ApprovalCoordinator:
         catalog=CatalogRepository(session),
         uow=session,
         budgets=BudgetRepository(session),
+        clauses=ClauseRepository(session),
+        decisions=DecisionRepository(session),
     )
 
 
@@ -105,6 +109,7 @@ class TaskOut(BaseModel):
     version: int
     created_at: datetime
     clause_key: str | None = None
+    clause_version: int | None = None
 
 
 class RequestSummaryOut(BaseModel):
@@ -224,11 +229,12 @@ async def list_tasks(
     "/tasks/{task_id}",
     response_model=TaskDetailOut,
     summary="任务详情（含申请与审批链全貌）",
-    responses={403: {"description": "不是当前级，或不是分配给您"}, 404: {"description": "任务不存在"}},
+    responses={
+        403: {"description": "不是当前级，或不是分配给您"},
+        404: {"description": "任务不存在"},
+    },
 )
-async def get_task(
-    task_id: uuid.UUID, user: CurrentUser, session: SessionDep
-) -> TaskDetailOut:
+async def get_task(task_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> TaskDetailOut:
     task, request, category, steps = await approval_coordinator(session).get_task_detail(
         task_id=task_id,
         actor_id=user.id,
@@ -324,9 +330,7 @@ async def reject_task(
     summary="审批链进度（申请人也能看）",
     responses={404: {"description": "申请不可见，或还没有审批流"}},
 )
-async def get_flow(
-    request_id: uuid.UUID, user: CurrentUser, session: SessionDep
-) -> FlowOut:
+async def get_flow(request_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> FlowOut:
     """审批链进度。
 
     先按**申请的可见范围**校验一次（看不见就 404），再读审批流 ——
@@ -339,9 +343,7 @@ async def get_flow(
         requests=PurchaseRepository(session),
         events=RequestEventRepository(session),
         catalog=CatalogRepository(session),
-        idempotency=IdempotencyCoordinator(
-            claim_session_factory=SessionFactory, session=session
-        ),
+        idempotency=IdempotencyCoordinator(claim_session_factory=SessionFactory, session=session),
         uow=session,
         budgets=BudgetRepository(session),
         new_session=runtime_new_session,

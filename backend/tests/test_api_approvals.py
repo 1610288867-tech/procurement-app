@@ -157,6 +157,13 @@ class World:
                     )
                 )
             if self.actors:
+                # 断言失败可能发生在 `_submit` 把 request_id 收进 self.requests 之前；
+                # 这里按本用例新造的申请人兜底清理，避免品类删除被孤儿草稿卡住。
+                await session.execute(
+                    delete(PurchaseRequestRecord).where(
+                        PurchaseRequestRecord.requester_id.in_(self.actors)
+                    )
+                )
                 await session.execute(
                     delete(IdempotencyRecord).where(
                         IdempotencyRecord.actor_id.in_(self.actors)

@@ -73,7 +73,9 @@ def check(ok: bool, title: str, evidence: str = "") -> None:
 
 
 def client() -> httpx.Client:
-    return httpx.Client(base_url=BASE, timeout=20.0)
+    # Ollama + CUDA 的 Agent 响应会随缓存/显存波动（实测超过 60 秒）。
+    # 探针对齐应用自身的 180 秒熔断总限，只放宽读等待，不放宽业务断言。
+    return httpx.Client(base_url=BASE, timeout=180.0)
 
 
 def _run_db(coro_factory: Any) -> Any:

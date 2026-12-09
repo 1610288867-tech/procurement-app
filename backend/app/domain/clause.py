@@ -147,6 +147,8 @@ class ClauseSpec:
 
     #: 对外的**稳定标识**（`EMERGENCY-PURCHASE-3.2`）。四个环节用的都是它。
     clause_key: str
+    #: 历史核查必须匹配的版本；0 表示没有版本证据，不得当现行版用。
+    version: int = 0
     #: 条款要求哪些角色参与审批。空 = 不可机械核查。
     required_roles: tuple[str, ...] = ()
     #: 适用条件，形状与 `approval_policy.steps[].when` **完全一致**。
@@ -214,6 +216,7 @@ class CoverageItem:
     """一条条款在全部现行策略上的覆盖结论（对应接口里的一行）。"""
 
     clause_key: str
+    mode: str
     status: str
     #: `UNVERIFIABLE` 时必须给出**为什么查不了**（`PROBLEM_*` 的 detail 原文）。
     reason: str | None = None
@@ -515,6 +518,7 @@ def classify_coverage(
     if not policies:
         return CoverageItem(
             clause_key=clause.clause_key,
+            mode=MODE_NONE,
             status=COVERAGE_UNVERIFIABLE,
             reason="库里还没有任何品类的审批策略可比对 —— 这不等于制度已经落到位",
         )
@@ -529,6 +533,7 @@ def classify_coverage(
             # 与拿哪条策略去比无关，遇到第一个就可以定论。
             return CoverageItem(
                 clause_key=clause.clause_key,
+                mode=check.mode,
                 status=COVERAGE_UNVERIFIABLE,
                 reason=(
                     "；".join(problem.detail for problem in check.problems)
@@ -546,6 +551,7 @@ def classify_coverage(
 
     return CoverageItem(
         clause_key=clause.clause_key,
+        mode=check.mode,
         status=COVERAGE_GAP if gaps else COVERAGE_IMPLEMENTED,
         probed_fen=tuple(sorted(probed)),
         gaps=tuple(gaps),

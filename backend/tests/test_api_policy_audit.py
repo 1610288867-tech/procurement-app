@@ -198,7 +198,7 @@ async def test_coverage_matrix_three_classes(
 async def test_submit_fills_clause_key_from_policy_step(
     world: World, admin_client: AsyncClient
 ) -> None:
-    bound = _key("STEP")
+    bound = await _make_clause(key=_key("STEP"), required_roles=["DEPT_MANAGER"])
     await _patch_policy(
         admin_client,
         world.category["id"],
@@ -209,7 +209,8 @@ async def test_submit_fills_clause_key_from_policy_step(
                     "role": "DEPT_MANAGER",
                     "mode": "SINGLE",
                     "when": {"gte": ["amount_fen", 0]},
-                    "clause_key": bound,
+                    "clause_key": bound.clause_key,
+                    "clause_version": bound.version,
                 },
                 {"order": 20, "role": "DEPT_HEAD", "mode": "SINGLE", "when": {"gte": ["amount_fen", 100_000]}},
             ],
@@ -227,7 +228,7 @@ async def test_submit_fills_clause_key_from_policy_step(
 
     by_order = {row[0]: row for row in tasks}
     # 绑了条款的那一级带上锚点；没绑的**保持 NULL**（历史行为不变）
-    assert by_order[10][2] == bound
+    assert by_order[10][2] == bound.clause_key
     assert by_order[20][2] is None
 
 
@@ -239,14 +240,12 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
 ) -> None:
     alert_key = _key("ALERT")
     info_key = _key("EXTRA")
-    # 缺级：条款要求 GM，而这条申请的链只到 DEPT_HEAD
-    await _make_clause(
+    alert_record = await _make_clause(
         key=alert_key,
         required_roles=["DEPT_MANAGER", "GM"],
         condition={"gte": ["amount_fen", 0]},
     )
-    # 多级：条款只要求 DEPT_MANAGER，实际还走了 DEPT_HEAD
-    await _make_clause(
+    info_record = await _make_clause(
         key=info_key,
         required_roles=["DEPT_MANAGER"],
         condition={"gte": ["amount_fen", 0]},
@@ -261,23 +260,50 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
                     "role": "DEPT_MANAGER",
                     "mode": "SINGLE",
                     "when": {"gte": ["amount_fen", 0]},
-                    "clause_key": alert_key,
+                    "clause_key": alert_record.clause_key,
+                    "clause_version": alert_record.version,
                 },
                 {
                     "order": 20,
                     "role": "DEPT_HEAD",
                     "mode": "SINGLE",
                     "when": {"gte": ["amount_fen", 100_000]},
-                    "clause_key": info_key,
+                    "clause_key": info_record.clause_key,
+                    "clause_version": info_record.version,
                 },
             ],
             "skip_when_framework_contract": False,
         },
     )
 
-    await world.make(["DEPT_HEAD"], uuid.UUID(world.department["id"]))
+    head_client, _ = await world.make(["DEPT_HEAD"], uuid.UUID(world.department["id"]))
     submitted = await _submit(world.requester, world.category["id"], "偏差报告用例", 200_000)
     world.requests.append(uuid.UUID(submitted["id"]))
+
+    # APPROVED 才是“实际执行”；只有把两级都真实处理完，
+    # 这条用例才能同时验证 MISSING 和 EXTRA。PENDING 会被新口径排除。
+    async with SessionFactory() as session:
+        manager_id = await session.scalar(
+            select(ApprovalTaskRecord.id).where(
+                ApprovalTaskRecord.request_id == uuid.UUID(submitted["id"]),
+                ApprovalTaskRecord.role == "DEPT_MANAGER",
+            )
+        )
+        head_id = await session.scalar(
+            select(ApprovalTaskRecord.id).where(
+                ApprovalTaskRecord.request_id == uuid.UUID(submitted["id"]),
+                ApprovalTaskRecord.role == "DEPT_HEAD",
+            )
+        )
+    assert manager_id is not None and head_id is not None
+    manager_approval = await world.manager.post(
+        f"/api/v1/approvals/tasks/{manager_id}/approve", json={"version": 1}
+    )
+    assert manager_approval.status_code == 200, manager_approval.text
+    head_approval = await head_client.post(
+        f"/api/v1/approvals/tasks/{head_id}/approve", json={"version": 1}
+    )
+    assert head_approval.status_code == 200, head_approval.text
 
     response = await admin_client.get("/api/v1/admin/policy/deviations")
     assert response.status_code == 200, response.text

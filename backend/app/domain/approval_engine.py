@@ -47,6 +47,8 @@ class ApprovalStep:
     #: 没写就是 `None`：历史单据、未绑定条款的步骤都属于这种，
     #: 偏差报告只判定**有锚点**的那部分（没锚点就无从判定，不能当成"没问题"）。
     clause_key: str | None = None
+    #: 提交时命中的条款版本；阶段 1 起新锚点必须是二元 `(key, version)`。
+    clause_version: int | None = None
 
 
 # ============================================================ 职责分离（SoD）
@@ -97,6 +99,14 @@ def _clause_key_of(step: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _clause_version_of(step: Mapping[str, Any]) -> int | None:
+    """取出步骤声明的条款版本；显式非法值留给保存策略时的语义校验。"""
+    value = step.get("clause_version")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
 def resolve_approval_chain(
     policy: Mapping[str, Any],
     request_context: Mapping[str, Any],
@@ -139,6 +149,7 @@ def resolve_approval_chain(
                         mode=str(item.get("mode", "SINGLE")),
                         source="POLICY",
                         clause_key=_clause_key_of(item),
+                        clause_version=_clause_version_of(item),
                     )
                 )
 
@@ -156,6 +167,7 @@ def resolve_approval_chain(
                     mode=str(urgency.get("mode", "SINGLE")),
                     source="URGENCY",
                     clause_key=_clause_key_of(urgency),
+                    clause_version=_clause_version_of(urgency),
                 )
             )
 

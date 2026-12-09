@@ -425,6 +425,19 @@
             "description": "这一级在落实哪一条制度条款（可选）。形状由服务端再校验：大写字母数字分段、用 - 连接，如 EMERGENCY-PURCHASE-3.2",
             "title": "Clause Key"
           },
+          "clause_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "提交时命中的条款版本；绑定 clause_key 的新策略必须携带",
+            "title": "Clause Version"
+          },
           "mode": {
             "default": "SINGLE",
             "description": "SINGLE 或签 / ALL 会签",
@@ -535,6 +548,17 @@
               }
             ],
             "title": "Clause Key"
+          },
+          "clause_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Version"
           },
           "mode": {
             "enum": [
@@ -1872,6 +1896,15 @@
             "title": "Gaps",
             "type": "array"
           },
+          "mode": {
+            "enum": [
+              "EXACT",
+              "PROBE",
+              "NONE"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "probed_fen": {
             "items": {
               "type": "integer"
@@ -1908,12 +1941,139 @@
         },
         "required": [
           "clause_key",
+          "mode",
           "version",
           "requirement",
           "source_quote",
           "status"
         ],
         "title": "CoverageRowOut",
+        "type": "object"
+      },
+      "DecisionDetailOut": {
+        "properties": {
+          "actual_chain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Actual Chain",
+            "type": "array"
+          },
+          "clause_snapshots": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Clause Snapshots",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_chain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Current Chain",
+            "type": "array"
+          },
+          "divergence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionDivergenceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "input_snapshot": {
+            "additionalProperties": true,
+            "title": "Input Snapshot",
+            "type": "object"
+          },
+          "original_chain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Original Chain",
+            "type": "array"
+          },
+          "planned_chain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Planned Chain",
+            "type": "array"
+          },
+          "policy_snapshot": {
+            "additionalProperties": true,
+            "title": "Policy Snapshot",
+            "type": "object"
+          },
+          "policy_version": {
+            "title": "Policy Version",
+            "type": "integer"
+          },
+          "replay_compatibility": {
+            "enum": [
+              "COMPATIBLE",
+              "INCOMPATIBLE"
+            ],
+            "title": "Replay Compatibility",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "policy_version",
+          "engine_version",
+          "input_snapshot",
+          "policy_snapshot",
+          "clause_snapshots",
+          "original_chain",
+          "planned_chain",
+          "current_chain",
+          "actual_chain",
+          "replay_compatibility",
+          "created_at"
+        ],
+        "title": "DecisionDetailOut",
+        "type": "object"
+      },
+      "DecisionDivergenceOut": {
+        "properties": {
+          "extra": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "title": "DecisionDivergenceOut",
         "type": "object"
       },
       "DecisionIn": {
@@ -2002,6 +2162,69 @@
           "request_status"
         ],
         "title": "DecisionOut",
+        "type": "object"
+      },
+      "DecisionReplayOut": {
+        "properties": {
+          "compatible": {
+            "title": "Compatible",
+            "type": "boolean"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "matches_original": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches Original"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "original_chain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Original Chain",
+            "type": "array"
+          },
+          "replayed": {
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "replayed_chain": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Replayed Chain",
+            "type": "array"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "engine_version",
+          "compatible",
+          "replayed",
+          "original_chain",
+          "replayed_chain",
+          "message"
+        ],
+        "title": "DecisionReplayOut",
         "type": "object"
       },
       "DeliveryOut": {
@@ -2148,6 +2371,10 @@
       },
       "DeviationOut": {
         "properties": {
+          "actual_evaluated_requests": {
+            "title": "Actual Evaluated Requests",
+            "type": "integer"
+          },
           "alert_count": {
             "title": "Alert Count",
             "type": "integer"
@@ -2160,12 +2387,24 @@
             "title": "Info Count",
             "type": "integer"
           },
+          "match_count": {
+            "title": "Match Count",
+            "type": "integer"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/DeviationRowOut"
             },
             "title": "Rows",
             "type": "array"
+          },
+          "unanchored_requests": {
+            "title": "Unanchored Requests",
+            "type": "integer"
+          },
+          "unknown_anchor_pairs": {
+            "title": "Unknown Anchor Pairs",
+            "type": "integer"
           },
           "unverifiable_pairs": {
             "title": "Unverifiable Pairs",
@@ -2177,6 +2416,10 @@
           "alert_count",
           "info_count",
           "anchored_requests",
+          "actual_evaluated_requests",
+          "match_count",
+          "unknown_anchor_pairs",
+          "unanchored_requests",
           "unverifiable_pairs"
         ],
         "title": "DeviationOut",
@@ -2187,6 +2430,10 @@
           "clause_key": {
             "title": "Clause Key",
             "type": "string"
+          },
+          "clause_version": {
+            "title": "Clause Version",
+            "type": "integer"
           },
           "extra": {
             "default": [],
@@ -2229,6 +2476,7 @@
           "request_code",
           "request_title",
           "clause_key",
+          "clause_version",
           "kind",
           "level"
         ],
@@ -4938,6 +5186,17 @@
               }
             ],
             "title": "Clause Key"
+          },
+          "clause_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Version"
           },
           "comment": {
             "anyOf": [
@@ -8734,6 +8993,100 @@
         "summary": "单申请内控证据包（只读）",
         "tags": [
           "内控证据"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/decision": {
+      "get": {
+        "description": "展示提交时的输入、策略、条款与输出快照，以及当前计划/实际轨迹。",
+        "operationId": "get_decision_api_v1_requests__request_id__decision_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "申请不可见，或还没有提交时决策记录"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "提交时决策详情（只读）",
+        "tags": [
+          "采购申请"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/decision/replay": {
+      "post": {
+        "description": "只用历史快照重放；引擎不兼容时明确返回 VIEW_ONLY，不伪装重放成功。",
+        "operationId": "replay_decision_api_v1_requests__request_id__decision_replay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionReplayOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "申请不可见，或还没有提交时决策记录"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "只读重放提交时决策（零副作用）",
+        "tags": [
+          "采购申请"
         ]
       }
     },

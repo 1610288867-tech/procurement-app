@@ -64,6 +64,7 @@ class CoverageRow:
     """覆盖矩阵的一行（一条条款 × 全部现行策略的结论）。"""
 
     clause_key: str
+    mode: str
     version: int
     requirement: str
     source_quote: str
@@ -82,6 +83,7 @@ class DeviationRow:
     request_code: str
     request_title: str
     clause_key: str
+    clause_version: int
     kind: str
     #: `ALERT`（缺级）/ `INFO`（多级）。
     level: str
@@ -98,6 +100,14 @@ class DeviationReport:
     info_count: int
     #: 有条款锚点的申请数。**0 不等于合规** —— 只说明还没有单据绑定条款。
     anchored_requests: int
+    #: 只统计 APPROVED/REJECTED 这两类“确实被处理过”的任务所在申请。
+    actual_evaluated_requests: int
+    #: 锚点齐全且实际链与条款一致的申请数；与偏差/不可核查分开呈现。
+    match_count: int
+    #: 新锚点缺 version，或锚点指向不存在的条款版本；不猜现行条款。
+    unknown_anchor_pairs: int
+    #: 有审批流但没有任何条款锚点的申请；0 只说明全都有锚点，不等于合规。
+    unanchored_requests: int
     #: 锚定了条款、但条款本身不可机械核查（没写审批角色）的配对数。
     unverifiable_pairs: int
 
@@ -164,6 +174,7 @@ class PolicyAuditCoordinator:
     def _row(record: Any, item: CoverageItem) -> CoverageRow:
         return CoverageRow(
             clause_key=item.clause_key,
+            mode=item.mode,
             version=int(record.version),
             requirement=record.requirement or "",
             source_quote=record.source_quote or "",
@@ -177,24 +188,44 @@ class PolicyAuditCoordinator:
 
     async def deviations(self) -> DeviationReport:
         """已发生审批 vs 条款：缺级告警、多级只记录。"""
-        specs = {
-            record.clause_key: self._clauses.to_spec(record)
-            for record in await self._clauses.list_active()
-        }
         raw = await self._approvals.list_clause_deviations()
+        anchors: set[tuple[str, int]] = set()
+        for row in raw:
+            version = row.get("clause_version")
+            if version is not None:
+                anchors.add((str(row["clause_key"]), int(version)))
+        specs = {
+            (record.clause_key, int(record.version)): self._clauses.to_spec(record)
+            for record in await self._clauses.list_for_anchors(sorted(anchors))
+        }
 
-        # 同一申请会被展开成"每个锚定条款 × 每一级任务"，先按 (申请, 条款) 收拢角色集合。
-        grouped: dict[tuple[Any, str], dict[str, Any]] = {}
+        # 同一申请会被展开成"每个锚定条款 × 每一级任务"，
+        # 先按 (申请, key, version) 收拢真实处理过的角色集合。
+        grouped: dict[tuple[Any, str, int | None], dict[str, Any]] = {}
         anchored: set[Any] = set()
+        actual_evaluated: set[Any] = set()
+        match_count = 0
+        unknown_anchor_pairs = 0
         for row in raw:
             anchored.add(row["request_id"])
-            key = (row["request_id"], str(row["clause_key"]))
+            if row["task_status"] not in {"APPROVED", "REJECTED"}:
+                # PENDING 是计划；CANCELLED 是驳回后的计划作废；SKIPPED 不代表真实执行。
+                continue
+            actual_evaluated.add(row["request_id"])
+            anchored.add(row["request_id"])
+            clause_version = row.get("clause_version")
+            key = (
+                row["request_id"],
+                str(row["clause_key"]),
+                int(clause_version) if clause_version is not None else None,
+            )
             bucket = grouped.setdefault(
                 key,
                 {
                     "request_id": row["request_id"],
                     "request_code": row["request_code"],
                     "request_title": row["request_title"],
+                    "clause_version": clause_version,
                     "roles": set(),
                 },
             )
@@ -202,17 +233,22 @@ class PolicyAuditCoordinator:
 
         rows: list[DeviationRow] = []
         unverifiable = 0
-        for (request_id, clause_key), bucket in grouped.items():
-            spec = specs.get(clause_key)
-            if spec is None:
-                # 条款已作废或根本不存在（例如锚点打错了字）：没有权威要求可依，
-                # **不判定**。拿不到要求就报警，会把"锚点写错"混成"内控失效"。
+        for (request_id, clause_key, clause_version), bucket in grouped.items():
+            spec = (
+                specs.get((clause_key, int(clause_version)))
+                if clause_version is not None
+                else None
+            )
+            if clause_version is None or spec is None:
+                # 缺版本或 (key, version) 不存在：证据不足，不猜现行条款。
+                unknown_anchor_pairs += 1
                 continue
             if not spec.required_roles:
                 unverifiable += 1
                 continue
             deviation = classify_deviation(spec.required_roles, tuple(bucket["roles"]))
             if deviation.kind == DEVIATION_MATCH:
+                match_count += 1
                 continue
             rows.append(
                 DeviationRow(
@@ -220,6 +256,7 @@ class PolicyAuditCoordinator:
                     request_code=str(bucket["request_code"]),
                     request_title=str(bucket["request_title"]),
                     clause_key=clause_key,
+                    clause_version=int(clause_version),
                     kind=deviation.kind,
                     level=(
                         DeviationLevel.ALERT.value
@@ -232,11 +269,16 @@ class PolicyAuditCoordinator:
             )
 
         rows.sort(key=lambda row: (_DEVIATION_ORDER.get(row.kind, 9), row.request_code))
+        unanchored = await self._approvals.count_unanchored_requests()
         return DeviationReport(
             rows=tuple(rows),
             alert_count=sum(1 for row in rows if row.level == DeviationLevel.ALERT.value),
             info_count=sum(1 for row in rows if row.level == DeviationLevel.INFO.value),
             anchored_requests=len(anchored),
+            actual_evaluated_requests=len(actual_evaluated),
+            match_count=match_count,
+            unknown_anchor_pairs=unknown_anchor_pairs,
+            unanchored_requests=unanchored,
             unverifiable_pairs=unverifiable,
         )
 

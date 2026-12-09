@@ -671,6 +671,8 @@ class ApprovalTaskView(Protocol):
     created_at: datetime
     #: 这一级落实的条款（M15.3）；没绑条款的历史/普通步骤为 None。
     clause_key: str | None
+    #: 提交时命中的条款版本；历史数据可为 None。
+    clause_version: int | None
 
 
 class ApprovalRepositoryPort(Protocol):
@@ -759,6 +761,8 @@ class ApprovalRepositoryPort(Protocol):
 
     async def list_clause_deviations(self) -> Sequence["ClauseTaskRow"]: ...
 
+    async def count_unanchored_requests(self) -> int: ...
+
 
 class ClauseTaskRow(TypedDict):
     """偏差报告的一行原料：某个申请上"某一级任务"的角色，以及该申请的锚定条款。
@@ -773,6 +777,7 @@ class ClauseTaskRow(TypedDict):
     request_status: str
     flow_status: str
     clause_key: str
+    clause_version: int | None
     role: str
     task_status: str
 
@@ -872,6 +877,10 @@ class ClauseRepositoryPort(Protocol):
     async def list_all(self, *, limit: int = 200) -> Sequence[ClauseView]: ...
 
     async def list_active(self, *, now: datetime | None = None) -> Sequence[ClauseView]: ...
+
+    async def list_for_anchors(
+        self, pairs: Sequence[tuple[str, int]]
+    ) -> Sequence[ClauseView]: ...
 
     async def get(self, clause_id: Any) -> ClauseView | None: ...
 

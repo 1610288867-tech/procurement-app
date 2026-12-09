@@ -54,6 +54,8 @@
 | --- | --- | --- | --- |
 | `/api/v1/requests/*` | 建草稿 / 列表 / 详情 / 改草稿 / 存明细 / 提交 / 撤回 / 丢弃 / 时间线 | 登录 + **有部门** | ✅ M5 |
 | `GET /api/v1/requests/{id}/submission-preview` | **提交前预演**：审批链计划、候选人数量、预算快照与问题清单；只读，预演不是授权依据。仅当前用户自己的草稿；可见非本人 403、非草稿 409 | 登录 + **本人草稿** | ✅ 控制 1 |
+| `GET /api/v1/requests/{id}/decision` | **提交时决策详情**：输入、策略与条款快照、输出链，以及计划/当前/实际轨迹分叉 | 登录 + 数据可见 | ✅ 决策重放 |
+| `POST /api/v1/requests/{id}/decision/replay` | **只读重放**：只用历史快照；不兼容引擎返回“只能查看历史结果”，不建任务、不改预算/事件/状态 | 登录 + 数据可见 | ✅ 决策重放 |
 | `GET /api/v1/requests/{id}/control-evidence` | **内控证据包 v1.1**：新增结构化 `sourcing` / `fulfillment`，分区按角色显示 `OK / NOT_PRESENT / NOT_PERMITTED / DETACHED` | 登录 + 数据可见；定标 `PROCUREMENT/FINANCE`，履约 `PROCUREMENT/FINANCE/RECEIVER`，预算 `FINANCE/ADMIN` | ✅ 内控深化 B |
 | `GET /api/v1/approvals/tasks`、`/tasks/{id}` | 我的待办、任务详情（**只含当前级**，且**不含自己提的单**） | 登录 | ✅ M6 |
 | `POST /api/v1/approvals/tasks/{id}/claim`、`/approve`、`/reject` | 认领（或签）、通过、驳回 | 登录 + 是当前级候选人 | ✅ M6 |
@@ -107,8 +109,8 @@
 
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
-| `GET /api/v1/admin/policy/coverage` | **覆盖矩阵**：生效条款 × 各品类审批链的逐条比对（缺口可列） | **`ADMIN`** | ✅ M15 |
-| `GET /api/v1/admin/policy/deviations` | **偏差报告**：实际执行与条款要求的偏离 | **`ADMIN`** | ✅ M15 |
+| `GET /api/v1/admin/policy/coverage` | **覆盖矩阵**：生效条款 × 各品类审批链逐条比对；`mode` 显式区分 `EXACT / PROBE / NONE` | **`ADMIN`** | ✅ M15 / 语义收口 |
+| `GET /api/v1/admin/policy/deviations` | **偏差报告**：只统计 `APPROVED / REJECTED` 的实际执行，并单列匹配、实际评估、未知锚点、未锚定审批流 | **`ADMIN`** | ✅ M15 / 语义收口 |
 | `GET /api/v1/admin/clauses` | 条款清单（含确认状态） | **`ADMIN`** | ✅ M15 |
 | `POST /api/v1/admin/clauses/{id}/confirm` | **条款确认**（人确认后才参与核查） | **`ADMIN`** | ✅ M15 |
 | `GET /api/v1/admin/agent-runs`、`/{run_id}` | **Agent 轨迹只读**（列表 + 单步详情；轨迹是证据，无写入口） | **`ADMIN`**（可见范围进 `WHERE`） | ✅ 阶段 4 |

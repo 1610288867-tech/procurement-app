@@ -27,10 +27,11 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.clause import ClauseSpec
@@ -225,6 +226,19 @@ class ClauseRepository:
         )
         return list((await self.session.scalars(statement)).all())
 
+    async def list_for_anchors(
+        self, pairs: Sequence[tuple[str, int]]
+    ) -> list[ClauseRecord]:
+        """按 `(clause_key, version)` 批量取历史条款；没有匹配就不返回替代版本。"""
+        if not pairs:
+            return []
+        conditions = [
+            and_(ClauseRecord.clause_key == key, ClauseRecord.version == version)
+            for key, version in pairs
+        ]
+        statement = select(ClauseRecord).where(or_(*conditions))
+        return list((await self.session.scalars(statement)).all())
+
     # ------------------------------------------------------------------ 领域映射
 
     @staticmethod
@@ -232,6 +246,7 @@ class ClauseRepository:
         """记录 → 领域对象。**纯映射，不做校验**。"""
         return ClauseSpec(
             clause_key=record.clause_key,
+            version=int(record.version),
             required_roles=tuple(str(role) for role in (record.required_roles or [])),
             condition=dict(record.condition or {}),
             requirement=record.requirement,
