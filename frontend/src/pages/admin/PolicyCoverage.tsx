@@ -20,6 +20,7 @@
  */
 
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import { request } from "../../api/client";
 import type { CoverageOut } from "../../api/generated/types.gen";
@@ -85,6 +86,14 @@ export default function AdminPolicyCoverage() {
       <PageHeader
         title="制度落地"
         description="每一条已确认的制度条款，对全部品类审批策略的结论。缺口会指到具体品类。"
+        action={
+          <Link
+            className="rounded-lg border border-line bg-card px-3 py-2 text-sm text-primary hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            to="/admin/decision-workbench?tab=deviations"
+          >
+            查偏差与决策
+          </Link>
+        }
         breadcrumb={[
           { label: "首页", to: "/" },
           { label: "管理员" },

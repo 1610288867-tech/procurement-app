@@ -64,6 +64,9 @@ describe("制度落地覆盖矩阵（浏览器）", () => {
       expect(document.body.textContent).toContain("精确阈值");
       expect(document.body.textContent).toContain("弱探测");
       expect(document.body.textContent).toContain("未核查");
+      expect(
+        document.querySelector('a[href="/admin/decision-workbench?tab=deviations"]'),
+      ).not.toBeNull();
     });
   });
 });

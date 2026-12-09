@@ -345,8 +345,12 @@ import type {
   BudgetPreviewOut,
   BudgetTransactionOut,
   CategoryOut,
+  ClauseOut,
   DecisionOut,
+  DecisionDetailOut,
+  DecisionReplayOut,
   DepartmentOut,
+  DeviationOut,
   EventOut,
   FlowOut,
   ItemIn,
@@ -495,6 +499,12 @@ export type TaskDetail = TaskDetailOut;
 export type ApprovalFlow = FlowOut;
 
 export type DecisionResult = DecisionOut;
+
+/** 内控决策工作台（阶段 3）。类型全部由 OpenAPI 生成供给。 */
+export type Clause = ClauseOut;
+export type DecisionDetail = DecisionDetailOut;
+export type DecisionReplay = DecisionReplayOut;
+export type PolicyDeviationReport = DeviationOut;
 
 // ------------------------------------------------ 预算看板（M7）
 
@@ -715,6 +725,25 @@ export const api = {
     request<SubmissionPreview>(`/api/v1/requests/${id}/submission-preview`),
   controlEvidence: (id: string) =>
     request<ControlEvidence>(`/api/v1/requests/${id}/control-evidence`),
+
+  // ------------------------------------------------ 内控决策工作台（阶段 3）
+  /** 偏差报告只读；后端已把未锚定/未知/不可核查/实际评估分开。 */
+  policyDeviations: () => request<PolicyDeviationReport>("/api/v1/admin/policy/deviations"),
+  listClauses: (limit = 200) =>
+    request<{ rows: Clause[]; pending: number }>(`/api/v1/admin/clauses?limit=${limit}`),
+  confirmClause: (clauseId: string) =>
+    request<Clause>(`/api/v1/admin/clauses/${clauseId}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  /** 决策详情与重放走申请可见范围；重放不写业务状态。 */
+  decision: (requestId: string) =>
+    request<DecisionDetail>(`/api/v1/requests/${requestId}/decision`),
+  replayDecision: (requestId: string) =>
+    request<DecisionReplay>(`/api/v1/requests/${requestId}/decision/replay`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
 
   // ------------------------------------------------ 审批（M6）
   /** 我的待办。**后端只返回"当前这一级"** —— 还没轮到的高级别不会出现。 */

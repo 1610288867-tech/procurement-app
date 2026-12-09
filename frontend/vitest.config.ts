@@ -36,7 +36,10 @@ export default defineConfig({
       {
         plugins: [react(), tailwindcss()],
         // vitest/browser 必须走 client-inject 插件替换，不能被预打包成假模块
-        optimizeDeps: { exclude: ["@vitest/browser"] },
+        optimizeDeps: {
+          include: ["@xyflow/react", "dagre"],
+          exclude: ["@vitest/browser"],
+        },
         test: {
           name: "browser",
           include: ["src/**/*.browser.test.tsx"],

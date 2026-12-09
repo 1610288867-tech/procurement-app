@@ -31,6 +31,7 @@ const AdminSuppliers = lazy(() => import("./pages/admin/Suppliers"));
 const AdminCategories = lazy(() => import("./pages/admin/Categories"));
 const AdminBudgets = lazy(() => import("./pages/admin/Budgets"));
 const AdminPolicyCoverage = lazy(() => import("./pages/admin/PolicyCoverage"));
+const AdminDecisionWorkbench = lazy(() => import("./pages/admin/DecisionWorkbench"));
 const AdminAgentRuns = lazy(() => import("./pages/admin/AgentRuns"));
 const AdminAuditLog = lazy(() => import("./pages/admin/AuditLog"));
 const AdminSupplierPerformance = lazy(() => import("./pages/admin/SupplierPerformance"));
@@ -186,6 +187,16 @@ export default function AppRoutes() {
         element={
           <RequireAuth roles={["ADMIN"]}>
             <AdminPolicyCoverage />
+          </RequireAuth>
+        }
+      />
+      {/* 内控决策工作台（阶段 3）：仅管理员。条款确认、决策图和重放会暴露
+          内控缺口与历史策略原文，因此入口与制度落地同级同权限。 */}
+      <Route
+        path="/admin/decision-workbench"
+        element={
+          <RequireAuth roles={["ADMIN"]}>
+            <AdminDecisionWorkbench />
           </RequireAuth>
         }
       />

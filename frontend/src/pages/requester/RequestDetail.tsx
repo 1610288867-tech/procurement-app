@@ -24,6 +24,7 @@ import type { Category, ItemInput } from "../../api/client";
 import { useRequestFlow } from "../../api/hooks/useApprovals";
 import { useSubmissionPreview } from "../../api/hooks/useControl";
 import { useCategories } from "../../api/hooks/useCatalog";
+import { useMe } from "../../api/hooks/useAuth";
 import { useRequestDetail } from "../../api/hooks/useRequests";
 import {
   useDiscardRequest,
@@ -39,6 +40,7 @@ import { useConfirm, useToast } from "../../components/Feedback";
 import { ApprovalTimeline } from "../../components/ApprovalTimeline";
 import { AttachmentSection } from "../../components/AttachmentSection";
 import { ControlEvidence } from "../../components/ControlEvidence";
+import { DecisionSnapshot } from "../../components/DecisionSnapshot";
 import { RequestTimeline } from "../../components/RequestTimeline";
 import { TrackingStages } from "../../components/TrackingStages";
 import { SubmissionPreview } from "../../components/SubmissionPreview";
@@ -105,6 +107,7 @@ export default function RequestDetail() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const detail = useRequestDetail(id || null);
+  const me = useMe();
   // 审批进度（M6）：草稿没有审批流，所以这个查询会 404 —— 由 useRequestFlow 关掉重试
   const flow = useRequestFlow(id || null);
   const trackingQuery = useQuery({
@@ -593,6 +596,13 @@ export default function RequestDetail() {
             </Card>
           )}
 
+          {request.status !== "DRAFT" && (
+            <DecisionSnapshot
+              requestId={request.id}
+              isAdmin={me.data?.roles.includes("ADMIN") === true}
+            />
+          )}
+
           {/* 履约链（M10）：审批通过之后这张单子会走到询价 / 订单 / 收货 / 发票 / 付款。
               这里只放一个**跳转入口**，不把整条链嵌进详情页 ——
               履约的每一步都有它自己的表单与角色（采购 / 收货 / 财务），
@@ -759,6 +769,9 @@ export default function RequestDetail() {
               ...(request.status === "DRAFT"
                 ? []
                 : [{ id: "section-approval", label: "审批进度" }]),
+              ...(request.status === "DRAFT"
+                ? []
+                : [{ id: "section-decision", label: "决策快照" }]),
               ...(request.status === "DRAFT" && showPreview
                 ? [{ id: "section-preview", label: "提交前检查" }]
                 : []),

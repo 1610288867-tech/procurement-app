@@ -1,0 +1,235 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { render } from "vitest-browser-react";
+import { page } from "vitest/browser";
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  ClauseListOut,
+  DecisionDetailOut,
+  DecisionReplayOut,
+  DeviationOut,
+  RequestPageOut,
+} from "../../api/generated/types.gen";
+import DecisionWorkbench from "./DecisionWorkbench";
+
+vi.mock("../../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/client")>();
+  const confirmClause = vi.fn(async (id: string) => ({
+    ...CLAUSES.rows.find((row) => row.id === id)!,
+    confirmed: true,
+  }));
+  const decision = vi.fn(async () => DECISION);
+  const replayDecision = vi.fn(async (): Promise<DecisionReplayOut> => REPLAY);
+
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      listRequests: vi.fn(async (): Promise<RequestPageOut> => REQUESTS),
+      listClauses: vi.fn(async (): Promise<ClauseListOut> => CLAUSES),
+      confirmClause,
+      policyDeviations: vi.fn(async (): Promise<DeviationOut> => DEVIATIONS),
+      decision,
+      replayDecision,
+      controlEvidence: vi.fn(async () => ({
+        schema_version: "1",
+        generated_at: "2026-12-09T10:00:00Z",
+        record: {
+          request: {
+            status: "OK",
+            data: { code: "PR-2026-001", title: "高额设备采购", status: "IN_APPROVAL", items: [] },
+          },
+          sourcing: { status: "NOT_PRESENT", data: null },
+          fulfillment: { status: "NOT_PRESENT", data: null },
+          approval: {
+            status: "OK",
+            data: { policy_version: 4, status: "RUNNING", current_step_order: 1, tasks: [] },
+          },
+          attachments: { status: "OK", data: [] },
+          invoices: { status: "OK", data: [] },
+          payments: { status: "OK", data: [] },
+          refunds: { status: "OK", data: [] },
+          match: { status: "NOT_PRESENT", data: null },
+          budget: {
+            status: "OK",
+            data: { amount_fen: 1000000, reserved_fen: 0, spent_fen: 0, checks: [] },
+          },
+        },
+        releases: [],
+      }) as never),
+    },
+  };
+});
+
+const REQUESTS: RequestPageOut = {
+  items: [
+    {
+      id: "10000000-0000-4000-8000-000000000001",
+      code: "PR-2026-001",
+      requester_id: "20000000-0000-4000-8000-000000000001",
+      department_id: "30000000-0000-4000-8000-000000000001",
+      category_id: "40000000-0000-4000-8000-000000000001",
+      title: "高额设备采购",
+      reason: null,
+      amount_total_fen: 1_200_000_00,
+      urgency: "URGENT",
+      status: "IN_APPROVAL",
+      version: 2,
+      form_data: {},
+      needed_on: null,
+      created_at: "2026-12-09T10:00:00Z",
+      updated_at: "2026-12-09T10:01:00Z",
+      submitted_at: "2026-12-09T10:01:00Z",
+      closed_at: null,
+    },
+  ],
+  total: 1,
+};
+
+const CLAUSES: ClauseListOut = {
+  pending: 1,
+  rows: [
+    {
+      id: "50000000-0000-4000-8000-000000000001",
+      clause_key: "RULE-NEW",
+      version: 2,
+      requirement: "新增条款要求复核",
+      source_quote: "新增条款原文",
+      required_roles: ["FINANCE"],
+      condition: {},
+      testable: true,
+      testable_reason: null,
+      confirmed: false,
+      confirmed_at: null,
+      effective_from: "2026-12-01T00:00:00Z",
+      effective_to: null,
+      created_at: "2026-12-01T00:00:00Z",
+    },
+  ],
+};
+
+const DECISION: DecisionDetailOut = {
+  request_id: REQUESTS.items[0]!.id,
+  policy_version: 4,
+  engine_version: "approval-engine/v2",
+  input_snapshot: { amount_total_fen: 1_200_000_00, urgency: "URGENT" },
+  policy_snapshot: { version: 4 },
+  clause_snapshots: [],
+  original_chain: [
+    { order: 1, role: "DEPT_MANAGER", mode: "SINGLE", source: "POLICY" },
+    { order: 2, role: "GM", mode: "ALL", source: "URGENCY" },
+  ],
+  planned_chain: [
+    { order: 1, role: "DEPT_MANAGER", mode: "SINGLE", source: "POLICY" },
+    { order: 2, role: "GM", mode: "ALL", source: "URGENCY" },
+  ],
+  current_chain: [
+    { order: 1, role: "DEPT_MANAGER", mode: "SINGLE", status: "APPROVED" },
+  ],
+  actual_chain: [
+    { order: 1, role: "DEPT_MANAGER", mode: "SINGLE", status: "APPROVED" },
+    { order: 2, role: "GM", mode: "ALL", status: "PENDING" },
+  ],
+  divergence: null,
+  replay_compatibility: "COMPATIBLE",
+  created_at: "2026-12-09T10:01:00Z",
+};
+
+const REPLAY: DecisionReplayOut = {
+  request_id: REQUESTS.items[0]!.id,
+  engine_version: "approval-engine/v2",
+  compatible: true,
+  replayed: true,
+  matches_original: true,
+  original_chain: DECISION.original_chain,
+  replayed_chain: DECISION.original_chain,
+  message: "",
+};
+
+const DEVIATIONS: DeviationOut = {
+  rows: [
+    {
+      request_id: REQUESTS.items[0]!.id,
+      request_code: "PR-2026-001",
+      request_title: "高额设备采购",
+      clause_key: "RULE-APPROVE",
+      clause_version: 1,
+      kind: "MISSING",
+      level: "ALERT",
+      missing: ["GM"],
+      extra: [],
+    },
+  ],
+  alert_count: 1,
+  info_count: 0,
+  anchored_requests: 1,
+  actual_evaluated_requests: 1,
+  match_count: 0,
+  unknown_anchor_pairs: 2,
+  unanchored_requests: 3,
+  unverifiable_pairs: 4,
+};
+
+function Harness({ initialEntry }: { initialEntry: string }) {
+  return (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <DecisionWorkbench />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+describe("内控决策工作台（浏览器）", () => {
+  it("候选条款经人工确认后才进入有效口径", async () => {
+    render(<Harness initialEntry="/admin/decision-workbench?tab=clauses" />);
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("候选条款")).toBeInTheDocument();
+    });
+
+    await page.getByRole("button", { name: "确认条款" }).click();
+    await vi.waitFor(() => {
+      expect(page.getByRole("button", { name: "已确认" }).element()).toBeTruthy();
+    });
+  });
+
+  it("决策图和键盘可读列表表达同一份历史快照", async () => {
+    render(
+      <Harness initialEntry="/admin/decision-workbench?request=10000000-0000-4000-8000-000000000001&tab=decision" />,
+    );
+
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("策略版本")).toBeInTheDocument();
+      expect(document.body.textContent).toContain("第 4 版");
+      expect(document.body.textContent).toContain("提交时决策");
+      expect(document.body.textContent).toContain("部门主管");
+      expect(document.body.textContent).toContain("总经理");
+      expect(document.body.textContent).toContain("加急");
+      expect(document.querySelector('[data-id="original-1"]')?.textContent).toContain(
+        "部门主管",
+      );
+    });
+
+    await page.getByRole("button", { name: "展开内控证据" }).click();
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("内控证据")).toBeInTheDocument();
+      await expect.element(page.getByText("PR-2026-001 · 高额设备采购 · IN_APPROVAL")).toBeInTheDocument();
+    });
+  });
+
+  it("历史重放显式给出结果与兼容性，不把 VIEW_ONLY 冒充完成", async () => {
+    render(
+      <Harness initialEntry="/admin/decision-workbench?request=10000000-0000-4000-8000-000000000001&tab=replay" />,
+    );
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("重放这次决策")).toBeInTheDocument();
+    });
+
+    await page.getByRole("button", { name: "重放这次决策" }).click();
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("重放一致").first()).toBeInTheDocument();
+      await expect.element(page.getByText("可兼容重放").first()).toBeInTheDocument();
+    });
+  });
+});
