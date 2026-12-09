@@ -80,7 +80,7 @@ export const adminCreateCategoryApiV1AdminCategoriesPost = <ThrowOnError extends
 });
 
 /**
- * 修改审批策略（版本号 +1）
+ * 发布审批策略（expected_version 乐观锁，版本号 +1）
  */
 export const adminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPut = <ThrowOnError extends boolean = false>(options: Options<AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutData, ThrowOnError>): RequestResult<AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutResponses, AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutErrors, ThrowOnError> => (options.client ?? client).put<AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutResponses, AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutErrors, ThrowOnError>({
     url: '/api/v1/admin/categories/{category_id}/approval-policy',

@@ -111,6 +111,7 @@ export default function AdminCategories() {
   const [code, setCode] = useState("");
   const [rows, setRows] = useState<RuleRow[]>(DEFAULT_ROWS);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
@@ -137,6 +138,7 @@ export default function AdminCategories() {
 
   function openCreate() {
     setEditingId(null);
+    setEditingVersion(null);
     setName("");
     setCode("");
     setRows(DEFAULT_ROWS);
@@ -156,6 +158,7 @@ export default function AdminCategories() {
       return;
     }
     setEditingId(category.id);
+    setEditingVersion(category.version);
     setName(category.name);
     setCode(category.code);
     setRows(loaded);
@@ -169,6 +172,7 @@ export default function AdminCategories() {
     if (mutation.isPending) return; // 提交中不允许误关
     setDialogOpen(false);
     setEditingId(null);
+    setEditingVersion(null);
     setLocalError(null);
     createCategory.reset();
     updatePolicy.reset();
@@ -193,12 +197,17 @@ export default function AdminCategories() {
     }
 
     if (editingId) {
+      if (editingVersion === null) {
+        setLocalError("缺少品类版本；请关闭弹窗后重新打开再保存。");
+        return;
+      }
       updatePolicy.mutate(
-        { id: editingId, policy },
+        { id: editingId, policy, expectedVersion: editingVersion },
         {
           onSuccess: () => {
             setDialogOpen(false);
             setEditingId(null);
+            setEditingVersion(null);
             toast.success("审批策略已保存");
           },
           // 失败不关弹窗：422 的原文留在弹窗里，改完就地重提

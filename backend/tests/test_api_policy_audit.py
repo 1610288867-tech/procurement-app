@@ -91,9 +91,14 @@ async def _tasks_of(request_id: str) -> list[Any]:
 async def _patch_policy(
     admin: AsyncClient, category_id: str, policy: dict[str, Any]
 ) -> dict[str, Any]:
+    current = await admin.get(f"/api/v1/categories/{category_id}")
+    assert current.status_code == 200, current.text
     response = await admin.put(
         f"/api/v1/admin/categories/{category_id}/approval-policy",
-        json={"approval_policy": policy},
+        json={
+            "approval_policy": policy,
+            "expected_version": current.json()["version"],
+        },
     )
     assert response.status_code == 200, response.text
     return response.json()

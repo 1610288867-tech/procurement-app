@@ -632,10 +632,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  adminUpdateApprovalPolicy: (id: string, approvalPolicy: ApprovalPolicy) =>
+  adminUpdateApprovalPolicy: (
+    id: string,
+    approvalPolicy: ApprovalPolicy,
+    expectedVersion: number,
+  ) =>
     request<Category>(`/api/v1/admin/categories/${id}/approval-policy`, {
       method: "PUT",
-      body: JSON.stringify({ approval_policy: approvalPolicy }),
+      body: JSON.stringify({
+        approval_policy: approvalPolicy,
+        expected_version: expectedVersion,
+      }),
     }),
 
   adminListBudgets: () => request<Budget[]>("/api/v1/admin/budgets"),

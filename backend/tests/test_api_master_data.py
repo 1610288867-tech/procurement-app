@@ -7,6 +7,7 @@
 审批层级被批准 —— 所以这里每条都要断言 422 **和具体提示文字**。
 """
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 
@@ -287,16 +288,85 @@ async def test_update_policy_bumps_version(
 
     response = await client.put(
         f"/api/v1/admin/categories/{created['id']}/approval-policy",
-        json={"approval_policy": VALID_POLICY},
+        json={"approval_policy": VALID_POLICY, "expected_version": 1},
     )
     assert response.status_code == 200
     assert response.json()["version"] == 2
 
 
+async def test_policy_publish_with_stale_version_returns_409(
+    client: AsyncClient, cleanup: Cleanup
+) -> None:
+    created = await _create_category(client, cleanup, VALID_POLICY)
+    first = await client.put(
+        f"/api/v1/admin/categories/{created['id']}/approval-policy",
+        json={"approval_policy": VALID_POLICY, "expected_version": 1},
+    )
+    assert first.status_code == 200
+
+    stale = await client.put(
+        f"/api/v1/admin/categories/{created['id']}/approval-policy",
+        json={"approval_policy": VALID_POLICY, "expected_version": 1},
+    )
+
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "CONFLICT"
+    assert "当前版本 2" in stale.json()["error"]["message"]
+
+
+async def test_two_admin_sessions_publish_same_version_only_once(
+    user_factory: UserFactory, cleanup: Cleanup
+) -> None:
+    account = await user_factory(roles=["ADMIN"])
+    transports = [ASGITransport(app=app), ASGITransport(app=app)]
+    async with AsyncClient(transport=transports[0], base_url="http://test") as first, AsyncClient(
+        transport=transports[1], base_url="http://test"
+    ) as second:
+        await login_as(first, account)
+        await login_as(second, account)
+        created = await _create_category(first, cleanup, VALID_POLICY)
+
+        winner_policy = {
+            "steps": [
+                {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+                {"order": 20, "role": "DEPT_HEAD", "when": {"gte": ["amount_fen", 500_000]}},
+            ]
+        }
+        loser_policy = {
+            "steps": [
+                {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+                {"order": 20, "role": "DEPT_HEAD", "when": {"gte": ["amount_fen", 750_000]}},
+            ]
+        }
+        responses = await asyncio.gather(
+            first.put(
+                f"/api/v1/admin/categories/{created['id']}/approval-policy",
+                json={"approval_policy": winner_policy, "expected_version": 1},
+            ),
+            second.put(
+                f"/api/v1/admin/categories/{created['id']}/approval-policy",
+                json={"approval_policy": loser_policy, "expected_version": 1},
+            ),
+        )
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    stale = next(response for response in responses if response.status_code == 409)
+    assert stale.json()["error"]["code"] == "CONFLICT"
+
+    async with SessionFactory() as session:
+        row = await session.get(PurchaseCategoryRecord, uuid.UUID(created["id"]))
+        assert row is not None
+        assert row.version == 2
+        winner = next(response for response in responses if response.status_code == 200)
+        winner_threshold = winner.json()["approval_policy"]["steps"][1]["when"]["gte"][1]
+        threshold = row.approval_policy["steps"][1]["when"]["gte"][1]
+        assert threshold == winner_threshold
+
+
 async def test_update_unknown_category_returns_404(client: AsyncClient) -> None:
     response = await client.put(
         f"/api/v1/admin/categories/{uuid.uuid4()}/approval-policy",
-        json={"approval_policy": VALID_POLICY},
+        json={"approval_policy": VALID_POLICY, "expected_version": 1},
     )
     assert response.status_code == 404
 

@@ -402,10 +402,17 @@
         "properties": {
           "approval_policy": {
             "$ref": "#/components/schemas/ApprovalPolicyIn"
+          },
+          "expected_version": {
+            "description": "发布前读到的品类版本；过期版本返回 409，防止并发发布互相覆盖",
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
           }
         },
         "required": [
-          "approval_policy"
+          "approval_policy",
+          "expected_version"
         ],
         "title": "ApprovalPolicyPatch",
         "type": "object"
@@ -6400,11 +6407,14 @@
           "404": {
             "description": "品类不存在"
           },
+          "409": {
+            "description": "expected_version 已过期"
+          },
           "422": {
             "description": "策略不合法"
           }
         },
-        "summary": "修改审批策略（版本号 +1）",
+        "summary": "发布审批策略（expected_version 乐观锁，版本号 +1）",
         "tags": [
           "管理员·主数据"
         ]

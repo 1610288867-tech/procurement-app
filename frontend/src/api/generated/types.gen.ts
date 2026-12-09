@@ -234,6 +234,12 @@ export type ApprovalPolicyOut = {
  */
 export type ApprovalPolicyPatch = {
     approval_policy: ApprovalPolicyIn;
+    /**
+     * Expected Version
+     *
+     * 发布前读到的品类版本；过期版本返回 409，防止并发发布互相覆盖
+     */
+    expected_version: number;
 };
 
 /**
@@ -3920,6 +3926,10 @@ export type AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolic
      * 品类不存在
      */
     404: unknown;
+    /**
+     * expected_version 已过期
+     */
+    409: unknown;
     /**
      * 策略不合法
      */

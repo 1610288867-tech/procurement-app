@@ -150,16 +150,39 @@ class CatalogRepository:
         return record
 
     async def update_approval_policy(
-        self, *, category_id: uuid.UUID, approval_policy: Mapping[str, Any]
+        self,
+        *,
+        category_id: uuid.UUID,
+        approval_policy: Mapping[str, Any],
+        expected_version: int,
     ) -> PurchaseCategoryRecord | None:
-        """改审批策略 —— 版本号 +1，方便日后追溯策略是什么时候变的。"""
-        record = await self.get_category(category_id)
-        if record is None:
+        """改审批策略：`id + expected_version` 都写进 `WHERE`，版本号 +1。
+
+        和预算更新一样，条件更新返回 None 时不在仓库层猜原因；协调者重读
+        当前行后再翻译成 404 / 409，保证并发判定只有一处。
+        """
+        statement = (
+            update(PurchaseCategoryRecord)
+            .where(
+                PurchaseCategoryRecord.id == category_id,
+                PurchaseCategoryRecord.version == expected_version,
+            )
+            .values(
+                approval_policy=dict(approval_policy),
+                version=PurchaseCategoryRecord.version + 1,
+            )
+            .returning(PurchaseCategoryRecord.id)
+        )
+        updated = (await self.session.execute(statement)).scalar_one_or_none()
+        if updated is None:
             return None
-        record.approval_policy = dict(approval_policy)
-        record.version += 1
         await self.session.flush()
-        return record
+        reread_statement = (
+            select(PurchaseCategoryRecord)
+            .where(PurchaseCategoryRecord.id == category_id)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(reread_statement)).one_or_none()
 
     # -------------------------------------------------------------------- 预算
 

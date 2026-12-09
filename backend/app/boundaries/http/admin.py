@@ -103,6 +103,10 @@ class CategoryIn(BaseModel):
 
 class ApprovalPolicyPatch(BaseModel):
     approval_policy: ApprovalPolicyIn
+    expected_version: int = Field(
+        ge=1,
+        description="发布前读到的品类版本；过期版本返回 409，防止并发发布互相覆盖",
+    )
 
 
 # ---------------------------------------------------------------- 其余入参
@@ -270,8 +274,12 @@ async def admin_create_category(
 @router.put(
     "/categories/{category_id}/approval-policy",
     response_model=CategoryOut,
-    summary="修改审批策略（版本号 +1）",
-    responses={404: {"description": "品类不存在"}, 422: {"description": "策略不合法"}},
+    summary="发布审批策略（expected_version 乐观锁，版本号 +1）",
+    responses={
+        404: {"description": "品类不存在"},
+        409: {"description": "expected_version 已过期"},
+        422: {"description": "策略不合法"},
+    },
 )
 async def admin_update_approval_policy(
     category_id: uuid.UUID,
@@ -283,7 +291,9 @@ async def admin_update_approval_policy(
     record = await catalog_coordinator(
         session, audit=_audit_trail(request, session, user)
     ).update_approval_policy(
-        category_id=category_id, approval_policy=payload.approval_policy.model_dump()
+        category_id=category_id,
+        approval_policy=payload.approval_policy.model_dump(),
+        expected_version=payload.expected_version,
     )
     return CategoryOut.model_validate(record)
 

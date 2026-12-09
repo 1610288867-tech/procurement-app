@@ -193,7 +193,11 @@ class CatalogCoordinator:
         return record
 
     async def update_approval_policy(
-        self, *, category_id: uuid.UUID, approval_policy: Mapping[str, Any]
+        self,
+        *,
+        category_id: uuid.UUID,
+        approval_policy: Mapping[str, Any],
+        expected_version: int,
     ) -> CategoryView:
         _assert_policy_valid(approval_policy)
         before = await self._catalog.get_category(category_id)
@@ -201,10 +205,20 @@ class CatalogCoordinator:
         # 很可能是同一个身份映射对象；更新会就地改它，晚一步快照就得到"改后值"。
         before_snapshot = _category_snapshot(before) if before is not None else None
         record = await self._catalog.update_approval_policy(
-            category_id=category_id, approval_policy=approval_policy
+            category_id=category_id,
+            approval_policy=approval_policy,
+            expected_version=expected_version,
         )
         if record is None:
-            raise NotFoundError(f"品类不存在：{category_id}")
+            current = await self._catalog.get_category(category_id)
+            if current is None:
+                raise NotFoundError(f"品类不存在：{category_id}")
+            if current.version != expected_version:
+                raise ConflictError(
+                    f"审批策略已被他人发布（当前版本 {current.version}，"
+                    f"你提交的是 {expected_version}），请刷新后再改"
+                )
+            raise ConflictError("审批策略发布失败，请刷新后重试")
         await self._record_audit(
             action="CATEGORY_POLICY_UPDATE",
             target_type="category",

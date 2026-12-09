@@ -105,7 +105,11 @@ class CatalogRepositoryPort(Protocol):
     ) -> CategoryView: ...
 
     async def update_approval_policy(
-        self, *, category_id: Any, approval_policy: Mapping[str, Any]
+        self,
+        *,
+        category_id: Any,
+        approval_policy: Mapping[str, Any],
+        expected_version: int,
     ) -> CategoryView | None: ...
 
     # ---- 预算 ----

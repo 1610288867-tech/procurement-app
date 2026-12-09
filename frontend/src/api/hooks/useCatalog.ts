@@ -115,8 +115,15 @@ export function useCreateCategory() {
 export function useUpdateApprovalPolicy() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, policy }: { id: string; policy: ApprovalPolicy }) =>
-      api.adminUpdateApprovalPolicy(id, policy),
+    mutationFn: ({
+      id,
+      policy,
+      expectedVersion,
+    }: {
+      id: string;
+      policy: ApprovalPolicy;
+      expectedVersion: number;
+    }) => api.adminUpdateApprovalPolicy(id, policy, expectedVersion),
     onSuccess: () => invalidateCategories(client),
   });
 }

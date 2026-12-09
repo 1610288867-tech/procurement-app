@@ -191,7 +191,7 @@ async def test_stage1_anchors_historical_clause_version_and_ignores_pending_task
     }
     response = await admin_client.put(
         f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
-        json={"approval_policy": policy},
+        json={"approval_policy": policy, "expected_version": 1},
     )
     assert response.status_code == 200, response.text
 
@@ -255,7 +255,7 @@ async def test_stage1_deviation_uses_the_anchored_clause_not_current_clause(
     }
     patch = await admin_client.put(
         f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
-        json={"approval_policy": policy},
+        json={"approval_policy": policy, "expected_version": 1},
     )
     assert patch.status_code == 200, patch.text
     submitted = await _submit(world.requester, world.category["id"], "旧版申请", 100_000)
@@ -310,7 +310,7 @@ async def test_stage2_records_and_replays_without_side_effects(
     }
     patch = await admin_client.put(
         f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
-        json={"approval_policy": policy},
+        json={"approval_policy": policy, "expected_version": 1},
     )
     assert patch.status_code == 200, patch.text
     submitted = await _submit(world.requester, world.category["id"], "决策重放申请", 100_000)
@@ -345,7 +345,7 @@ async def test_stage2_records_and_replays_without_side_effects(
     }
     changed_policy = await admin_client.put(
         f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
-        json={"approval_policy": changed},
+        json={"approval_policy": changed, "expected_version": 2},
     )
     assert changed_policy.status_code == 200, changed_policy.text
 
@@ -378,7 +378,7 @@ async def test_stage2_incompatible_engine_is_view_only(
     }
     patched = await admin_client.put(
         f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
-        json={"approval_policy": single_policy},
+        json={"approval_policy": single_policy, "expected_version": 1},
     )
     assert patched.status_code == 200, patched.text
     submitted = await _submit(world.requester, world.category["id"], "不兼容申请", 100_000)

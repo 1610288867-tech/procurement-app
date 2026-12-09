@@ -98,7 +98,7 @@ async def test_category_create_and_policy_update_are_audited(
         }
         response = await admin_client.put(
             f"/api/v1/admin/categories/{category_id}/approval-policy",
-            json={"approval_policy": updated},
+            json={"approval_policy": updated, "expected_version": 1},
         )
         assert response.status_code == 200, response.text
 

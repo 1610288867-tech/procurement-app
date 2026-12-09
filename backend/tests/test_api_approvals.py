@@ -1042,7 +1042,7 @@ async def test_policy_change_changes_chain_and_history_keeps_snapshot(
     }
     updated = await world.admin_client.put(
         f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
-        json={"approval_policy": patched_policy},
+        json={"approval_policy": patched_policy, "expected_version": 1},
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["version"] == 2
