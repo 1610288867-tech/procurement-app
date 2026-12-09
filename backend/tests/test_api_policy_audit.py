@@ -330,3 +330,18 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
     assert mine[info_key]["extra"] == ["DEPT_HEAD"]
     assert body["alert_count"] >= 1
     assert body["info_count"] >= 1
+
+    analysis = await admin_client.get("/api/v1/admin/policy/deviations/analysis")
+    assert analysis.status_code == 200, analysis.text
+    analysis_body = analysis.json()
+    assert analysis_body["metrics"]["alert_count"] >= 1
+    assert analysis_body["metrics"]["info_count"] >= 1
+    analysis_rows = {
+        row["clause_key"]: row
+        for row in analysis_body["findings"]
+        if row["request_id"] == submitted["id"]
+    }
+    assert analysis_rows[alert_key]["missing_labels"] == ["总经理"]
+    assert analysis_rows[alert_key]["decision_available"] is True
+    assert analysis_rows[alert_key]["policy_version"] == 2
+    assert "不能把 0 条偏差解释为全局合规" in analysis_body["limitations"]

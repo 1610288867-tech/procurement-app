@@ -4013,6 +4013,49 @@
         "title": "PlaceOrderOut",
         "type": "object"
       },
+      "PolicyAnalysisMetricsOut": {
+        "properties": {
+          "actual_evaluated_requests": {
+            "title": "Actual Evaluated Requests",
+            "type": "integer"
+          },
+          "alert_count": {
+            "title": "Alert Count",
+            "type": "integer"
+          },
+          "deviation_count": {
+            "title": "Deviation Count",
+            "type": "integer"
+          },
+          "info_count": {
+            "title": "Info Count",
+            "type": "integer"
+          },
+          "unanchored_requests": {
+            "title": "Unanchored Requests",
+            "type": "integer"
+          },
+          "unknown_anchor_pairs": {
+            "title": "Unknown Anchor Pairs",
+            "type": "integer"
+          },
+          "unverifiable_pairs": {
+            "title": "Unverifiable Pairs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alert_count",
+          "info_count",
+          "deviation_count",
+          "actual_evaluated_requests",
+          "unanchored_requests",
+          "unknown_anchor_pairs",
+          "unverifiable_pairs"
+        ],
+        "title": "PolicyAnalysisMetricsOut",
+        "type": "object"
+      },
       "PolicyChangeOut": {
         "properties": {
           "candidate_order": {
@@ -4078,6 +4121,182 @@
         ],
         "title": "PolicyCoverageStatus",
         "type": "string"
+      },
+      "PolicyDeviationAnalysisOut": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyDeviationFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/PolicyAnalysisMetricsOut"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "headline",
+          "metrics",
+          "findings",
+          "limitations"
+        ],
+        "title": "PolicyDeviationAnalysisOut",
+        "type": "object"
+      },
+      "PolicyDeviationFindingOut": {
+        "properties": {
+          "actual_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actual Roles",
+            "type": "array"
+          },
+          "clause_key": {
+            "title": "Clause Key",
+            "type": "string"
+          },
+          "clause_version": {
+            "title": "Clause Version",
+            "type": "integer"
+          },
+          "decision_available": {
+            "title": "Decision Available",
+            "type": "boolean"
+          },
+          "engine_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Version"
+          },
+          "extra": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra",
+            "type": "array"
+          },
+          "extra_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Labels",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "missing_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Labels",
+            "type": "array"
+          },
+          "planned_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Planned Roles",
+            "type": "array"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
+          "recommendation": {
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "replay_compatibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Compatibility"
+          },
+          "request_code": {
+            "title": "Request Code",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "request_title": {
+            "title": "Request Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "request_code",
+          "request_title",
+          "clause_key",
+          "clause_version",
+          "kind",
+          "level",
+          "missing",
+          "missing_labels",
+          "extra",
+          "extra_labels",
+          "recommendation",
+          "decision_available",
+          "policy_version",
+          "engine_version",
+          "planned_roles",
+          "actual_roles",
+          "replay_compatibility"
+        ],
+        "title": "PolicyDeviationFindingOut",
+        "type": "object"
       },
       "PolicyScenarioOut": {
         "properties": {
@@ -7166,6 +7385,28 @@
           }
         },
         "summary": "Get Policy Deviations",
+        "tags": [
+          "管理员·制度对账"
+        ]
+      }
+    },
+    "/api/v1/admin/policy/deviations/analysis": {
+      "get": {
+        "description": "偏差解释前的确定性证据卡；LLM 只能解释这里的事实。",
+        "operationId": "get_policy_deviation_analysis_api_v1_admin_policy_deviations_analysis_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDeviationAnalysisOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Policy Deviation Analysis",
         "tags": [
           "管理员·制度对账"
         ]

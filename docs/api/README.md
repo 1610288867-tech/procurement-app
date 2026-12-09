@@ -111,6 +111,7 @@
 | --- | --- | --- | --- |
 | `GET /api/v1/admin/policy/coverage` | **覆盖矩阵**：生效条款 × 各品类审批链逐条比对；`mode` 显式区分 `EXACT / PROBE / NONE` | **`ADMIN`** | ✅ M15 / 语义收口 |
 | `GET /api/v1/admin/policy/deviations` | **偏差报告**：只统计 `APPROVED / REJECTED` 的实际执行，并单列匹配、实际评估、未知锚点、未锚定审批流 | **`ADMIN`** | ✅ M15 / 语义收口 |
+| `GET /api/v1/admin/policy/deviations/analysis` | **偏差解释证据卡**：关联提交时决策记录，输出确定性 findings、建议与证据限制；不调用 LLM、不写业务 | **`ADMIN`** | ✅ 阶段 5A |
 | `GET /api/v1/admin/clauses` | 条款清单（含确认状态） | **`ADMIN`** | ✅ M15 |
 | `POST /api/v1/admin/clauses/{id}/confirm` | **条款确认**（人确认后才参与核查） | **`ADMIN`** | ✅ M15 |
 | `GET /api/v1/admin/agent-runs`、`/{run_id}` | **Agent 轨迹只读**（列表 + 单步详情；轨迹是证据，无写入口） | **`ADMIN`**（可见范围进 `WHERE`） | ✅ 阶段 4 |

@@ -9,6 +9,7 @@ import type {
   DecisionDetailOut,
   DecisionReplayOut,
   DeviationOut,
+  PolicyDeviationAnalysisOut,
   RequestPageOut,
 } from "../../api/generated/types.gen";
 import DecisionWorkbench from "./DecisionWorkbench";
@@ -30,6 +31,9 @@ vi.mock("../../api/client", async (importOriginal) => {
       listClauses: vi.fn(async (): Promise<ClauseListOut> => CLAUSES),
       confirmClause,
       policyDeviations: vi.fn(async (): Promise<DeviationOut> => DEVIATIONS),
+      policyDeviationAnalysis: vi.fn(
+        async (): Promise<PolicyDeviationAnalysisOut> => ANALYSIS,
+      ),
       decision,
       replayDecision,
       controlEvidence: vi.fn(async () => ({
@@ -171,6 +175,48 @@ const DEVIATIONS: DeviationOut = {
   unverifiable_pairs: 4,
 };
 
+const ANALYSIS: PolicyDeviationAnalysisOut = {
+  scope: "CURRENT_POLICY_DEVIATIONS",
+  headline: "1 条缺级告警，0 条多级记录；覆盖 1 笔申请",
+  metrics: {
+    alert_count: 1,
+    info_count: 0,
+    deviation_count: 1,
+    actual_evaluated_requests: 1,
+    unanchored_requests: 3,
+    unknown_anchor_pairs: 2,
+    unverifiable_pairs: 4,
+  },
+  findings: [
+    {
+      request_id: REQUESTS.items[0]!.id,
+      request_code: "PR-2026-001",
+      request_title: "高额设备采购",
+      clause_key: "RULE-APPROVE",
+      clause_version: 1,
+      kind: "MISSING",
+      level: "ALERT",
+      missing: ["GM"],
+      missing_labels: ["总经理"],
+      extra: [],
+      extra_labels: [],
+      recommendation: "核查缺失角色的候选人配置。",
+      decision_available: true,
+      policy_version: 4,
+      engine_version: "approval-chain@1",
+      planned_roles: ["部门主管", "总经理"],
+      actual_roles: ["部门主管"],
+      replay_compatibility: "COMPATIBLE",
+    },
+  ],
+  limitations: [
+    "UNANCHORED_REQUESTS",
+    "UNKNOWN_ANCHOR_PAIRS",
+    "UNVERIFIABLE_CLAUSE_PAIRS",
+    "不能把 0 条偏差解释为全局合规",
+  ],
+};
+
 function Harness({ initialEntry }: { initialEntry: string }) {
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -230,6 +276,16 @@ describe("内控决策工作台（浏览器）", () => {
     await vi.waitFor(async () => {
       await expect.element(page.getByText("重放一致").first()).toBeInTheDocument();
       await expect.element(page.getByText("可兼容重放").first()).toBeInTheDocument();
+    });
+  });
+
+  it("偏差解释证据卡只呈现确定性事实与限制", async () => {
+    render(<Harness initialEntry="/admin/decision-workbench?tab=deviations" />);
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("偏差解释证据卡")).toBeInTheDocument();
+      expect(document.body.textContent).toContain("决策快照：策略 v4");
+      expect(document.body.textContent).toContain("总经理");
+      expect(document.body.textContent).toContain("不能把 0 条偏差解释为全局合规");
     });
   });
 });

@@ -2511,6 +2511,40 @@ export type PlaceOrderOut = {
 };
 
 /**
+ * PolicyAnalysisMetricsOut
+ */
+export type PolicyAnalysisMetricsOut = {
+    /**
+     * Actual Evaluated Requests
+     */
+    actual_evaluated_requests: number;
+    /**
+     * Alert Count
+     */
+    alert_count: number;
+    /**
+     * Deviation Count
+     */
+    deviation_count: number;
+    /**
+     * Info Count
+     */
+    info_count: number;
+    /**
+     * Unanchored Requests
+     */
+    unanchored_requests: number;
+    /**
+     * Unknown Anchor Pairs
+     */
+    unknown_anchor_pairs: number;
+    /**
+     * Unverifiable Pairs
+     */
+    unverifiable_pairs: number;
+};
+
+/**
  * PolicyChangeOut
  */
 export type PolicyChangeOut = {
@@ -2546,6 +2580,107 @@ export type PolicyChangeOut = {
  * 制度覆盖结论；不可机械核查显式单列，不允许并入“已实现”。
  */
 export type PolicyCoverageStatus = 'IMPLEMENTED' | 'UNVERIFIABLE' | 'GAP';
+
+/**
+ * PolicyDeviationAnalysisOut
+ */
+export type PolicyDeviationAnalysisOut = {
+    /**
+     * Findings
+     */
+    findings: Array<PolicyDeviationFindingOut>;
+    /**
+     * Headline
+     */
+    headline: string;
+    /**
+     * Limitations
+     */
+    limitations: Array<string>;
+    metrics: PolicyAnalysisMetricsOut;
+    /**
+     * Scope
+     */
+    scope: string;
+};
+
+/**
+ * PolicyDeviationFindingOut
+ */
+export type PolicyDeviationFindingOut = {
+    /**
+     * Actual Roles
+     */
+    actual_roles: Array<string>;
+    /**
+     * Clause Key
+     */
+    clause_key: string;
+    /**
+     * Clause Version
+     */
+    clause_version: number;
+    /**
+     * Decision Available
+     */
+    decision_available: boolean;
+    /**
+     * Engine Version
+     */
+    engine_version: string | null;
+    /**
+     * Extra
+     */
+    extra: Array<string>;
+    /**
+     * Extra Labels
+     */
+    extra_labels: Array<string>;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Level
+     */
+    level: string;
+    /**
+     * Missing
+     */
+    missing: Array<string>;
+    /**
+     * Missing Labels
+     */
+    missing_labels: Array<string>;
+    /**
+     * Planned Roles
+     */
+    planned_roles: Array<string>;
+    /**
+     * Policy Version
+     */
+    policy_version: number | null;
+    /**
+     * Recommendation
+     */
+    recommendation: string;
+    /**
+     * Replay Compatibility
+     */
+    replay_compatibility: string | null;
+    /**
+     * Request Code
+     */
+    request_code: string;
+    /**
+     * Request Id
+     */
+    request_id: string;
+    /**
+     * Request Title
+     */
+    request_title: string;
+};
 
 /**
  * PolicyScenarioOut
@@ -4444,6 +4579,22 @@ export type GetPolicyDeviationsApiV1AdminPolicyDeviationsGetResponses = {
 };
 
 export type GetPolicyDeviationsApiV1AdminPolicyDeviationsGetResponse = GetPolicyDeviationsApiV1AdminPolicyDeviationsGetResponses[keyof GetPolicyDeviationsApiV1AdminPolicyDeviationsGetResponses];
+
+export type GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/policy/deviations/analysis';
+};
+
+export type GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: PolicyDeviationAnalysisOut;
+};
+
+export type GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponse = GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponses[keyof GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponses];
 
 export type AdminListSuppliersApiV1AdminSuppliersGetData = {
     body?: never;

@@ -34,7 +34,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 from app.application.ports import (
     ApprovalRepositoryPort,
@@ -49,7 +49,14 @@ from app.domain.clause import (
     classify_coverage,
     classify_deviation,
 )
+from app.domain.decision import replay_compatibility
 from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
+from app.domain.policy_analysis import (
+    PolicyDecisionFact,
+    PolicyDeviationAnalysis,
+    PolicyDeviationFact,
+    build_policy_deviation_analysis,
+)
 from app.errors import NotFoundError
 
 #: 覆盖矩阵的排序权重：缺口在前（要处理），不可核查其次（要人工看），已实现最后。
@@ -132,6 +139,12 @@ class ClauseRow:
     created_at: datetime
 
 
+class DecisionSnapshotReader(Protocol):
+    """组合根注入的只读决策记录端口；避免 application 直接依赖 ORM。"""
+
+    async def get_by_request(self, request_id: uuid.UUID) -> Any: ...
+
+
 class PolicyAuditCoordinator:
     """A′ 闭环的只读查询 + 条款确认。"""
 
@@ -141,11 +154,13 @@ class PolicyAuditCoordinator:
         clauses: ClauseRepositoryPort,
         catalog: CatalogRepositoryPort,
         approvals: ApprovalRepositoryPort,
+        decisions: DecisionSnapshotReader,
         uow: UnitOfWork,
     ) -> None:
         self._clauses = clauses
         self._catalog = catalog
         self._approvals = approvals
+        self._decisions = decisions
         self._uow = uow
 
     # ---------------------------------------------------------------- 覆盖矩阵
@@ -280,6 +295,57 @@ class PolicyAuditCoordinator:
             unknown_anchor_pairs=unknown_anchor_pairs,
             unanchored_requests=unanchored,
             unverifiable_pairs=unverifiable,
+        )
+
+    async def deviation_analysis(self) -> PolicyDeviationAnalysis:
+        """装配偏差解释证据卡；只按申请自己的决策记录精确关联。"""
+        report = await self.deviations()
+        decision_facts: list[PolicyDecisionFact] = []
+        seen: set[uuid.UUID] = set()
+        for row in report.rows:
+            if row.request_id in seen:
+                continue
+            seen.add(row.request_id)
+            record = await self._decisions.get_by_request(row.request_id)
+            if record is None:
+                continue
+            planned = [str(step["role"]) for step in record.output_chain or []]
+            actual = [role for role in planned if role not in row.missing]
+            actual.extend(row.extra)
+            decision_facts.append(
+                PolicyDecisionFact(
+                    request_id=row.request_id,
+                    policy_version=int(record.policy_version),
+                    engine_version=str(record.engine_version),
+                    planned_roles=tuple(planned),
+                    actual_roles=tuple(actual),
+                    replay_compatibility=replay_compatibility(
+                        str(record.engine_version)
+                    ).value,
+                )
+            )
+
+        return build_policy_deviation_analysis(
+            [
+                PolicyDeviationFact(
+                    request_id=row.request_id,
+                    request_code=row.request_code,
+                    request_title=row.request_title,
+                    clause_key=row.clause_key,
+                    clause_version=row.clause_version,
+                    kind=row.kind,
+                    level=row.level,
+                    missing=row.missing,
+                    extra=row.extra,
+                )
+                for row in report.rows
+            ],
+            decision_facts,
+            metrics={
+                "unanchored_requests": report.unanchored_requests,
+                "unknown_anchor_pairs": report.unknown_anchor_pairs,
+                "unverifiable_pairs": report.unverifiable_pairs,
+            },
         )
 
     # ---------------------------------------------------------------- 条款确认

@@ -417,6 +417,10 @@ function DeviationCard() {
     queryKey: ["admin", "decision-workbench", "deviations"],
     queryFn: () => api.policyDeviations(),
   });
+  const analysisQuery = useQuery({
+    queryKey: ["admin", "decision-workbench", "deviation-analysis"],
+    queryFn: () => api.policyDeviationAnalysis(),
+  });
   const report = deviationsQuery.data;
 
   return (
@@ -440,6 +444,74 @@ function DeviationCard() {
             <Stat label="不可核查" value={report.unverifiable_pairs} hint="不当作通过" />
             <Stat label="已锚定申请" value={report.anchored_requests} />
           </div>
+
+          {analysisQuery.data && (
+            <section
+              data-testid="deviation-analysis"
+              className="mt-6 rounded-xl border border-line bg-card p-4"
+              aria-label="偏差解释证据卡"
+            >
+              <h3 className="text-sm font-semibold text-ink">
+                偏差解释证据卡
+              </h3>
+              <p className="mt-1 text-xs text-muted">{analysisQuery.data.headline}</p>
+              <ul className="mt-3 space-y-3">
+                {analysisQuery.data.findings.map((finding) => (
+                  <li
+                    key={`${finding.request_id}-${finding.clause_key}-${finding.clause_version}`}
+                    className="rounded-lg border border-line bg-section p-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-ink">{finding.request_code}</span>
+                      <Badge tone={finding.level === "ALERT" ? "danger" : "warning"}>
+                        {finding.kind === "MISSING" ? "缺级" : "多级"}
+                      </Badge>
+                      <span className="font-mono text-xs text-faint">
+                        {finding.clause_key} v{finding.clause_version}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      缺失：{finding.missing_labels.join("、") || "无"}；多出：
+                      {finding.extra_labels.join("、") || "无"}
+                    </p>
+                    {finding.decision_available ? (
+                      <p className="mt-1 text-xs text-muted">
+                        决策快照：策略 v{finding.policy_version} · 计划{" "}
+                        {finding.planned_roles.join("、")} · 实际{" "}
+                        {finding.actual_roles.join("、")} ·{" "}
+                        {finding.replay_compatibility === "COMPATIBLE"
+                          ? "可兼容重放"
+                          : "只能查看历史"}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-warning">
+                        缺少提交时决策记录，只能解释偏差报告事实。
+                      </p>
+                    )}
+                    <p className="mt-2 text-body">{finding.recommendation}</p>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 border-t border-line pt-3 text-xs text-muted">
+                <p className="font-medium text-body">证据限制</p>
+                <ul className="mt-1 space-y-0.5">
+                  {analysisQuery.data.limitations.map((limitation) => (
+                    <li key={limitation}>
+                      {limitation === "MISSING_DECISION_RECORD"
+                        ? "部分偏差缺少提交时决策记录"
+                        : limitation === "UNANCHORED_REQUESTS"
+                          ? "存在没有条款锚点的申请"
+                          : limitation === "UNKNOWN_ANCHOR_PAIRS"
+                            ? "存在未知条款版本锚点"
+                            : limitation === "UNVERIFIABLE_CLAUSE_PAIRS"
+                              ? "存在不可机械核查的条款配对"
+                              : limitation}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          )}
 
           {report.rows.length === 0 ? (
             <EmptyState>当前没有需要处理的实际执行偏差。</EmptyState>

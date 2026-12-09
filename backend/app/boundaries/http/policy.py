@@ -30,6 +30,7 @@ from app.domain.permissions import ROLE_ADMIN
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.clause_repo import ClauseRepository
+from app.infrastructure.repositories.decision_repo import DecisionRepository
 
 router = APIRouter(
     prefix="/api/v1/admin",
@@ -47,6 +48,7 @@ def policy_audit_coordinator(session: AsyncSession) -> PolicyAuditCoordinator:
         clauses=ClauseRepository(session),
         catalog=CatalogRepository(session),
         approvals=ApprovalRepository(session),
+        decisions=DecisionRepository(session),
         uow=session,
     )
 
@@ -113,6 +115,51 @@ class DeviationOut(BaseModel):
     unknown_anchor_pairs: int
     unanchored_requests: int
     unverifiable_pairs: int
+
+
+class PolicyAnalysisMetricsOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    alert_count: int
+    info_count: int
+    deviation_count: int
+    actual_evaluated_requests: int
+    unanchored_requests: int
+    unknown_anchor_pairs: int
+    unverifiable_pairs: int
+
+
+class PolicyDeviationFindingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    request_id: uuid.UUID
+    request_code: str
+    request_title: str
+    clause_key: str
+    clause_version: int
+    kind: str
+    level: str
+    missing: tuple[str, ...]
+    missing_labels: tuple[str, ...]
+    extra: tuple[str, ...]
+    extra_labels: tuple[str, ...]
+    recommendation: str
+    decision_available: bool
+    policy_version: int | None
+    engine_version: str | None
+    planned_roles: tuple[str, ...]
+    actual_roles: tuple[str, ...]
+    replay_compatibility: str | None
+
+
+class PolicyDeviationAnalysisOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    scope: str
+    headline: str
+    metrics: PolicyAnalysisMetricsOut
+    findings: list[PolicyDeviationFindingOut]
+    limitations: tuple[str, ...]
 
 
 class ClauseOut(BaseModel):
@@ -216,6 +263,17 @@ async def get_policy_coverage(session: SessionDep) -> CoverageOut:
 async def get_policy_deviations(session: SessionDep) -> DeviationOut:
     """已发生审批 vs 条款：缺级告警（ALERT）、多级只记录（INFO）。"""
     return _deviation_out(await policy_audit_coordinator(session).deviations())
+
+
+@router.get(
+    "/policy/deviations/analysis",
+    response_model=PolicyDeviationAnalysisOut,
+)
+async def get_policy_deviation_analysis(session: SessionDep) -> PolicyDeviationAnalysisOut:
+    """偏差解释前的确定性证据卡；LLM 只能解释这里的事实。"""
+    return PolicyDeviationAnalysisOut.model_validate(
+        await policy_audit_coordinator(session).deviation_analysis()
+    )
 
 
 @router.get("/clauses", response_model=ClauseListOut)

@@ -353,6 +353,7 @@ import type {
   DeviationOut,
   EventOut,
   FlowOut,
+  PolicyDeviationAnalysisOut,
   ItemIn,
   ItemOut,
   PolicySimulationOut,
@@ -506,6 +507,7 @@ export type Clause = ClauseOut;
 export type DecisionDetail = DecisionDetailOut;
 export type DecisionReplay = DecisionReplayOut;
 export type PolicyDeviationReport = DeviationOut;
+export type PolicyDeviationAnalysis = PolicyDeviationAnalysisOut;
 export type PolicySimulation = PolicySimulationOut;
 
 // ------------------------------------------------ 预算看板（M7）
@@ -738,6 +740,9 @@ export const api = {
   // ------------------------------------------------ 内控决策工作台（阶段 3）
   /** 偏差报告只读；后端已把未锚定/未知/不可核查/实际评估分开。 */
   policyDeviations: () => request<PolicyDeviationReport>("/api/v1/admin/policy/deviations"),
+  /** 偏差解释证据卡：只读事实，LLM 只能解释这里给出的事实。 */
+  policyDeviationAnalysis: () =>
+    request<PolicyDeviationAnalysis>("/api/v1/admin/policy/deviations/analysis"),
   listClauses: (limit = 200) =>
     request<{ rows: Clause[]; pending: number }>(`/api/v1/admin/clauses?limit=${limit}`),
   confirmClause: (clauseId: string) =>
