@@ -10,6 +10,7 @@ import type {
   DecisionReplayOut,
   DeviationOut,
   PolicyDeviationAnalysisOut,
+  PolicyDeviationExplanationOut,
   RequestPageOut,
 } from "../../api/generated/types.gen";
 import DecisionWorkbench from "./DecisionWorkbench";
@@ -33,6 +34,9 @@ vi.mock("../../api/client", async (importOriginal) => {
       policyDeviations: vi.fn(async (): Promise<DeviationOut> => DEVIATIONS),
       policyDeviationAnalysis: vi.fn(
         async (): Promise<PolicyDeviationAnalysisOut> => ANALYSIS,
+      ),
+      explainPolicyDeviations: vi.fn(
+        async (): Promise<PolicyDeviationExplanationOut> => EXPLANATION,
       ),
       decision,
       replayDecision,
@@ -217,6 +221,19 @@ const ANALYSIS: PolicyDeviationAnalysisOut = {
   ],
 };
 
+const EXPLANATION: PolicyDeviationExplanationOut = {
+  analysis: ANALYSIS,
+  explanation: {
+    summary: "缺级告警集中在本次测试申请。",
+    impact: "缺级可能让内控复核被绕过。",
+    recommendations: ["核查 GM 候选人配置。"],
+    limitations: ["当前结论只覆盖已评估申请。"],
+  },
+  model_name: "fake-policy-explainer",
+  used_model: true,
+  usage: { prompt_tokens: 12, completion_tokens: 34, model: "fake-policy-explainer" },
+};
+
 function Harness({ initialEntry }: { initialEntry: string }) {
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -286,6 +303,20 @@ describe("内控决策工作台（浏览器）", () => {
       expect(document.body.textContent).toContain("决策快照：策略 v4");
       expect(document.body.textContent).toContain("总经理");
       expect(document.body.textContent).toContain("不能把 0 条偏差解释为全局合规");
+    });
+  });
+
+  it("可用模型归纳证据卡并显示结构化解释", async () => {
+    render(<Harness initialEntry="/admin/decision-workbench?tab=deviations" />);
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("偏差解释证据卡")).toBeInTheDocument();
+    });
+
+    await page.getByRole("button", { name: "归纳解释" }).click();
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("缺级告警集中在本次测试申请。")).toBeInTheDocument();
+      await expect.element(page.getByText("缺级可能让内控复核被绕过。")).toBeInTheDocument();
+      expect(document.body.textContent).toContain("fake-policy-explainer");
     });
   });
 });

@@ -2605,6 +2605,23 @@ export type PolicyDeviationAnalysisOut = {
 };
 
 /**
+ * PolicyDeviationExplanationOut
+ */
+export type PolicyDeviationExplanationOut = {
+    analysis: PolicyDeviationAnalysisOut;
+    explanation: PolicyExplanationOut;
+    /**
+     * Model Name
+     */
+    model_name: string;
+    usage: PolicyExplanationUsageOut;
+    /**
+     * Used Model
+     */
+    used_model: boolean;
+};
+
+/**
  * PolicyDeviationFindingOut
  */
 export type PolicyDeviationFindingOut = {
@@ -2680,6 +2697,46 @@ export type PolicyDeviationFindingOut = {
      * Request Title
      */
     request_title: string;
+};
+
+/**
+ * PolicyExplanationOut
+ */
+export type PolicyExplanationOut = {
+    /**
+     * Impact
+     */
+    impact: string;
+    /**
+     * Limitations
+     */
+    limitations: Array<string>;
+    /**
+     * Recommendations
+     */
+    recommendations: Array<string>;
+    /**
+     * Summary
+     */
+    summary: string;
+};
+
+/**
+ * PolicyExplanationUsageOut
+ */
+export type PolicyExplanationUsageOut = {
+    /**
+     * Completion Tokens
+     */
+    completion_tokens?: number | null;
+    /**
+     * Model
+     */
+    model?: string | null;
+    /**
+     * Prompt Tokens
+     */
+    prompt_tokens?: number | null;
 };
 
 /**
@@ -4595,6 +4652,22 @@ export type GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetRespo
 };
 
 export type GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponse = GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponses[keyof GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetResponses];
+
+export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/policy/deviations/explain';
+};
+
+export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: PolicyDeviationExplanationOut;
+};
+
+export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponse = ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponses[keyof ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponses];
 
 export type AdminListSuppliersApiV1AdminSuppliersGetData = {
     body?: never;

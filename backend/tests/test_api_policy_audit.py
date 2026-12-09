@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -24,6 +25,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import delete, select
 
+from app.boundaries.http import policy as policy_boundary
 from app.database import SessionFactory
 from app.infrastructure.records.approval import ApprovalTaskRecord
 from app.infrastructure.records.auth import UserRecord
@@ -241,7 +243,7 @@ async def test_submit_fills_clause_key_from_policy_step(
 
 
 async def test_deviation_report_missing_alerts_and_extra_only_records(
-    world: World, admin_client: AsyncClient
+    world: World, admin_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     alert_key = _key("ALERT")
     info_key = _key("EXTRA")
@@ -345,3 +347,30 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
     assert analysis_rows[alert_key]["decision_available"] is True
     assert analysis_rows[alert_key]["policy_version"] == 2
     assert "不能把 0 条偏差解释为全局合规" in analysis_body["limitations"]
+
+    class FakeExplanationModel:
+        name = "fake-policy-explainer"
+
+        async def stream(self, **_: Any):
+            yield json.dumps(
+                {
+                    "summary": "缺级告警集中在本次测试申请。",
+                    "impact": "缺级可能让内控复核被绕过。",
+                    "recommendations": ["核查 GM 候选人配置。"],
+                    "limitations": ["当前结论只覆盖已评估申请。"],
+                },
+                ensure_ascii=False,
+            )
+
+    monkeypatch.setattr(
+        policy_boundary,
+        "policy_chat_model",
+        lambda: FakeExplanationModel(),
+    )
+    explained = await admin_client.post("/api/v1/admin/policy/deviations/explain")
+    assert explained.status_code == 200, explained.text
+    explanation_body = explained.json()
+    assert explanation_body["used_model"] is True
+    assert explanation_body["model_name"] == "fake-policy-explainer"
+    assert "缺级" in explanation_body["explanation"]["summary"]
+    assert explanation_body["explanation"]["recommendations"] == ["核查 GM 候选人配置。"]

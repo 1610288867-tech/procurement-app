@@ -30,9 +30,10 @@
 
 from __future__ import annotations
 
+import json
 import uuid
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -57,7 +58,11 @@ from app.domain.policy_analysis import (
     PolicyDeviationFact,
     build_policy_deviation_analysis,
 )
-from app.errors import NotFoundError
+from app.domain.policy_explanation import (
+    PolicyExplanation,
+    build_policy_explanation,
+)
+from app.errors import BusinessError, NotFoundError
 
 #: 覆盖矩阵的排序权重：缺口在前（要处理），不可核查其次（要人工看），已实现最后。
 _COVERAGE_ORDER = {status.value: rank for rank, status in enumerate(PolicyCoverageStatus)}
@@ -145,6 +150,21 @@ class DecisionSnapshotReader(Protocol):
     async def get_by_request(self, request_id: uuid.UUID) -> Any: ...
 
 
+class ExplanationChatModel(Protocol):
+    """解释专用窄端口；不暴露 Agent 工具，也不进入现有 chat 会话。"""
+
+    name: str
+
+    def stream(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        sources: Sequence[Any],
+        on_usage: Any = None,
+    ) -> AsyncIterator[str]: ...
+
+
 class PolicyAuditCoordinator:
     """A′ 闭环的只读查询 + 条款确认。"""
 
@@ -155,12 +175,14 @@ class PolicyAuditCoordinator:
         catalog: CatalogRepositoryPort,
         approvals: ApprovalRepositoryPort,
         decisions: DecisionSnapshotReader,
+        chat_model: ExplanationChatModel | None = None,
         uow: UnitOfWork,
     ) -> None:
         self._clauses = clauses
         self._catalog = catalog
         self._approvals = approvals
         self._decisions = decisions
+        self._chat_model = chat_model
         self._uow = uow
 
     # ---------------------------------------------------------------- 覆盖矩阵
@@ -347,6 +369,53 @@ class PolicyAuditCoordinator:
                 "unverifiable_pairs": report.unverifiable_pairs,
             },
         )
+
+    async def explain_deviation_analysis(
+        self,
+    ) -> tuple[PolicyDeviationAnalysis, PolicyExplanation, dict[str, Any], str, bool]:
+        """用模型归纳证据卡；事实仍以确定性分析为唯一来源。"""
+        analysis = await self.deviation_analysis()
+        if self._chat_model is None:
+            raise BusinessError(
+                "偏差解释模型未配置；请先配置 OpenAI 兼容对话模型。",
+                status_code=503,
+                code="POLICY_EXPLANATION_MODEL_UNAVAILABLE",
+            )
+
+        allowed_codes = {finding.request_code for finding in analysis.findings}
+        prompt = json.dumps(asdict(analysis), ensure_ascii=False, default=str)
+        usage: dict[str, Any] = {}
+
+        def record_usage(value: Any) -> None:
+            usage.update(
+                {
+                    "prompt_tokens": getattr(value, "prompt_tokens", None),
+                    "completion_tokens": getattr(value, "completion_tokens", None),
+                    "model": getattr(value, "model", None),
+                }
+            )
+
+        pieces: list[str] = []
+        async for piece in self._chat_model.stream(
+            system_prompt=(
+                "你是采购内控偏差解释助手。只解释用户提供的 JSON 事实，"
+                "不要补造申请单号、角色、金额或结论。"
+                "只输出 UTF-8 JSON 对象，字段固定为 summary、impact、"
+                "recommendations、limitations。summary/impact 是字符串，"
+                "recommendations/limitations 是字符串数组。不要输出 Markdown。"
+            ),
+            user_prompt=prompt,
+            sources=(),
+            on_usage=record_usage,
+        ):
+            if isinstance(piece, str) and piece:
+                pieces.append(piece)
+
+        explanation = build_policy_explanation(
+            "".join(pieces),
+            allowed_request_codes=allowed_codes,
+        )
+        return analysis, explanation, usage, str(self._chat_model.name), True
 
     # ---------------------------------------------------------------- 条款确认
 

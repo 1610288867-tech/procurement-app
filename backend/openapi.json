@@ -4160,6 +4160,36 @@
         "title": "PolicyDeviationAnalysisOut",
         "type": "object"
       },
+      "PolicyDeviationExplanationOut": {
+        "properties": {
+          "analysis": {
+            "$ref": "#/components/schemas/PolicyDeviationAnalysisOut"
+          },
+          "explanation": {
+            "$ref": "#/components/schemas/PolicyExplanationOut"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/PolicyExplanationUsageOut"
+          },
+          "used_model": {
+            "title": "Used Model",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "analysis",
+          "explanation",
+          "model_name",
+          "used_model",
+          "usage"
+        ],
+        "title": "PolicyDeviationExplanationOut",
+        "type": "object"
+      },
       "PolicyDeviationFindingOut": {
         "properties": {
           "actual_roles": {
@@ -4296,6 +4326,79 @@
           "replay_compatibility"
         ],
         "title": "PolicyDeviationFindingOut",
+        "type": "object"
+      },
+      "PolicyExplanationOut": {
+        "properties": {
+          "impact": {
+            "title": "Impact",
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "recommendations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommendations",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "impact",
+          "recommendations",
+          "limitations"
+        ],
+        "title": "PolicyExplanationOut",
+        "type": "object"
+      },
+      "PolicyExplanationUsageOut": {
+        "properties": {
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Tokens"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
+          }
+        },
+        "title": "PolicyExplanationUsageOut",
         "type": "object"
       },
       "PolicyScenarioOut": {
@@ -7407,6 +7510,28 @@
           }
         },
         "summary": "Get Policy Deviation Analysis",
+        "tags": [
+          "管理员·制度对账"
+        ]
+      }
+    },
+    "/api/v1/admin/policy/deviations/explain": {
+      "post": {
+        "description": "用配置的 LLM 归纳 5A 证据卡；失败时不伪装成确定性结论。",
+        "operationId": "explain_policy_deviations_api_v1_admin_policy_deviations_explain_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDeviationExplanationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Explain Policy Deviations",
         "tags": [
           "管理员·制度对账"
         ]

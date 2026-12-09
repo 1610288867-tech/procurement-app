@@ -354,6 +354,7 @@ import type {
   EventOut,
   FlowOut,
   PolicyDeviationAnalysisOut,
+  PolicyDeviationExplanationOut,
   ItemIn,
   ItemOut,
   PolicySimulationOut,
@@ -508,6 +509,7 @@ export type DecisionDetail = DecisionDetailOut;
 export type DecisionReplay = DecisionReplayOut;
 export type PolicyDeviationReport = DeviationOut;
 export type PolicyDeviationAnalysis = PolicyDeviationAnalysisOut;
+export type PolicyDeviationExplanation = PolicyDeviationExplanationOut;
 export type PolicySimulation = PolicySimulationOut;
 
 // ------------------------------------------------ 预算看板（M7）
@@ -743,6 +745,12 @@ export const api = {
   /** 偏差解释证据卡：只读事实，LLM 只能解释这里给出的事实。 */
   policyDeviationAnalysis: () =>
     request<PolicyDeviationAnalysis>("/api/v1/admin/policy/deviations/analysis"),
+  /** LLM 只归纳 5A 证据卡；输出过形状与单号白名单校验。 */
+  explainPolicyDeviations: () =>
+    request<PolicyDeviationExplanation>("/api/v1/admin/policy/deviations/explain", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
   listClauses: (limit = 200) =>
     request<{ rows: Clause[]; pending: number }>(`/api/v1/admin/clauses?limit=${limit}`),
   confirmClause: (clauseId: string) =>

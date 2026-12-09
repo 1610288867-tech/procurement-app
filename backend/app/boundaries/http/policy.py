@@ -21,16 +21,22 @@ from app.application.coordinators.policy_audit import (
     ClauseRow,
     CoverageRow,
     DeviationReport,
+    ExplanationChatModel,
     PolicyAuditCoordinator,
 )
 from app.boundaries.deps import CurrentUser, require_roles
+from app.config import get_settings
 from app.database import get_session
 from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
 from app.domain.permissions import ROLE_ADMIN
+from app.domain.policy_explanation import PolicyExplanationError
+from app.errors import BusinessError
+from app.infrastructure.chat_models import OpenAiCompatibleChat
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.clause_repo import ClauseRepository
 from app.infrastructure.repositories.decision_repo import DecisionRepository
+from app.infrastructure.resilient_chat import wrap_if_remote
 
 router = APIRouter(
     prefix="/api/v1/admin",
@@ -43,12 +49,35 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ClauseCheckMode = Literal["EXACT", "PROBE", "NONE"]
 
 
+def policy_chat_model() -> ExplanationChatModel | None:
+    settings = get_settings()
+    if (
+        settings.knowledge_llm_base_url
+        and settings.knowledge_llm_api_key
+        and settings.knowledge_llm_model
+    ):
+        return cast(
+            ExplanationChatModel,
+            wrap_if_remote(
+                OpenAiCompatibleChat(
+                    base_url=settings.knowledge_llm_base_url,
+                    api_key=settings.knowledge_llm_api_key,
+                    model=settings.knowledge_llm_model,
+                ),
+                breaker=None,
+            ),
+        )
+    return None
+
+
 def policy_audit_coordinator(session: AsyncSession) -> PolicyAuditCoordinator:
+    chat_model = policy_chat_model()
     return PolicyAuditCoordinator(
         clauses=ClauseRepository(session),
         catalog=CatalogRepository(session),
         approvals=ApprovalRepository(session),
         decisions=DecisionRepository(session),
+        chat_model=cast(ExplanationChatModel, chat_model),
         uow=session,
     )
 
@@ -162,6 +191,27 @@ class PolicyDeviationAnalysisOut(BaseModel):
     limitations: tuple[str, ...]
 
 
+class PolicyExplanationOut(BaseModel):
+    summary: str
+    impact: str
+    recommendations: tuple[str, ...]
+    limitations: tuple[str, ...]
+
+
+class PolicyExplanationUsageOut(BaseModel):
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    model: str | None = None
+
+
+class PolicyDeviationExplanationOut(BaseModel):
+    analysis: PolicyDeviationAnalysisOut
+    explanation: PolicyExplanationOut
+    model_name: str
+    used_model: bool
+    usage: PolicyExplanationUsageOut
+
+
 class ClauseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -273,6 +323,29 @@ async def get_policy_deviation_analysis(session: SessionDep) -> PolicyDeviationA
     """偏差解释前的确定性证据卡；LLM 只能解释这里的事实。"""
     return PolicyDeviationAnalysisOut.model_validate(
         await policy_audit_coordinator(session).deviation_analysis()
+    )
+
+
+@router.post("/policy/deviations/explain", response_model=PolicyDeviationExplanationOut)
+async def explain_policy_deviations(session: SessionDep) -> PolicyDeviationExplanationOut:
+    """用配置的 LLM 归纳 5A 证据卡；失败时不伪装成确定性结论。"""
+    coordinator = policy_audit_coordinator(session)
+    try:
+        analysis, explanation, usage, model_name, used_model = (
+            await coordinator.explain_deviation_analysis()
+        )
+    except PolicyExplanationError as exc:
+        raise BusinessError(
+            str(exc),
+            status_code=502,
+            code="POLICY_EXPLANATION_INVALID",
+        ) from exc
+    return PolicyDeviationExplanationOut(
+        analysis=PolicyDeviationAnalysisOut.model_validate(analysis),
+        explanation=PolicyExplanationOut.model_validate(explanation, from_attributes=True),
+        model_name=model_name,
+        used_model=used_model,
+        usage=PolicyExplanationUsageOut.model_validate(usage),
     )
 
 

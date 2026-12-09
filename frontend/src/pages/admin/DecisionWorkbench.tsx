@@ -421,6 +421,9 @@ function DeviationCard() {
     queryKey: ["admin", "decision-workbench", "deviation-analysis"],
     queryFn: () => api.policyDeviationAnalysis(),
   });
+  const explanationMutation = useMutation({
+    mutationFn: api.explainPolicyDeviations,
+  });
   const report = deviationsQuery.data;
 
   return (
@@ -454,7 +457,18 @@ function DeviationCard() {
               <h3 className="text-sm font-semibold text-ink">
                 偏差解释证据卡
               </h3>
-              <p className="mt-1 text-xs text-muted">{analysisQuery.data.headline}</p>
+              <div className="mt-1 flex items-start justify-between gap-3">
+                <p className="text-xs text-muted">{analysisQuery.data.headline}</p>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={explanationMutation.isPending}
+                  onClick={() => void explanationMutation.mutateAsync()}
+                >
+                  {explanationMutation.isPending ? "归纳中…" : "归纳解释"}
+                </Button>
+              </div>
+              <ErrorNote error={explanationMutation.error} />
               <ul className="mt-3 space-y-3">
                 {analysisQuery.data.findings.map((finding) => (
                   <li
@@ -510,6 +524,26 @@ function DeviationCard() {
                   ))}
                 </ul>
               </div>
+              {explanationMutation.data && (
+                <div className="mt-3 rounded-lg border border-primary/20 bg-primary-bg p-3">
+                  <p className="text-sm font-medium text-ink">
+                    {explanationMutation.data.explanation.summary}
+                  </p>
+                  <p className="mt-2 text-sm text-body">
+                    {explanationMutation.data.explanation.impact}
+                  </p>
+                  <ul className="mt-2 space-y-1 text-xs text-body">
+                    {explanationMutation.data.explanation.recommendations.map(
+                      (recommendation) => (
+                        <li key={recommendation}>建议：{recommendation}</li>
+                      ),
+                    )}
+                  </ul>
+                  <p className="mt-2 text-xs text-faint">
+                    模型 {explanationMutation.data.model_name} · 事实以证据卡为准
+                  </p>
+                </div>
+              )}
             </section>
           )}
 
