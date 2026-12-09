@@ -8,6 +8,7 @@
 """
 
 import asyncio
+import copy
 import uuid
 from collections.abc import AsyncIterator
 
@@ -361,6 +362,62 @@ async def test_two_admin_sessions_publish_same_version_only_once(
         winner_threshold = winner.json()["approval_policy"]["steps"][1]["when"]["gte"][1]
         threshold = row.approval_policy["steps"][1]["when"]["gte"][1]
         assert threshold == winner_threshold
+
+
+async def test_policy_simulation_api_is_read_only(
+    client: AsyncClient, cleanup: Cleanup
+) -> None:
+    current = {
+        "steps": [
+            {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 0]}},
+            {"order": 20, "role": "DEPT_HEAD", "when": {"gte": ["amount_fen", 1_000_000]}},
+        ]
+    }
+    created = await _create_category(client, cleanup, current)
+    candidate = copy.deepcopy(current)
+    candidate["steps"][1]["when"]["gte"][1] = 500_000
+
+    simulated = await client.post(
+        f"/api/v1/admin/categories/{created['id']}/approval-policy/simulate",
+        json={"approval_policy": candidate},
+    )
+    assert simulated.status_code == 200, simulated.text
+    body = simulated.json()
+    assert body["issues"] == []
+    assert any(
+        change["kind"] == "CONDITION_CHANGED" and change["role"] == "DEPT_HEAD"
+        for change in body["changes"]
+    )
+    assert any(
+        item["scenario"]["amount_fen"] == 500_000
+        and any(step["role"] == "DEPT_HEAD" for step in item["candidate_chain"])
+        for item in body["scenario_results"]
+    )
+
+    fetched = await client.get(f"/api/v1/categories/{created['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["version"] == 1
+    assert fetched.json()["approval_policy"]["steps"][1]["when"]["gte"][1] == 1_000_000
+
+
+async def test_policy_simulation_reports_invalid_candidate(
+    client: AsyncClient, cleanup: Cleanup
+) -> None:
+    created = await _create_category(client, cleanup, VALID_POLICY)
+    candidate = {
+        "steps": [
+            {"order": 10, "role": "DEPT_MANAGER", "when": {"gte": ["amount_fen", 100_000]}}
+        ]
+    }
+    simulated = await client.post(
+        f"/api/v1/admin/categories/{created['id']}/approval-policy/simulate",
+        json={"approval_policy": candidate},
+    )
+    assert simulated.status_code == 200
+    assert any(
+        issue["policy"] == "CANDIDATE" and issue["kind"] == "POLICY_INVALID"
+        for issue in simulated.json()["issues"]
+    )
 
 
 async def test_update_unknown_category_returns_404(client: AsyncClient) -> None:

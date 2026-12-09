@@ -12,12 +12,19 @@
  *      那就是管理员唯一能自救的线索；弹窗因此**失败不自动关**。
  */
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
-import type { ApprovalPolicy, ApprovalRole, ApprovalStep, Category } from "../../api/client";
+import type {
+  ApprovalPolicy,
+  ApprovalRole,
+  ApprovalStep,
+  Category,
+  PolicySimulation,
+} from "../../api/client";
 import {
   useAdminCategories,
   useCreateCategory,
+  useSimulateApprovalPolicy,
   useUpdateApprovalPolicy,
 } from "../../api/hooks/useCatalog";
 import { fenToYuan, yuanToFen } from "../../lib/money";
@@ -54,6 +61,22 @@ type RuleRow = { role: ApprovalRole; thresholdYuan: string };
 const DEFAULT_ROWS: RuleRow[] = [{ role: "DEPT_MANAGER", thresholdYuan: "0" }];
 
 const PAGE_SIZE = 10;
+
+const ISSUE_KIND_LABEL: Record<string, string> = {
+  POLICY_INVALID: "策略非法",
+  EMPTY_CHAIN: "空审批链",
+  ROLE_DUPLICATED: "重复角色",
+  STEP_UNREACHABLE: "步骤不可达",
+  RULE_ERROR: "规则求值失败",
+};
+
+const CHANGE_KIND_LABEL: Record<string, string> = {
+  ROLE_ADDED: "新增角色",
+  ROLE_REMOVED: "删除角色",
+  ROLE_ORDER_CHANGED: "顺序变化",
+  ROLE_MODE_CHANGED: "审批方式变化",
+  CONDITION_CHANGED: "条件变化",
+};
 
 /** 取一个品类的审批链，**并容忍策略是空对象**。
  *
@@ -104,6 +127,7 @@ export default function AdminCategories() {
   const categories = useAdminCategories();
   const createCategory = useCreateCategory();
   const updatePolicy = useUpdateApprovalPolicy();
+  const simulatePolicy = useSimulateApprovalPolicy();
   const toast = useToast();
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -113,11 +137,18 @@ export default function AdminCategories() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingVersion, setEditingVersion] = useState<number | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [simulation, setSimulation] = useState<PolicySimulation | null>(null);
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
 
   const mutation = editingId ? updatePolicy : createCategory;
+  const submitting = mutation.isPending || simulatePolicy.isPending;
+
+  // 任何规则编辑都会让上一次模拟失效；保存时永远重新请求最新数据库现行版。
+  useEffect(() => {
+    setSimulation(null);
+  }, [rows, editingId]);
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -143,6 +174,7 @@ export default function AdminCategories() {
     setCode("");
     setRows(DEFAULT_ROWS);
     setLocalError(null);
+    setSimulation(null);
     createCategory.reset();
     updatePolicy.reset();
     setDialogOpen(true);
@@ -163,6 +195,7 @@ export default function AdminCategories() {
     setCode(category.code);
     setRows(loaded);
     setLocalError(null);
+    setSimulation(null);
     createCategory.reset();
     updatePolicy.reset();
     setDialogOpen(true);
@@ -174,6 +207,7 @@ export default function AdminCategories() {
     setEditingId(null);
     setEditingVersion(null);
     setLocalError(null);
+    setSimulation(null);
     createCategory.reset();
     updatePolicy.reset();
   }
@@ -201,16 +235,30 @@ export default function AdminCategories() {
         setLocalError("缺少品类版本；请关闭弹窗后重新打开再保存。");
         return;
       }
-      updatePolicy.mutate(
-        { id: editingId, policy, expectedVersion: editingVersion },
+      simulatePolicy.mutate(
+        { id: editingId, policy },
         {
-          onSuccess: () => {
-            setDialogOpen(false);
-            setEditingId(null);
-            setEditingVersion(null);
-            toast.success("审批策略已保存");
+          onSuccess: (result) => {
+            setSimulation(result);
+            const blockers = result.issues;
+            if (blockers.length > 0) {
+              setLocalError(`发现 ${blockers.length} 个发布阻断问题；保存已取消。`);
+              return;
+            }
+            updatePolicy.mutate(
+              { id: editingId, policy, expectedVersion: editingVersion },
+              {
+                onSuccess: () => {
+                  setDialogOpen(false);
+                  setEditingId(null);
+                  setEditingVersion(null);
+                  setSimulation(null);
+                  toast.success("审批策略已保存");
+                },
+                // 失败不关弹窗：422/409 的原文留在弹窗里，编辑内容可就地修改
+              },
+            );
           },
-          // 失败不关弹窗：422 的原文留在弹窗里，改完就地重提
         },
       );
     } else {
@@ -332,11 +380,11 @@ export default function AdminCategories() {
         description="金额单位是「元」，提交时会转成「分」。第一级必须是 0 元（任何金额都要命中，否则某些金额区间会没有人审）。"
         footer={
           <>
-            <Button variant="ghost" disabled={mutation.isPending} onClick={closeDialog}>
+            <Button variant="ghost" disabled={submitting} onClick={closeDialog}>
               取消
             </Button>
             <Button type="submit" form="admin-category-form" loading={mutation.isPending}>
-              {mutation.isPending ? "提交中…" : editingId ? "保存策略" : "新增"}
+              {submitting ? "提交中…" : editingId ? "保存策略" : "新增"}
             </Button>
           </>
         }
@@ -424,6 +472,52 @@ export default function AdminCategories() {
               + 添加一级
             </button>
           </div>
+
+          {editingId && (
+            <section aria-label="发布前模拟">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-sm font-medium text-body">发布前模拟</p>
+                {simulatePolicy.isPending && (
+                  <span className="text-xs text-muted">正在模拟…</span>
+                )}
+              </div>
+              {simulation ? (
+                <div className="mt-2 rounded-md border border-line bg-section p-3 text-sm">
+                  {simulation.issues.length === 0 ? (
+                    <p className="text-success">未发现阻断问题，可以继续发布。</p>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="font-medium text-danger">
+                        发现 {simulation.issues.length} 个发布阻断问题
+                      </p>
+                      <ul className="space-y-1 text-xs">
+                        {simulation.issues.map((issue, index) => (
+                          <li key={`${issue.kind}-${issue.scenario_key ?? ""}-${index}`}>
+                            {ISSUE_KIND_LABEL[issue.kind] ?? issue.kind}：
+                            {issue.detail}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {simulation.changes.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-xs text-muted">
+                      {simulation.changes.map((change, index) => (
+                        <li key={`${change.kind}-${change.role}-${index}`}>
+                          {CHANGE_KIND_LABEL[change.kind] ?? change.kind} ·{" "}
+                          {ROLE_LABEL[change.role] ?? change.role} · {change.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-muted">
+                  保存前会用当前数据库版本模拟；修改规则后，旧结果立即失效。
+                </p>
+              )}
+            </section>
+          )}
 
           {localError && (
             <p className="whitespace-pre-wrap rounded-sm border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger">

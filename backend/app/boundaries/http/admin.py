@@ -109,6 +109,67 @@ class ApprovalPolicyPatch(BaseModel):
     )
 
 
+class SimulationStepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    order: int
+    role: str
+    mode: str
+    source: str
+    clause_key: str | None = None
+    clause_version: int | None = None
+
+
+class PolicyScenarioOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    key: str
+    label: str
+    amount_fen: int
+    context: dict[str, Any]
+
+
+class ScenarioChainResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    scenario: PolicyScenarioOut
+    current_chain: list[SimulationStepOut]
+    candidate_chain: list[SimulationStepOut]
+
+
+class PolicyChangeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    kind: str
+    role: str
+    detail: str
+    current_order: int | None = None
+    candidate_order: int | None = None
+    scenario_key: str | None = None
+
+
+class PolicySimulationIssueOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    policy: Literal["CURRENT", "CANDIDATE"]
+    kind: str
+    detail: str
+    scenario_key: str | None = None
+    role: str | None = None
+
+
+class PolicySimulationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    scenario_results: list[ScenarioChainResultOut]
+    changes: list[PolicyChangeOut]
+    issues: list[PolicySimulationIssueOut]
+
+
+class ApprovalPolicySimulationIn(BaseModel):
+    approval_policy: ApprovalPolicyIn
+
+
 # ---------------------------------------------------------------- 其余入参
 
 
@@ -296,6 +357,24 @@ async def admin_update_approval_policy(
         expected_version=payload.expected_version,
     )
     return CategoryOut.model_validate(record)
+
+
+@router.post(
+    "/categories/{category_id}/approval-policy/simulate",
+    response_model=PolicySimulationOut,
+    summary="模拟候选审批策略（只读）",
+    responses={404: {"description": "品类不存在"}},
+)
+async def admin_simulate_approval_policy(
+    category_id: uuid.UUID,
+    payload: ApprovalPolicySimulationIn,
+    session: SessionDep,
+) -> PolicySimulationOut:
+    result = await catalog_coordinator(session).simulate_approval_policy(
+        category_id=category_id,
+        candidate_policy=payload.approval_policy.model_dump(),
+    )
+    return PolicySimulationOut.model_validate(result)
 
 
 # -------------------------------------------------------------------- 预算

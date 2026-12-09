@@ -405,3 +405,112 @@ async def test_stage2_incompatible_engine_is_view_only(
     assert body["replayed"] is False
     assert body["matches_original"] is None
     assert "只能查看历史结果" in body["message"]
+
+
+async def test_stage4_half_million_threshold_publish_keeps_history_replay(
+    world: World, admin_client: AsyncClient
+) -> None:
+    """最终验收：100 万→50 万发布；历史重放不变，新申请走新版。"""
+    await world.make(["DEPT_HEAD"], uuid.UUID(world.department["id"]))
+    current_policy = {
+        "steps": [
+            {
+                "order": 10,
+                "role": "DEPT_MANAGER",
+                "mode": "SINGLE",
+                "when": {"gte": ["amount_fen", 0]},
+            },
+            {
+                "order": 20,
+                "role": "DEPT_HEAD",
+                "mode": "SINGLE",
+                "when": {"gte": ["amount_fen", 1_000_000]},
+            },
+        ]
+    }
+    category_before = await admin_client.get(f"/api/v1/categories/{world.category['id']}")
+    assert category_before.status_code == 200
+    assert category_before.json()["version"] == 1
+    candidate_policy = {
+        "steps": [
+            {
+                "order": 10,
+                "role": "DEPT_MANAGER",
+                "mode": "SINGLE",
+                "when": {"gte": ["amount_fen", 0]},
+            },
+            {
+                "order": 20,
+                "role": "DEPT_HEAD",
+                "mode": "SINGLE",
+                "when": {"gte": ["amount_fen", 500_000]},
+            },
+        ]
+    }
+
+    # 先把现行版固定为 100 万门槛；历史提交在 50 万处应只有部门主管。
+    current = await admin_client.put(
+        f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
+        json={"approval_policy": current_policy, "expected_version": 1},
+    )
+    assert current.status_code == 200, current.text
+    historical = await _submit(
+        world.requester, world.category["id"], "门槛发布前", 500_000
+    )
+    world.requests.append(uuid.UUID(historical["id"]))
+    assert [row["role"] for row in await _task_rows(historical["id"])] == ["DEPT_MANAGER"]
+    historical_decision = await _decision_row(historical["id"])
+    snapshot = historical_decision["policy_snapshot"]
+    assert [step["role"] for step in snapshot["steps"]] == ["DEPT_MANAGER", "DEPT_HEAD"]
+    assert [step["when"]["gte"][1] for step in snapshot["steps"]] == [0, 1_000_000]
+
+    # 发布前模拟：50 万边界上候选版新增负责人；确认后才发布。
+    simulated = await admin_client.post(
+        f"/api/v1/admin/categories/{world.category['id']}/approval-policy/simulate",
+        json={"approval_policy": candidate_policy},
+    )
+    assert simulated.status_code == 200, simulated.text
+    simulation = simulated.json()
+    assert simulation["issues"] == []
+    assert any(
+        change["kind"] == "CONDITION_CHANGED" and change["role"] == "DEPT_HEAD"
+        for change in simulation["changes"]
+    )
+    boundary = next(
+        item
+        for item in simulation["scenario_results"]
+        if item["scenario"]["key"] == "normal@500000"
+    )
+    assert [step["role"] for step in boundary["current_chain"]] == ["DEPT_MANAGER"]
+    assert [step["role"] for step in boundary["candidate_chain"]] == [
+        "DEPT_MANAGER",
+        "DEPT_HEAD",
+    ]
+
+    published = await admin_client.put(
+        f"/api/v1/admin/categories/{world.category['id']}/approval-policy",
+        json={"approval_policy": candidate_policy, "expected_version": 2},
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["version"] == 3
+
+    new_request = await _submit(
+        world.requester, world.category["id"], "门槛发布后", 500_000
+    )
+    world.requests.append(uuid.UUID(new_request["id"]))
+    assert [row["role"] for row in await _task_rows(new_request["id"])] == [
+        "DEPT_MANAGER",
+        "DEPT_HEAD",
+    ]
+
+    before_replay = await _snapshot_effects(historical["id"])
+    replay = await world.requester.post(
+        f"/api/v1/requests/{historical['id']}/decision/replay"
+    )
+    assert replay.status_code == 200, replay.text
+    body = replay.json()
+    assert body["compatible"] is True
+    assert body["replayed"] is True
+    assert body["matches_original"] is True
+    assert [step["role"] for step in body["replayed_chain"]] == ["DEPT_MANAGER"]
+    assert await _snapshot_effects(historical["id"]) == before_replay

@@ -355,6 +355,7 @@ import type {
   FlowOut,
   ItemIn,
   ItemOut,
+  PolicySimulationOut,
   RequestDetailOut,
   RequestOut,
   SubmissionIssueOut,
@@ -505,6 +506,7 @@ export type Clause = ClauseOut;
 export type DecisionDetail = DecisionDetailOut;
 export type DecisionReplay = DecisionReplayOut;
 export type PolicyDeviationReport = DeviationOut;
+export type PolicySimulation = PolicySimulationOut;
 
 // ------------------------------------------------ 预算看板（M7）
 
@@ -743,6 +745,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
+  /** 只读模拟候选策略；结果里有 issue 时发布必须阻断。 */
+  simulateApprovalPolicy: (categoryId: string, approvalPolicy: ApprovalPolicy) =>
+    request<PolicySimulation>(
+      `/api/v1/admin/categories/${categoryId}/approval-policy/simulate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ approval_policy: approvalPolicy }),
+      },
+    ),
   /** 决策详情与重放走申请可见范围；重放不写业务状态。 */
   decision: (requestId: string) =>
     request<DecisionDetail>(`/api/v1/requests/${requestId}/decision`),

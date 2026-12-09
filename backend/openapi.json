@@ -417,6 +417,18 @@
         "title": "ApprovalPolicyPatch",
         "type": "object"
       },
+      "ApprovalPolicySimulationIn": {
+        "properties": {
+          "approval_policy": {
+            "$ref": "#/components/schemas/ApprovalPolicyIn"
+          }
+        },
+        "required": [
+          "approval_policy"
+        ],
+        "title": "ApprovalPolicySimulationIn",
+        "type": "object"
+      },
       "ApprovalStepIn": {
         "properties": {
           "clause_key": {
@@ -4001,6 +4013,62 @@
         "title": "PlaceOrderOut",
         "type": "object"
       },
+      "PolicyChangeOut": {
+        "properties": {
+          "candidate_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Order"
+          },
+          "current_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Order"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "scenario_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Key"
+          }
+        },
+        "required": [
+          "kind",
+          "role",
+          "detail"
+        ],
+        "title": "PolicyChangeOut",
+        "type": "object"
+      },
       "PolicyCoverageStatus": {
         "description": "制度覆盖结论；不可机械核查显式单列，不允许并入“已实现”。",
         "enum": [
@@ -4010,6 +4078,116 @@
         ],
         "title": "PolicyCoverageStatus",
         "type": "string"
+      },
+      "PolicyScenarioOut": {
+        "properties": {
+          "amount_fen": {
+            "title": "Amount Fen",
+            "type": "integer"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "amount_fen",
+          "context"
+        ],
+        "title": "PolicyScenarioOut",
+        "type": "object"
+      },
+      "PolicySimulationIssueOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "policy": {
+            "enum": [
+              "CURRENT",
+              "CANDIDATE"
+            ],
+            "title": "Policy",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "scenario_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Key"
+          }
+        },
+        "required": [
+          "policy",
+          "kind",
+          "detail"
+        ],
+        "title": "PolicySimulationIssueOut",
+        "type": "object"
+      },
+      "PolicySimulationOut": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyChangeOut"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/PolicySimulationIssueOut"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "scenario_results": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioChainResultOut"
+            },
+            "title": "Scenario Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scenario_results",
+          "changes",
+          "issues"
+        ],
+        "title": "PolicySimulationOut",
+        "type": "object"
       },
       "QuotationIn": {
         "properties": {
@@ -4716,6 +4894,34 @@
         "title": "RequestStatus",
         "type": "string"
       },
+      "ScenarioChainResultOut": {
+        "properties": {
+          "candidate_chain": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationStepOut"
+            },
+            "title": "Candidate Chain",
+            "type": "array"
+          },
+          "current_chain": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationStepOut"
+            },
+            "title": "Current Chain",
+            "type": "array"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/PolicyScenarioOut"
+          }
+        },
+        "required": [
+          "scenario",
+          "current_chain",
+          "candidate_chain"
+        ],
+        "title": "ScenarioChainResultOut",
+        "type": "object"
+      },
       "SessionOut": {
         "properties": {
           "created_at": {
@@ -4737,6 +4943,56 @@
           "created_at"
         ],
         "title": "SessionOut",
+        "type": "object"
+      },
+      "SimulationStepOut": {
+        "properties": {
+          "clause_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Key"
+          },
+          "clause_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clause Version"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "order": {
+            "title": "Order",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order",
+          "role",
+          "mode",
+          "source"
+        ],
+        "title": "SimulationStepOut",
         "type": "object"
       },
       "SourceOut": {
@@ -6415,6 +6671,62 @@
           }
         },
         "summary": "发布审批策略（expected_version 乐观锁，版本号 +1）",
+        "tags": [
+          "管理员·主数据"
+        ]
+      }
+    },
+    "/api/v1/admin/categories/{category_id}/approval-policy/simulate": {
+      "post": {
+        "operationId": "admin_simulate_approval_policy_api_v1_admin_categories__category_id__approval_policy_simulate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Category Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalPolicySimulationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicySimulationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "品类不存在"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "模拟候选审批策略（只读）",
         "tags": [
           "管理员·主数据"
         ]

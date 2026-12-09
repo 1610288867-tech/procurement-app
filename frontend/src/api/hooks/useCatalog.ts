@@ -128,6 +128,13 @@ export function useUpdateApprovalPolicy() {
   });
 }
 
+export function useSimulateApprovalPolicy() {
+  return useMutation({
+    mutationFn: ({ id, policy }: { id: string; policy: ApprovalPolicy }) =>
+      api.simulateApprovalPolicy(id, policy),
+  });
+}
+
 export function useCreateBudget() {
   const client = useQueryClient();
   return useMutation({

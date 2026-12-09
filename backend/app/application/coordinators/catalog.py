@@ -26,6 +26,7 @@ from app.domain.approval_engine import check_reachability
 from app.domain.budget_policy import BudgetError, check_total_adjustable
 from app.domain.clause import clause_key_is_valid
 from app.domain.enums import URGENCY_URGENT
+from app.domain.policy_simulation import PolicySimulationResult, simulate_policy_change
 from app.domain.rules import validate_policy
 from app.errors import BusinessError, ConflictError, NotFoundError
 
@@ -219,6 +220,7 @@ class CatalogCoordinator:
                     f"你提交的是 {expected_version}），请刷新后再改"
                 )
             raise ConflictError("审批策略发布失败，请刷新后重试")
+
         await self._record_audit(
             action="CATEGORY_POLICY_UPDATE",
             target_type="category",
@@ -228,6 +230,18 @@ class CatalogCoordinator:
         )
         await self._uow.commit()
         return record
+
+    async def simulate_approval_policy(
+        self,
+        *,
+        category_id: uuid.UUID,
+        candidate_policy: Mapping[str, Any],
+    ) -> PolicySimulationResult:
+        """只读模拟候选策略；现行策略永远从当前数据库状态读取。"""
+        current = await self._catalog.get_category(category_id)
+        if current is None:
+            raise NotFoundError(f"品类不存在：{category_id}")
+        return simulate_policy_change(current.approval_policy, candidate_policy)
 
     # -------------------------------------------------------------------- 预算
 

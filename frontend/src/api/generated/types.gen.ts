@@ -243,6 +243,13 @@ export type ApprovalPolicyPatch = {
 };
 
 /**
+ * ApprovalPolicySimulationIn
+ */
+export type ApprovalPolicySimulationIn = {
+    approval_policy: ApprovalPolicyIn;
+};
+
+/**
  * ApprovalStepIn
  */
 export type ApprovalStepIn = {
@@ -2504,11 +2511,109 @@ export type PlaceOrderOut = {
 };
 
 /**
+ * PolicyChangeOut
+ */
+export type PolicyChangeOut = {
+    /**
+     * Candidate Order
+     */
+    candidate_order?: number | null;
+    /**
+     * Current Order
+     */
+    current_order?: number | null;
+    /**
+     * Detail
+     */
+    detail: string;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Role
+     */
+    role: string;
+    /**
+     * Scenario Key
+     */
+    scenario_key?: string | null;
+};
+
+/**
  * PolicyCoverageStatus
  *
  * 制度覆盖结论；不可机械核查显式单列，不允许并入“已实现”。
  */
 export type PolicyCoverageStatus = 'IMPLEMENTED' | 'UNVERIFIABLE' | 'GAP';
+
+/**
+ * PolicyScenarioOut
+ */
+export type PolicyScenarioOut = {
+    /**
+     * Amount Fen
+     */
+    amount_fen: number;
+    /**
+     * Context
+     */
+    context: {
+        [key: string]: unknown;
+    };
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Label
+     */
+    label: string;
+};
+
+/**
+ * PolicySimulationIssueOut
+ */
+export type PolicySimulationIssueOut = {
+    /**
+     * Detail
+     */
+    detail: string;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Policy
+     */
+    policy: 'CURRENT' | 'CANDIDATE';
+    /**
+     * Role
+     */
+    role?: string | null;
+    /**
+     * Scenario Key
+     */
+    scenario_key?: string | null;
+};
+
+/**
+ * PolicySimulationOut
+ */
+export type PolicySimulationOut = {
+    /**
+     * Changes
+     */
+    changes: Array<PolicyChangeOut>;
+    /**
+     * Issues
+     */
+    issues: Array<PolicySimulationIssueOut>;
+    /**
+     * Scenario Results
+     */
+    scenario_results: Array<ScenarioChainResultOut>;
+};
 
 /**
  * QuotationIn
@@ -2925,6 +3030,21 @@ export type RequestPatchIn = {
 export type RequestStatus = 'DRAFT' | 'IN_APPROVAL' | 'DISCARDED' | 'WITHDRAWN' | 'SOURCING' | 'REJECTED' | 'AWARDED' | 'ORDERED' | 'RECEIVED' | 'INVOICED' | 'PAID' | 'CLOSED';
 
 /**
+ * ScenarioChainResultOut
+ */
+export type ScenarioChainResultOut = {
+    /**
+     * Candidate Chain
+     */
+    candidate_chain: Array<SimulationStepOut>;
+    /**
+     * Current Chain
+     */
+    current_chain: Array<SimulationStepOut>;
+    scenario: PolicyScenarioOut;
+};
+
+/**
  * SessionOut
  */
 export type SessionOut = {
@@ -2940,6 +3060,36 @@ export type SessionOut = {
      * Title
      */
     title: string;
+};
+
+/**
+ * SimulationStepOut
+ */
+export type SimulationStepOut = {
+    /**
+     * Clause Key
+     */
+    clause_key?: string | null;
+    /**
+     * Clause Version
+     */
+    clause_version?: number | null;
+    /**
+     * Mode
+     */
+    mode: string;
+    /**
+     * Order
+     */
+    order: number;
+    /**
+     * Role
+     */
+    role: string;
+    /**
+     * Source
+     */
+    source: string;
 };
 
 /**
@@ -3944,6 +4094,40 @@ export type AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolic
 };
 
 export type AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutResponse = AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutResponses[keyof AdminUpdateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicyPutResponses];
+
+export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostData = {
+    body: ApprovalPolicySimulationIn;
+    path: {
+        /**
+         * Category Id
+         */
+        category_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/categories/{category_id}/approval-policy/simulate';
+};
+
+export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostErrors = {
+    /**
+     * 品类不存在
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostError = AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostErrors[keyof AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostErrors];
+
+export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: PolicySimulationOut;
+};
+
+export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponse = AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponses[keyof AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponses];
 
 export type ListClausesApiV1AdminClausesGetData = {
     body?: never;
