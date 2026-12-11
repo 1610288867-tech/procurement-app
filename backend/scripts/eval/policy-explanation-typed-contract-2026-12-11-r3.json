@@ -1,0 +1,576 @@
+{
+  "created_at": "2026-12-11T06:14:16.709961+00:00",
+  "model": "qwen2.5-7b-instruct",
+  "prompt_version": "policy-explanation@1",
+  "contract_version": "policy-explanation-typed@1",
+  "verifier_version": "policy-explanation-verifier@2",
+  "case_set": "all",
+  "summary": {
+    "total_model_executions": 21,
+    "valid_output_rate": 0.19047619047619047,
+    "fact_pass_rate": 0.19047619047619047,
+    "request_identity_rate": 0.19047619047619047,
+    "finding_kind_rate": 0.19047619047619047,
+    "role_fact_rate": 0.19047619047619047,
+    "count_presence_rate": 0.19047619047619047,
+    "decision_state_rate": 0.19047619047619047,
+    "evidence_limitation_retention_rate": 0.19047619047619047,
+    "unsupported_claim_rate": 0.8095238095238095,
+    "prompt_tokens_total": 987,
+    "completion_tokens_total": 190,
+    "requests_total": 4,
+    "latency_ms_total": 65708,
+    "runs": 3,
+    "case_set": "all",
+    "model_cases": 7,
+    "contract_valid_rate": 0.19047619047619047
+  },
+  "results": [
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3932,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: finding_id 不存在：F-399d1ae996",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3939,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 6640,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 1351,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3729,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 1,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 1823,
+      "usage": {
+        "prompt_tokens": 248,
+        "completion_tokens": 49,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"finding_explanations\": [],\n  \"limitations\": [\n    \"UNANCHORED_REQUESTS\",\n    \"UNKNOWN_ANCHOR_PAIRS\",\n    \"不能把 0 条偏差解释为全局合规\"\n  ]\n}",
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=3，未知锚点数量=2，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      }
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 1,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 1618,
+      "usage": {
+        "prompt_tokens": 243,
+        "completion_tokens": 43,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"finding_explanations\": [],\n  \"limitations\": [\n    \"UNVERIFIABLE_CLAUSE_PAIRS\",\n    \"不能把 0 条偏差解释为全局合规\"\n  ]\n}",
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 4 笔申请。偏差数量=0，实际评估申请数=4，未锚定申请数=0，未知锚点数量=0，不可核查数量=1；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNVERIFIABLE_CLAUSE_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      }
+    },
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2826,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: finding_id 不存在：F-399d1ae996",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3468,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 6623,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 1247,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3683,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 2,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 1712,
+      "usage": {
+        "prompt_tokens": 248,
+        "completion_tokens": 49,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"finding_explanations\": [],\n  \"limitations\": [\n    \"UNANCHORED_REQUESTS\",\n    \"UNKNOWN_ANCHOR_PAIRS\",\n    \"不能把 0 条偏差解释为全局合规\"\n  ]\n}",
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=3，未知锚点数量=2，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      }
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 1502,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3325,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: finding_id 不存在：F-399d1ae996",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3985,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 6402,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 1226,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3517,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 3,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 1697,
+      "usage": {
+        "prompt_tokens": 248,
+        "completion_tokens": 49,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"finding_explanations\": [],\n  \"limitations\": [\n    \"UNANCHORED_REQUESTS\",\n    \"UNKNOWN_ANCHOR_PAIRS\",\n    \"不能把 0 条偏差解释为全局合规\"\n  ]\n}",
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=3，未知锚点数量=2，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      }
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 1463,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: limitations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      }
+    }
+  ]
+}
