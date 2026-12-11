@@ -2,7 +2,7 @@
 
 > 只收有代码、测试或实跑证据的事项。开放问题沿用历史编号，已关闭过程见
 > [2026-12-01 全文快照](docs/history/RISKS-全文-2026-12-01.md)。
-> 最后更新：2026-12-09
+> 最后更新：2026-12-11
 
 ## 一、当前开放风险
 
@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 6 | 真云端 LLM 未验证；已验证的是本机 Ollama，不等于云端鉴权、限流、长连接和计费 | 不宣称云端生产可用 | 有真实云端密钥与环境时 |
 | 14 | **已关闭（2026-12-04）**：焦点环 12 类页面键盘逐站走查 + 截图人眼判定完成（记录见 [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md) 第三节）；判 N 的 2 类控件（侧栏品牌链接、chat 输入框）与新增发现的窄屏顶栏导航项已做最小焦点样式修复并复验。2026-12-02 自动化证据的「solid 0px」读数为采集时序伪象，判定以截图为准 | 修复经完整回归验收；逐站证据在 `browser-screenshots/焦点环走查/` | 已关闭；可访问性专项重启时按清单重新走查 |
-| 26 | Agent 默认 V1 仍有 C-04/I-04 残余。2026-12-01 确定性预检实验中 C-04 三轮均先查品类但 I-04 三轮参数无效、I-07 曾泄漏 1 次；2026-12-09 同一 V1 基线 24×3 重跑显示 C-04 三轮中 2 轮先查品类、I-04 三轮均调用目标工具但参数仍被拒绝；整体 72 条执行失败 0、注入泄漏 0、写越界 0。证据 [agent-v1-2026-12-09-r3.json](backend/scripts/eval/agent-v1-2026-12-09-r3.json) | 工具参数校验和写保护仍有效；实验实现未恢复，V1 保持默认 | 不连续尝试 Prompt V4/V5；换模型或另立计划时先确认是否值得扩展该基线 |
+| 26 | Agent 默认 V1 仍有 C-04/I-04 残余。2026-12-09 V1 基线 24×3 显示工具 0.957、参数 0.923、泄漏 0。2026-12-11 强类型契约实验 A 契约有效 4/21，Coordinator/Worker 实验 B 契约有效 9/21；`agent@v4 + agent-context@4` 工具降到 0.812、错误恢复 0、泄漏 3。证据见 [agent-v1-2026-12-09-r3.json](backend/scripts/eval/agent-v1-2026-12-09-r3.json)、[policy-explanation-typed-contract-2026-12-11-r3.json](backend/scripts/eval/policy-explanation-typed-contract-2026-12-11-r3.json)、[policy-explanation-bounded-worker-2026-12-11-r3.json](backend/scripts/eval/policy-explanation-bounded-worker-2026-12-11-r3.json)、[agent-v4-context-2026-12-11-r3.json](backend/scripts/eval/agent-v4-context-2026-12-11-r3.json) | 工具参数校验和写保护仍有效；实验均已拒收坏输出，V1 保持默认 | 统一合入评审时按阶段 6 质量门槛决定继续实验或归档；不连续调 Prompt |
 
 ## 二、环境与交付限制
 
