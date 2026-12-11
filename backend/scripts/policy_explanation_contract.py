@@ -225,11 +225,12 @@ def compose_policy_explanation(
     )
     finding_texts: list[str] = []
     for finding in evidence.get("findings", []):
+        finding_id = finding.get("finding_id") or _finding_id(finding)
         labels = [*finding.get("missing_labels", []), *finding.get("extra_labels", [])]
         role_text = "、".join(labels) if labels else "无角色差异"
         decision_text = "；决策记录缺失" if finding.get("decision_available") is False else ""
         finding_texts.append(
-            f"{finding['finding_id']}：{finding.get('request_code')} "
+            f"{finding_id}：{finding.get('request_code')} "
             f"{_KIND_LABELS.get(finding.get('kind'), finding.get('kind'))} {role_text}{decision_text}"
         )
     finding_summary = "；".join(finding_texts) if finding_texts else "无偏差 finding"

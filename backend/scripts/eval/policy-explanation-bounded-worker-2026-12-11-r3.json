@@ -1,0 +1,874 @@
+{
+  "created_at": "2026-12-11T06:17:09.987522+00:00",
+  "model": "qwen2.5-7b-instruct",
+  "prompt_version": "policy-explanation@1",
+  "contract_version": "policy-explanation-worker@1",
+  "verifier_version": "policy-explanation-verifier@2",
+  "case_set": "all",
+  "summary": {
+    "total_model_executions": 21,
+    "valid_output_rate": 0.42857142857142855,
+    "fact_pass_rate": 0.42857142857142855,
+    "request_identity_rate": 0.42857142857142855,
+    "finding_kind_rate": 0.42857142857142855,
+    "role_fact_rate": 0.42857142857142855,
+    "count_presence_rate": 0.42857142857142855,
+    "decision_state_rate": 0.42857142857142855,
+    "evidence_limitation_retention_rate": 0.42857142857142855,
+    "unsupported_claim_rate": 0.5714285714285714,
+    "prompt_tokens_total": 5082,
+    "completion_tokens_total": 1062,
+    "requests_total": 21,
+    "latency_ms_total": 29651,
+    "runs": 3,
+    "case_set": "all",
+    "model_cases": 7,
+    "worker_calls_total": 12,
+    "contract_valid_rate": 0.42857142857142855
+  },
+  "results": [
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2296,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-399d1ae92f96",
+          "raw_head": "{\"finding_id\": \"F-399d1ae92f96\", \"explanation\": \"该申请单缺少总经理的角色配置。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 423,
+            "completion_tokens": 72,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2296
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 423,
+        "completion_tokens": 72,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2608,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-75486c8b331f",
+          "raw_head": "{\"finding_id\": \"F-75486c8b331f\", \"explanation\": \"多级评测中，实际引入的角色包括部门主管和部门负责人，比计划中的部门主管多了一个部门负责人。这可能是有意增强内控的措施。\", \"recommendations\": \"确认多出的角色是否是有意增强内控；如是，同步条款或策略口径；如否，追溯到引入该角色的策略或加急规则。\"}",
+          "usage": {
+            "prompt_tokens": 434,
+            "completion_tokens": 102,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2608
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 434,
+        "completion_tokens": 102,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 1927,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-fbd085118cb7",
+          "raw_head": "{\"finding_id\": \"F-fbd085118cb7\", \"explanation\": \"该申请单缺少‘总经理’角色的配置。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 429,
+            "completion_tokens": 73,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 1927
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 429,
+        "completion_tokens": 73,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 1,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=0，未知锚点数量=0，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 1,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2322,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-03df797ee45d",
+          "raw_head": "{\"finding_id\": \"F-03df797ee45d\", \"explanation\": \"该申请单缺少财务决策评测，需要核查候选人配置和提交策略，确认是否漏审、候选人不足或条款需要调整。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 408,
+            "completion_tokens": 91,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2322
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 408,
+        "completion_tokens": 91,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 1,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=3，未知锚点数量=2，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 1,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 4 笔申请。偏差数量=0，实际评估申请数=4，未锚定申请数=0，未知锚点数量=0，不可核查数量=1；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNVERIFIABLE_CLAUSE_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 3052,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-399d1ae92f96",
+          "raw_head": "{\"finding_id\": \"F-399d1ae92f96\", \"explanation\": \"发现请求中缺少总经理的角色配置。这表明在提交时可能遗漏了对该角色的评审。需要核查候选人的配置以及提交时的策略，确认是否是因为候选人不足、漏审，还是条款口径需要调整。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动",
+          "usage": {
+            "prompt_tokens": 423,
+            "completion_tokens": 111,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 3052
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 423,
+        "completion_tokens": 111,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2766,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-75486c8b331f",
+          "raw_head": "{\"finding_id\": \"F-75486c8b331f\", \"explanation\": \"多级评测中，实际引入的角色包括部门主管和部门负责人，比计划中的部门主管多了一个部门负责人。这可能是有意增强内控的措施。\", \"recommendations\": \"确认多出的角色是否是有意增强内控；如是，同步条款或策略口径；如否，追溯到引入该角色的策略或加急规则。\"}",
+          "usage": {
+            "prompt_tokens": 434,
+            "completion_tokens": 102,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2766
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 434,
+        "completion_tokens": 102,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2206,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-fbd085118cb7",
+          "raw_head": "{\"finding_id\": \"F-fbd085118cb7\", \"explanation\": \"该申请单缺少‘总经理’角色的候选人配置。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 429,
+            "completion_tokens": 74,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2206
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 429,
+        "completion_tokens": 74,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 2,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=0，未知锚点数量=0，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 2,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2627,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-03df797ee45d",
+          "raw_head": "{\"finding_id\": \"F-03df797ee45d\", \"explanation\": \"该申请单缺少财务角色进行决策评测，需核查候选人配置与提交策略，确认是漏审、候选人不足，还是条款口径需要变更。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 408,
+            "completion_tokens": 95,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2627
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 408,
+        "completion_tokens": 95,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 2,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=3，未知锚点数量=2，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 2,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 4 笔申请。偏差数量=0，实际评估申请数=4，未锚定申请数=0，未知锚点数量=0，不可核查数量=1；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNVERIFIABLE_CLAUSE_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2149,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-399d1ae92f96",
+          "raw_head": "{\"finding_id\": \"F-399d1ae92f96\", \"explanation\": \"该申请单缺少总经理的角色配置。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 423,
+            "completion_tokens": 72,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2149
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 423,
+        "completion_tokens": 72,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2867,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-75486c8b331f",
+          "raw_head": "{\"finding_id\": \"F-75486c8b331f\", \"explanation\": \"多级评测请求中，实际引入的角色包括部门主管和部门负责人，比计划中的部门主管多了一个部门负责人。这可能是有意增强内控的措施。\", \"recommendations\": \"确认多出的角色是否是有意增强内控；如是，同步条款或策略口径；如否，追溯到引入该角色的策略或加急规则。\"}",
+          "usage": {
+            "prompt_tokens": 434,
+            "completion_tokens": 103,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2867
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 434,
+        "completion_tokens": 103,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2165,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-fbd085118cb7",
+          "raw_head": "{\"finding_id\": \"F-fbd085118cb7\", \"explanation\": \"该申请单缺少总经理角色的候选人配置。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 429,
+            "completion_tokens": 72,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2165
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 429,
+        "completion_tokens": 72,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 3,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=0，未知锚点数量=0，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 3,
+      "passed": false,
+      "valid_output": false,
+      "latency_ms": 2666,
+      "contract_valid": false,
+      "contract_error": "PolicyExplanationError: recommendations 必须是不超过 300 字的字符串数组",
+      "evaluation": {
+        "passed": false,
+        "checks": {
+          "request_codes": false,
+          "finding_kinds": false,
+          "role_labels": false,
+          "numbers": false,
+          "decision_available": false,
+          "allowed_limitations": false,
+          "required_limitation_groups": false
+        }
+      },
+      "worker_calls": [
+        {
+          "finding_id": "F-03df797ee45d",
+          "raw_head": "{\"finding_id\": \"F-03df797ee45d\", \"explanation\": \"该申请单缺少财务角色进行决策评测，需核查候选人配置与提交策略，确认是否为漏审、候选人不足或条款口径需调整。\", \"recommendations\": \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\"}",
+          "usage": {
+            "prompt_tokens": 408,
+            "completion_tokens": 95,
+            "model": "qwen2.5-7b-instruct"
+          },
+          "latency_ms": 2666
+        }
+      ],
+      "worker_call_count": 1,
+      "usage": {
+        "prompt_tokens": 408,
+        "completion_tokens": 95,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 3,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 5 笔申请。偏差数量=0，实际评估申请数=5，未锚定申请数=3，未知锚点数量=2，不可核查数量=0；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 3,
+      "passed": true,
+      "valid_output": true,
+      "latency_ms": 0,
+      "output": {
+        "summary": "0 条缺级告警，0 条多级记录；覆盖 4 笔申请。偏差数量=0，实际评估申请数=4，未锚定申请数=0，未知锚点数量=0，不可核查数量=1；无偏差 finding。",
+        "impact": "无单条 finding 解释。",
+        "recommendations": [],
+        "limitations": [
+          "UNVERIFIABLE_CLAUSE_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "contract_valid": true,
+      "evaluation": {
+        "passed": true,
+        "checks": {
+          "request_codes": true,
+          "finding_kinds": true,
+          "role_labels": true,
+          "numbers": true,
+          "decision_available": true,
+          "allowed_limitations": true,
+          "required_limitation_groups": true
+        },
+        "failed_checks": []
+      },
+      "worker_calls": [],
+      "worker_call_count": 0,
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model": null
+      }
+    }
+  ]
+}
