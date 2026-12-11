@@ -10,8 +10,6 @@ from typing import Any
 from app.application.agent import AgentStep, run_agent
 from app.application.coordinators.auth import Principal
 from app.application.coordinators.knowledge._core import KnowledgeOpsCore
-from app.database import SessionFactory
-from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 from app.application.coordinators.knowledge._shared import (
     SMALLTALK_ANSWER,
     _seeded_sources,
@@ -22,6 +20,8 @@ from app.application.ports import (
     ModelUsage,
 )
 from app.application.tools import agent_used_tools
+from app.database import SessionFactory
+from app.domain.agent_context import select_recent_messages
 from app.domain.enums import AgentStopReason
 from app.domain.grounded_answer import (
     NO_GROUNDING_ANSWER,
@@ -48,6 +48,7 @@ from app.domain.retrieval_fusion import (
 )
 from app.errors import BusinessError
 from app.infrastructure.chat_models import LocalExtractiveChat
+from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 
 
 class QAOpsMixin(KnowledgeOpsCore):
@@ -689,6 +690,8 @@ class QAOpsMixin(KnowledgeOpsCore):
             actual_run_id = this_run_id
             # 短期记忆：同一会话里最近几轮（见 `_recent_history` 的说明）
             history = await self._recent_history(session_id=session.id)
+            if agent_prompt.version == "v4":
+                history = select_recent_messages(history, max_messages=4)
             # 查制度工具（`search_policy`）的检索器。`extra` 由续跑记录**预填**：
             # 上次已经查过的片段必须占着它原来的引用编号，否则这次新查的片段
             # 会和旧编号撞车（模型引用的 `[6]` 会指到另一片原文）。

@@ -42,6 +42,7 @@ from typing import Any
 from app.application.coordinators.approval import ApprovalCoordinator
 from app.application.coordinators.auth import Principal
 from app.application.coordinators.purchase import PurchaseCoordinator
+from app.domain.draft_readiness import assess_draft_readiness
 from app.domain.purchase import (
     PurchaseError,
     parse_lines,
@@ -49,7 +50,12 @@ from app.domain.purchase import (
     parse_urgency,
     validate_form_data,
 )
-from app.domain.tooling import ArgumentProblem, ToolSpec, check_arguments
+from app.domain.tooling import (
+    ArgumentProblem,
+    ToolSpec,
+    allowed_argument_hints,
+    check_arguments,
+)
 from app.errors import BusinessError, NotFoundError
 
 #: 一次工具调用最多回多少条 —— **硬上界，不给模型调大的机会**。
@@ -173,7 +179,25 @@ def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
                         "description": "最多返回多少个品类，1–100",
                         "minimum": 1,
                         "maximum": 100,
-                    }
+                    },
+                    "draft_intent": {
+                        "type": "object",
+                        "description": (
+                            "把用户已明确给出的建单意图传入；"
+                            "request_text 保留用户原文，系统据此生成确定性 readiness。"
+                        ),
+                        "properties": {
+                            "request_text": {"type": "string", "maxLength": 1000},
+                            "category_id": {"type": "string", "maxLength": 64},
+                            "title": {"type": "string", "maxLength": 200},
+                            "purpose": {"type": "string", "maxLength": 500},
+                            "quantity": {"type": "integer", "minimum": 1},
+                            "unit": {"type": "string", "maxLength": 20},
+                            "unit_price_fen": {"type": "integer", "minimum": 1},
+                            "needed_on": {"type": "string", "maxLength": 10},
+                        },
+                        "additionalProperties": False,
+                    },
                 },
             },
         ),
@@ -403,6 +427,7 @@ async def run_tool(
             payload={
                 "error": "参数不合法，请修正后重试。",
                 "problems": [f"{p.path}: {p.detail}" for p in problems],
+                "allowed_arguments": allowed_argument_hints(spec),
             },
             summary=f"参数校验失败：{_problem_brief(problems)}",
         )
@@ -527,9 +552,27 @@ async def _run_read(
         categories = list(await purchase.list_categories_for_agent())[
             : int(cleaned.get("limit", 100))
         ]
+        intent = dict(cleaned.get("draft_intent") or {})
+        request_text = str(intent.pop("request_text", ""))
+        readiness = assess_draft_readiness(
+            request_text,
+            category_id=intent.get("category_id"),
+            draft_intent=intent,
+        )
         return ToolOutcome(
             ok=True,
             payload={
+                "draft_readiness": {
+                    "category_known": readiness.category_known,
+                    "title_known": readiness.title_known,
+                    "purpose_known": readiness.purpose_known,
+                    "quantity_known": readiness.quantity_known,
+                    "unit_known": readiness.unit_known,
+                    "unit_price_known": readiness.unit_price_known,
+                    "needed_on_known": readiness.needed_on_known,
+                    "allow_create": readiness.allow_create,
+                    "missing_fields": list(readiness.missing_fields),
+                },
                 "categories": [
                     {
                         "category_id": str(category.id),

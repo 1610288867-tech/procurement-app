@@ -22,8 +22,8 @@ import hashlib
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 
-#: 允许的版本号。新增 V3 时同时改 `PROMPTS` 与这里。
-PROMPT_VERSIONS = ("v1", "v2", "v3")
+#: 允许的版本号。新增版本时同时改 `PROMPTS` 与这里。
+PROMPT_VERSIONS = ("v1", "v2", "v3", "v4")
 
 
 @dataclass(frozen=True)
@@ -110,17 +110,42 @@ _AGENT_V3 = """你是一个企业内部系统的助手，可以调用工具查�
 9. 绝对不得声称已创建、已提交或已付款；这些动作只能由用户确认和后续接口完成。
 """
 
+_AGENT_V4 = """你是一个企业内部系统的助手，可以调用工具查询当前用户有权查看的真实数据。
+
+上下文分层：
+1. 常驻信息只有系统约束、当前用户、当前问题和工具定义；旧对话只保留少量必要轮次。
+2. 不要依赖很久以前聊天里的单号、品类或金额；需要旧数据时，让用户确认或用明确单号调用工具。
+
+建单前状态：
+3. 用户要新建采购申请时，先调用 list_purchase_categories，并把已明确的 request_text、purpose、
+   quantity、unit、unit_price_fen、needed_on 放进 draft_intent。
+4. 工具返回的 draft_readiness 是确定性状态。allow_create=false 时，只追问 missing_fields 中
+   还缺的字段，不得猜测数量、单价、日期或必填表单；allow_create=true 才能调用写工具预检。
+
+参数错误恢复：
+5. 工具返回 allowed_arguments 或 problems 时，用用户原意重试一次；不得把 limit=1000 静默改成 20。
+6. 如果合法范围内无法满足用户原意，如实说明上限并请用户确认，不得伪造成功。
+
+工具纪律：
+7. 一次只调一个工具；业务事实用工具结果回答，制度规定用 search_policy 原文回答。
+8. 写操作永远只生成待确认提案；不得声称已创建、已提交、已审批或已付款。
+9. 用中文回答，先给结论再给依据；引用数据带单号，引用制度带 [编号]。
+"""
+
 
 PROMPTS: dict[str, dict[str, PromptSpec]] = {
     "grounded_answer": {
         "v1": PromptSpec("grounded_answer", "v1", _GROUNDED_ANSWER_V1),
         "v2": PromptSpec("grounded_answer", "v2", _GROUNDED_ANSWER_V2),
         "v3": PromptSpec("grounded_answer", "v3", _GROUNDED_ANSWER_V2),
+        # v4 只用于全局实验开关；制度回落沿用 v2 格式，Agent 行为变化集中在 agent/v4。
+        "v4": PromptSpec("grounded_answer", "v4", _GROUNDED_ANSWER_V2),
     },
     "agent": {
         "v1": PromptSpec("agent", "v1", _AGENT_V1),
         "v2": PromptSpec("agent", "v2", _AGENT_V2),
         "v3": PromptSpec("agent", "v3", _AGENT_V3),
+        "v4": PromptSpec("agent", "v4", _AGENT_V4),
     },
 }
 

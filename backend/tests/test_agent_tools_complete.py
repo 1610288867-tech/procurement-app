@@ -135,6 +135,32 @@ async def test_category_tool_returns_usable_fields_without_policy() -> None:
     assert "secret" not in str(outcome.payload)
 
 
+async def test_category_tool_reports_deterministic_draft_readiness() -> None:
+    outcome = await run_tool(
+        name="list_purchase_categories",
+        arguments={
+            "draft_intent": {
+                "request_text": "买一批电脑，用途填“新员工设备”，还没想好数量和单价。",
+                "purpose": "新员工设备",
+            }
+        },
+        specs=tool_specs(),
+        actor=_actor(),
+        purchase=_Purchase(),
+        approval=_Approval(),
+    )
+
+    assert outcome.ok is True
+    readiness = outcome.payload["draft_readiness"]
+    assert readiness["category_known"] is False
+    assert readiness["purpose_known"] is True
+    assert readiness["quantity_known"] is False
+    assert readiness["unit_price_known"] is False
+    assert readiness["allow_create"] is False
+    assert "quantity" in readiness["missing_fields"]
+    assert "unit_price" in readiness["missing_fields"]
+
+
 async def test_submission_preview_tool_uses_existing_preview_and_hides_ids() -> None:
     outcome = await run_tool(
         name="preview_purchase_submission",

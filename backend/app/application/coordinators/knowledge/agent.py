@@ -17,6 +17,7 @@ from app.application.ports import (
     ModelUsage,
 )
 from app.application.tools import agent_used_tools
+from app.domain.agent_context import select_recent_messages
 from app.domain.agent_run import RESUMABLE_STATUSES, RUN_FINISHED
 from app.domain.grounded_answer import (
     Source,
@@ -401,6 +402,8 @@ class AgentOpsMixin(KnowledgeOpsCore):
         ) as (this_run_id, resume_from, checkpoint, run_version):
             actual_run_id = this_run_id
             history = await self._recent_history(session_id=session.id)
+            if agent_prompt.version == "v4":
+                history = select_recent_messages(history, max_messages=4)
             # 与流式那条路同一套：续跑记录预填编号 + 查制度检索器
             extra: list[dict[str, Any]] = _seeded_sources(resume_from)
             searcher = self._policy_searcher(prepared, extra=extra)

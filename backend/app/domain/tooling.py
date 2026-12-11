@@ -376,3 +376,19 @@ def find_tool(specs: list[ToolSpec], name: str) -> ToolSpec | None:
         if spec.name == name:
             return spec
     return None
+
+
+def allowed_argument_hints(spec: ToolSpec) -> dict[str, dict[str, Any]]:
+    """从同一份 schema 派生重试提示；不把超限值改成合法值。"""
+
+    hints: dict[str, dict[str, Any]] = {}
+    for name, definition in spec.schema.get("properties", {}).items():
+        if not isinstance(definition, dict):
+            continue
+        hint: dict[str, Any] = {}
+        for key in ("minimum", "maximum", "enum"):
+            if key in definition:
+                hint[key] = definition[key]
+        if hint:
+            hints[str(name)] = hint
+    return hints

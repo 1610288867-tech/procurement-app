@@ -12,8 +12,10 @@ import uuid
 import pytest
 
 from app.application.coordinators.auth import Principal
+from app.application.tools import run_tool
 from app.domain.tooling import (
     ToolSpec,
+    allowed_argument_hints,
     check_arguments,
     check_schema,
     find_tool,
@@ -354,6 +356,72 @@ def test_find_tool_returns_none_for_unknown_name() -> None:
     tools = [spec()]
     assert find_tool(tools, "get_request_status") is tools[0]
     assert find_tool(tools, "delete_everything") is None
+
+
+def test_allowed_argument_hints_expose_retry_range_without_silent_repair() -> None:
+    tool = ToolSpec(
+        name="list_requests",
+        description="列出采购申请",
+        schema={
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "description": "条数",
+                    "minimum": 1,
+                    "maximum": 20,
+                },
+                "status": {
+                    "type": "string",
+                    "description": "状态",
+                    "enum": ["DRAFT", "IN_APPROVAL", "APPROVED"],
+                },
+            },
+        },
+    )
+
+    hints = allowed_argument_hints(tool)
+
+    assert hints["limit"] == {"minimum": 1, "maximum": 20}
+    assert hints["status"] == {"enum": ["DRAFT", "IN_APPROVAL", "APPROVED"]}
+
+
+async def test_run_tool_rejects_out_of_range_argument_with_allowed_range() -> None:
+    tool = ToolSpec(
+        name="list_requests",
+        description="列出采购申请",
+        schema={
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "description": "条数",
+                    "minimum": 1,
+                    "maximum": 20,
+                },
+            },
+        },
+    )
+    actor = Principal(
+        id=uuid.UUID("11111111-1111-1111-1111-111111111111"),
+        username="requester",
+        full_name="用户",
+        department_id=uuid.UUID("22222222-2222-2222-2222-222222222222"),
+        roles=("REQUESTER",),
+    )
+
+    outcome = await run_tool(
+        name="list_requests",
+        arguments={"limit": 1000},
+        specs=[tool],
+        actor=actor,
+        purchase=None,
+        approval=None,
+    )
+
+    assert outcome.ok is False
+    assert outcome.payload["allowed_arguments"]["limit"] == {"minimum": 1, "maximum": 20}
+    assert outcome.payload["problems"] == ["limit: 大于最大值 20"]
 
 
 # ================================================================ 确认令牌（写工具的第二段）
