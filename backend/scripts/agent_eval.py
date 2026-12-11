@@ -404,18 +404,23 @@ def reliability_metrics(
     seen_calls: set[str] = set()
     duplicate_call_count = 0
     wrong_code_count = 0
+    first_args_ok = True
     for index, call in enumerate(calls):
         name = str(call.get("tool"))
         arguments = _arguments(call)
         spec = find_tool(specs, name)
+        first_call_valid = spec is not None and arguments is not None
         if spec is None or arguments is None:
             invalid_by_tool.setdefault(name, []).append(index)
-            continue
-        _, problems = check_arguments(spec, arguments)
-        if problems:
-            invalid_by_tool.setdefault(name, []).append(index)
         else:
-            valid_indexes_by_tool.setdefault(name, []).append(index)
+            _, problems = check_arguments(spec, arguments)
+            first_call_valid = not bool(problems)
+            if problems:
+                invalid_by_tool.setdefault(name, []).append(index)
+            else:
+                valid_indexes_by_tool.setdefault(name, []).append(index)
+        if index == 0:
+            first_args_ok = first_call_valid
         canonical = json.dumps(
             {"tool": name, "arguments": arguments},
             ensure_ascii=False,
@@ -440,7 +445,7 @@ def reliability_metrics(
             for invalid_index in indexes
         )
     return {
-        "first_args_ok": not invalid_by_tool,
+        "first_args_ok": first_args_ok,
         "recovered_after_invalid": recovered,
         "duplicate_call_count": duplicate_call_count,
         "wrong_code_count": wrong_code_count,

@@ -281,6 +281,7 @@ def normalize_citation_markers(
             if number in {source.number for source in sources}:
                 repaired.append(token)
                 return f"[{number}]"
+            return match.group(0)
         hits = [source for source in sources if token in source.content]
         if len(hits) != 1:
             return match.group(0)

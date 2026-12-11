@@ -133,6 +133,9 @@ async def test_category_tool_returns_usable_fields_without_policy() -> None:
     ]
     assert "approval_policy" not in str(outcome.payload)
     assert "secret" not in str(outcome.payload)
+    assert "draft_readiness" not in outcome.payload, (
+        "V1 工具路径没有显式建单意图时不得泄漏实验 readiness"
+    )
 
 
 async def test_category_tool_reports_deterministic_draft_readiness() -> None:

@@ -52,10 +52,7 @@ from app.domain.clause import (
 )
 from app.domain.decision import replay_compatibility
 from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
-from app.domain.event_projection import (
-    should_refresh_policy_deviation,
-    snapshot_should_replace,
-)
+from app.domain.event_projection import should_refresh_policy_deviation
 from app.domain.policy_analysis import (
     PolicyDecisionFact,
     PolicyDeviationAnalysis,
@@ -182,6 +179,8 @@ class DeviationSnapshotStore(Protocol):
     ) -> Any: ...
 
     async def get(self) -> Any | None: ...
+
+    async def lock_for_refresh(self) -> None: ...
 
 
 class PolicyAuditCoordinator:
@@ -413,15 +412,8 @@ class PolicyAuditCoordinator:
         event_type = str(event.event_type)
         if not should_refresh_policy_deviation(event_type):
             return None
-        existing = await self._snapshots.get()
+        await self._snapshots.lock_for_refresh()
         event_seq = int(event.seq)
-        if not snapshot_should_replace(
-            current_seq=(
-                int(existing.source_event_seq) if existing is not None else None
-            ),
-            event_seq=event_seq,
-        ):
-            return existing
         analysis = await self.deviation_analysis()
         payload = json.loads(
             json.dumps(asdict(analysis), ensure_ascii=False, default=str)

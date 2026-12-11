@@ -30,9 +30,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.application.coordinators.policy_audit import PolicyAuditCoordinator
 from app.database import SessionFactory
+from app.infrastructure.repositories.approval_repo import ApprovalRepository
+from app.infrastructure.repositories.catalog_repo import CatalogRepository
+from app.infrastructure.repositories.clause_repo import ClauseRepository
+from app.infrastructure.repositories.decision_repo import DecisionRepository
+from app.infrastructure.repositories.policy_deviation_repo import (
+    PolicyDeviationSnapshotRepository,
+)
 
-__all__ = ["new_session"]
+__all__ = ["approval_deviation_refresher", "new_session"]
 
 
 def new_session() -> Any:
@@ -43,3 +51,16 @@ def new_session() -> Any:
     边界层那一侧由真实实现兜住。
     """
     return SessionFactory()
+
+
+def approval_deviation_refresher(session: Any) -> Any:
+    """在组合根装配审批事件的偏差投影器；HTTP 边界之间不互相导入。"""
+
+    return PolicyAuditCoordinator(
+        clauses=ClauseRepository(session),
+        catalog=CatalogRepository(session),
+        approvals=ApprovalRepository(session),
+        decisions=DecisionRepository(session),
+        snapshots=PolicyDeviationSnapshotRepository(session),
+        uow=session,
+    ).refresh_snapshot

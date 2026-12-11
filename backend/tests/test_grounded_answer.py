@@ -305,6 +305,20 @@ def test_labeled_numeric_citation_is_normalized_only_to_a_valid_source() -> None
     assert repaired_invalid == []
 
 
+def test_invalid_labeled_number_is_not_remapped_by_source_text() -> None:
+    """来源正文里偶然包含“编号：99”不能让 [编号：99] 改写成 [1]。"""
+
+    docs = [
+        replace(source(1), content="采购金额超过 10 万元。本文件编号：99。"),
+        source(2),
+    ]
+
+    answer, repaired = normalize_citation_markers("结论。[编号：99]", docs)
+
+    assert answer == "结论。[编号：99]"
+    assert repaired == []
+
+
 def test_degenerate_strong_score_is_documented_not_guarded() -> None:
     """`strong_score = 0` 是**退化配置**：任何分数都 ≥ 0，于是恒为"够硬"。
 

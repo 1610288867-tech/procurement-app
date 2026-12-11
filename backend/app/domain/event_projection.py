@@ -20,14 +20,7 @@ def should_refresh_policy_deviation(event_type: str) -> bool:
     return event_type in REFRESH_EVENT_TYPES
 
 
-def snapshot_should_replace(*, current_seq: int | None, event_seq: int) -> bool:
-    """同一事件重放和过期事件都不覆盖较新的读模型。"""
-
-    return current_seq is None or event_seq > current_seq
-
-
 __all__ = [
     "REFRESH_EVENT_TYPES",
     "should_refresh_policy_deviation",
-    "snapshot_should_replace",
 ]

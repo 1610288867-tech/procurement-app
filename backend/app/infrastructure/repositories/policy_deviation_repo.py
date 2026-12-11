@@ -24,11 +24,25 @@ class PolicyDeviationSnapshotRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get(self) -> PolicyDeviationSnapshotRecord | None:
+    async def _get(self, *, refresh_existing: bool = False) -> (
+        PolicyDeviationSnapshotRecord | None
+    ):
         statement = select(PolicyDeviationSnapshotRecord).where(
             PolicyDeviationSnapshotRecord.id == 1
         )
+        if refresh_existing:
+            statement = statement.execution_options(populate_existing=True)
         return (await self.session.scalars(statement)).first()
+
+    async def get(self) -> PolicyDeviationSnapshotRecord | None:
+        return await self._get()
+
+    async def lock_for_refresh(self) -> None:
+        """同一 Postgres 事务内串行化“读完整状态 → 保存投影”。"""
+
+        await self.session.execute(
+            select(sa_func.pg_advisory_xact_lock(862_241_775_046))
+        )
 
     async def save(
         self,
@@ -57,8 +71,18 @@ class PolicyDeviationSnapshotRepository:
                     "refreshed_at": func_now_for_upsert(),
                 },
                 where=(
-                    PolicyDeviationSnapshotRecord.source_event_seq
-                    < event_seq
+                    (
+                        PolicyDeviationSnapshotRecord.source_event_id
+                        .is_distinct_from(event_id)
+                    )
+                    | (
+                        PolicyDeviationSnapshotRecord.source_event_seq
+                        .is_distinct_from(event_seq)
+                    )
+                    | (
+                        PolicyDeviationSnapshotRecord.source_event_type
+                        .is_distinct_from(event_type)
+                    )
                 ),
             )
             .returning(PolicyDeviationSnapshotRecord.source_event_seq)
@@ -69,7 +93,7 @@ class PolicyDeviationSnapshotRepository:
             if existing is None:  # pragma: no cover - 插入被并发取代时必有一行
                 raise RuntimeError("偏差读模型投影失败：没有可读快照")
             return SnapshotSaveResult(updated=False, record=existing)
-        record = await self.get()
+        record = await self._get(refresh_existing=True)
         if record is None:  # pragma: no cover - RETURNING 成功后必有一行
             raise RuntimeError("偏差读模型投影失败：更新后没有可读快照")
         return SnapshotSaveResult(updated=True, record=record)

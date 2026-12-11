@@ -235,6 +235,9 @@ cd backend
 | 并发压测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/concurrent_stress.py`；会占连接池，不与回归并行 |
 | AI 门禁 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/knowledge_eval.py --gate` |
 | Agent 独立评测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/agent_eval.py --runs 3`；真模型有波动，不属于固定门禁 |
+| 偏差解释 verifier v2 | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_v2.py --runs 3 --set all --save scripts/eval/policy-explanation-v2-baseline-<日期>-r3.json`；只评测，不改业务数据 |
+| 实验 A · 强类型契约 | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_contract.py --runs 3 --set all --save scripts/eval/policy-explanation-typed-contract-<日期>-r3.json`；负结果也保留 |
+| 实验 B · Coordinator/Worker | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_worker.py --runs 3 --set all --save scripts/eval/policy-explanation-bounded-worker-<日期>-r3.json`；串行 Worker，不并发占模型 |
 | 优雅停机 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/shutdown_probe.py`；独立使用 8021，Windows 优雅退出码可能为 3 |
 | MCP 只读面 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/mcp_probe.py` |
 

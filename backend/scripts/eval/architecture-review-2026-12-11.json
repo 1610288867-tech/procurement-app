@@ -95,7 +95,7 @@
       "name": "approval-event policy deviation projection",
       "decision": "ADOPT",
       "evidence": "backend/tests/test_policy_deviation_projection.py",
-      "reason": "Only APPROVAL_STARTED/APPROVED/REJECTED/COMPLETED refresh a deterministic read model; stale/replayed events are ignored; no LLM, approval task, policy, budget, payment, or sourcing action is triggered."
+      "reason": "Only APPROVAL_STARTED/APPROVED/REJECTED/COMPLETED refresh a deterministic read model under a transaction projection lock. Exact replays are idempotent; a later-committed lower-seq event may rebuild a complete snapshot after a higher-seq event committed first. No LLM, approval task, policy, budget, payment, or sourcing action is triggered."
     },
     {
       "name": "labeled numeric citation normalization",

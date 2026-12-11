@@ -552,38 +552,40 @@ async def _run_read(
         categories = list(await purchase.list_categories_for_agent())[
             : int(cleaned.get("limit", 100))
         ]
-        intent = dict(cleaned.get("draft_intent") or {})
-        request_text = str(intent.pop("request_text", ""))
-        readiness = assess_draft_readiness(
-            request_text,
-            category_id=intent.get("category_id"),
-            draft_intent=intent,
-        )
+        payload: dict[str, Any] = {
+            "categories": [
+                {
+                    "category_id": str(category.id),
+                    "name": category.name,
+                    "code": category.code,
+                    "usable": True,
+                    "form_fields": _form_fields(category.form_schema),
+                }
+                for category in categories
+            ]
+        }
+        if "draft_intent" in cleaned:
+            intent = dict(cleaned.get("draft_intent") or {})
+            request_text = str(intent.pop("request_text", ""))
+            readiness = assess_draft_readiness(
+                request_text,
+                category_id=intent.get("category_id"),
+                draft_intent=intent,
+            )
+            payload["draft_readiness"] = {
+                "category_known": readiness.category_known,
+                "title_known": readiness.title_known,
+                "purpose_known": readiness.purpose_known,
+                "quantity_known": readiness.quantity_known,
+                "unit_known": readiness.unit_known,
+                "unit_price_known": readiness.unit_price_known,
+                "needed_on_known": readiness.needed_on_known,
+                "allow_create": readiness.allow_create,
+                "missing_fields": list(readiness.missing_fields),
+            }
         return ToolOutcome(
             ok=True,
-            payload={
-                "draft_readiness": {
-                    "category_known": readiness.category_known,
-                    "title_known": readiness.title_known,
-                    "purpose_known": readiness.purpose_known,
-                    "quantity_known": readiness.quantity_known,
-                    "unit_known": readiness.unit_known,
-                    "unit_price_known": readiness.unit_price_known,
-                    "needed_on_known": readiness.needed_on_known,
-                    "allow_create": readiness.allow_create,
-                    "missing_fields": list(readiness.missing_fields),
-                },
-                "categories": [
-                    {
-                        "category_id": str(category.id),
-                        "name": category.name,
-                        "code": category.code,
-                        "usable": True,
-                        "form_fields": _form_fields(category.form_schema),
-                    }
-                    for category in categories
-                ]
-            },
+            payload=payload,
             summary=f"列出可用品类 {len(categories)} 个",
         )
 

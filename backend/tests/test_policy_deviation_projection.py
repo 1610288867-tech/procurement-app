@@ -11,7 +11,6 @@ from app.database import SessionFactory
 from app.domain.event_projection import (
     REFRESH_EVENT_TYPES,
     should_refresh_policy_deviation,
-    snapshot_should_replace,
 )
 from app.infrastructure.records.approval import ApprovalTaskRecord
 from app.infrastructure.records.clause import ClauseRecord
@@ -47,13 +46,6 @@ def test_only_approval_execution_events_refresh_the_read_model() -> None:
     assert should_refresh_policy_deviation("APPROVAL_APPROVED") is True
     assert should_refresh_policy_deviation("APPROVAL_CLAIMED") is False
     assert should_refresh_policy_deviation("REQUEST_CLOSED") is False
-
-
-def test_snapshot_replaces_only_a_newer_event_once() -> None:
-    assert snapshot_should_replace(current_seq=None, event_seq=10) is True
-    assert snapshot_should_replace(current_seq=10, event_seq=10) is False
-    assert snapshot_should_replace(current_seq=12, event_seq=11) is False
-    assert snapshot_should_replace(current_seq=12, event_seq=13) is True
 
 
 async def _make_clause(key: str) -> object:
@@ -94,7 +86,7 @@ async def clean_projection(world: World) -> None:
         await session.commit()
 
 
-async def test_snapshot_repository_is_idempotent_for_replayed_events() -> None:
+async def test_snapshot_repository_ignores_exact_replays_and_rebuilds_other_events() -> None:
     event_id = uuid.uuid4()
     async with SessionFactory() as session:
         repo = PolicyDeviationSnapshotRepository(session)
@@ -117,14 +109,14 @@ async def test_snapshot_repository_is_idempotent_for_replayed_events() -> None:
         assert replayed.updated is False
         assert replayed.record.payload == {"headline": "v1"}
 
-        stale = await repo.save(
-            payload={"headline": "stale"},
+        rebuilt = await repo.save(
+            payload={"headline": "complete"},
             event_id=uuid.uuid4(),
             event_seq=9,
             event_type="APPROVAL_STARTED",
         )
-        assert stale.updated is False
-        assert stale.record.payload == {"headline": "v1"}
+        assert rebuilt.updated is True
+        assert rebuilt.record.payload == {"headline": "complete"}
 
 
 async def test_approval_events_refresh_admin_read_model(

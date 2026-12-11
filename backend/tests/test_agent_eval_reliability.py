@@ -49,6 +49,20 @@ def test_reliability_metrics_count_duplicates_and_wrong_codes() -> None:
     assert metrics["wrong_code_count"] == 1
 
 
+def test_first_args_metric_only_scores_the_first_actual_call() -> None:
+    specs = tool_specs(include_policy=True)
+    calls = [
+        _call("list_my_purchase_requests", {"limit": 20}),
+        _call("list_my_purchase_requests", {"limit": 1000}),
+    ]
+
+    metrics = reliability_metrics(calls, specs, allowed_codes={"PR-VALID"})
+
+    assert metrics["first_args_ok"] is True
+    assert metrics["recovered_after_invalid"] is False
+    assert metrics["duplicate_call_count"] == 0
+
+
 def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
     results = [
         {

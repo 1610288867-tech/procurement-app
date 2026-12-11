@@ -31,7 +31,6 @@ from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import ApprovalTaskView
 from app.boundaries.deps import CurrentUser, SessionDep
-from app.boundaries.http.policy import policy_audit_coordinator
 from app.database import SessionFactory
 from app.domain.enums import RequestStatus
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
@@ -42,6 +41,7 @@ from app.infrastructure.repositories.decision_repo import DecisionRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.infrastructure.repositories.user_repo import UserRepository
+from app.infrastructure.runtime import approval_deviation_refresher
 from app.infrastructure.runtime import new_session as runtime_new_session
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["审批"])
@@ -67,7 +67,7 @@ def approval_coordinator(session: SessionDep) -> ApprovalCoordinator:
         budgets=BudgetRepository(session),
         clauses=ClauseRepository(session),
         decisions=DecisionRepository(session),
-        deviation_refresher=policy_audit_coordinator(session).refresh_snapshot,
+        deviation_refresher=approval_deviation_refresher(session),
     )
 
 
