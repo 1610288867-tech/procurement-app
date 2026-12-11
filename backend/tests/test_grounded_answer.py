@@ -294,6 +294,17 @@ def test_numeric_citations_are_not_touched() -> None:
     assert repaired == []
 
 
+def test_labeled_numeric_citation_is_normalized_only_to_a_valid_source() -> None:
+    docs = [source(1), source(2), source(3)]
+    answer, repaired = normalize_citation_markers("结论。[编号：3]", docs)
+    assert answer == "结论。[3]"
+    assert repaired == ["编号：3"]
+
+    invalid, repaired_invalid = normalize_citation_markers("结论。[编号：9]", docs)
+    assert invalid == "结论。[编号：9]"
+    assert repaired_invalid == []
+
+
 def test_degenerate_strong_score_is_documented_not_guarded() -> None:
     """`strong_score = 0` 是**退化配置**：任何分数都 ≥ 0，于是恒为"够硬"。
 

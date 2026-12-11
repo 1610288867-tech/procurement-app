@@ -273,6 +273,14 @@ def normalize_citation_markers(
         token = match.group(1).strip()
         if not token or token.isdigit():
             return match.group(0)
+        label, separator, raw_number = token.partition("：")
+        if not separator:
+            label, separator, raw_number = token.partition(":")
+        if label == "编号" and raw_number.isdigit():
+            number = int(raw_number)
+            if number in {source.number for source in sources}:
+                repaired.append(token)
+                return f"[{number}]"
         hits = [source for source in sources if token in source.content]
         if len(hits) != 1:
             return match.group(0)
