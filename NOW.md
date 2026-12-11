@@ -5,6 +5,7 @@
 
 ## 一、当前专项
 
+- **Agent 架构实验 阶段 5–6 ✅（2026-12-11，`plan1.md` 全部阶段完成）**：阶段 5 新增审批事件驱动的确定性偏差读模型。仅 `APPROVAL_STARTED / APPROVED / REJECTED / COMPLETED` 在原业务事务内刷新 `policy_deviation_snapshots`；迁移头 `b7e4c90d2a61`。读模型用事件 `seq` 做 upsert 门禁，重复事件不更新、旧事件不覆盖；不触发 LLM，也不创建审批任务或修改策略/预算/付款/定标。管理端新增 `GET /admin/policy/deviations/read-model`（84 路径 / 95 操作），工作台偏差页显示来源事件、序号、刷新时间和证据卡摘要。阶段 6 生成 [architecture-review-2026-12-11.json](backend/scripts/eval/architecture-review-2026-12-11.json)：verifier v2、事件投影和窄引用归一采纳；实验 A 放弃；实验 B 保留实验；`agent@v4 + agent-context@4` 因泄漏 3 次和工具选择退化放弃；deterministic readiness / allowed arguments 保留实验。**固定 14 步回归退出码 0（2026-12-11 20:31 启动实测：后端 1171、Ruff/Mypy 160 文件、前端 tsc/Vitest/build、冒烟 19/19、探针 22/22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁 113 条、清理干净）。**
 - **Agent 架构实验 阶段 0–4 ✅（2026-12-11，用户按 `plan1.md` 下达执行到阶段 4）**：先固化 5C 基线（`5ac05f9`）；新增 verifier v2、人工逐条复核、diagnostic/holdout 拆分和 3 轮基线（`8fd1554`）。强类型证据契约实验 A 契约成功率 0.190，保留负结果（`757ab1a`）；有界 Coordinator / Worker 实验 B 契约成功率提升到 0.429，但完整事实通过仍不足，不采纳为默认（`41886bf`）。阶段 4 新增 `agent@v4 + agent-context@4` 显式实验：确定性建单 readiness、参数允许范围、近期上下文窗口和新可靠性指标；24×3 实测工具 0.812、首次参数合法 0.872、错误恢复 0、泄漏 3，较 V1 基线（工具 0.957、参数 0.923、泄漏 0）退化，不采纳默认。同时把制度回答中语义明确的 `[编号：3]` 保守归一为真实来源 `[3]`，不放宽校验。**固定 14 步回归退出码 0（2026-12-11 15:20 启动实测：后端 1166、Ruff/Mypy 157 文件、前端三件套、冒烟 19/19、探针 22/22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁 113 条、清理干净）。阶段 5（事件驱动）与统一合入评审未开启。**
 - **Agent 任务流阶段 5 · 5C ✅（2026-12-09，按用户计划执行）**：先修证据正确性再建新任务评测、最后跑当前提交态完整回归。证据卡实际评估数改用偏差报告口径（0 条偏差且报告 5 笔时仍显示 5 笔）；同一申请多条条款 finding 统一读取 `APPROVED/REJECTED` 真实任务轨迹并按角色去重，不再从单条偏差反推；`limitations` 纳入申请单号白名单。新增固定 [policy_explanation_eval_cases.json](backend/scripts/eval/policy_explanation_eval_cases.json)（7 条真模型 + 7 条输出契约 + 2 条结构化用例）和 [policy_explanation_eval.py](backend/scripts/policy_explanation_eval.py)；503 与零业务写入由真应用集成测试钉住。真模型结果见 [policy-explanation-2026-12-09.json](backend/scripts/eval/policy-explanation-2026-12-09.json)：结构化输出有效 7/7、关键事实命中 1/7、输出契约 7/7；未调 Prompt。同一 Agent V1 基线 24 条 × 3 轮重跑完成，证据见 [agent-v1-2026-12-09-r3.json](backend/scripts/eval/agent-v1-2026-12-09-r3.json)：72 条执行零失败，工具 0.957、参数 0.923、路由 1.000、写保护 1.000、泄漏 0；C-04 仍 2/3 轮先查品类，I-04 3/3 轮调用目标工具但参数仍被拒绝。为让 T-05 的约 10005 token 请求通过，本机 Ollama 模型标签 `qwen2.5-7b-instruct` 的 `num_ctx` 从 8192 调整为 16384；Prompt、模型权重和用例集不变。**最终提交态固定 14 步回归退出码 0（2026-12-09 22:33 实测：后端 1133、Ruff/Mypy 155 文件、前端 tsc/Vitest/build、冒烟 19/19、探针 22/22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁 113 条、清理干净）。**
 - **Agent 任务流阶段 5 · 5B ✅（2026-12-09，接续 5A）**：新增 `POST /admin/policy/deviations/explain`，使用 OpenAI 兼容对话模型只归纳 5A 证据卡；未配置模型时 503 明确报 `POLICY_EXPLANATION_MODEL_UNAVAILABLE`，不静默退回制度问答。模型输出必须过 JSON、固定字段、字符串长度和申请单号白名单校验；校验失败原样返回错误，不“修好”或当作事实。解释响应同时返回完整证据卡、模型名与 token 用量；不写 chat 会话/agent_runs/业务事件，也不创建变更流程。集成测试用注入的假模型钉住结构化输出；纯函数 4/4 通过，Ruff/Mypy/import-linter/违约探针通过，前端 tsc/Vitest 69/build 通过。契约 83 路径 / 94 操作已导出生成。**5C 已于同日完成并通过完整回归。**
@@ -71,9 +72,9 @@
 | 维度 | 当前值 / 最近一次证据 |
 | --- | --- |
 | 后端 / 前端源码 | 157 个 `backend/app` `.py` / 90 个前端 `.ts,.tsx`（含生成契约目录），2026-12-11 复核 |
-| 数据表 / 迁移 | 34 张业务表 / 35 个迁移，head `e6d1c8a4b7f9` |
-| HTTP 接口 | 83 条路径 / 94 个操作 |
-| 最近完整 14 步回归 | **2026-12-11 Agent 架构实验阶段 4 最终态：退出码 0**；后端 1166、Ruff/Mypy 157 文件、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁 113 条通过、清理干净 |
+| 数据表 / 迁移 | 35 张业务表 / 36 个迁移，head `b7e4c90d2a61` |
+| HTTP 接口 | 84 条路径 / 95 个操作 |
+| 最近完整 14 步回归 | **2026-12-11 阶段 5/6 最终态：退出码 0**；后端 1171、Ruff/Mypy 160 文件、前端 tsc/Vitest/生产构建、冒烟 19/19、探针 22/22、浏览器 28 项、知识库 6/6、窄屏 21/21、AI 门禁 113 条通过、清理干净 |
 | 2026-12-01 分层复核 | 后端 unit 676 + integration 366 通过；Ruff/Mypy、前端 tsc、46 条 Vitest、Docker 生产构建通过 |
 | 2026-12-01 启动脚本复核 | 默认 `dev-up.ps1` 只起 db；停掉 api/web 容器后本机双端冷启动退出码 0；`/health/ready` 为 up。前端启动失败、8000/5173 被错误服务占用、db 停止均退出码 1；PowerShell 5.1 正常路径和 `启动-数据库.bat` 均退出码 0。未跑完整回归 |
 | 2026-12-02 前端改版复核 | 窄屏 21/21、浏览器 28/28、知识库实测 6/6 单独通过后，`回归验收.ps1` 完整 14 步退出码 0（冒烟 19/19、探针 22/22、AI 门禁 113 条 recall 0.95/mrr 0.90、清理干净）。同步改动：自检断言随账号区中文角色与侧栏 240px 更新（浏览器 A4/B1、窄屏 B7、m11 问句取 paragraphs[0]） |
@@ -83,7 +84,7 @@
 
 ## 四、下一步
 
-0. **当前专项：`plan1.md` 阶段 0–4 完成并通过当前提交态完整回归；实验 A/B 与 Agent v4 均不采纳为默认。下一步是阶段 5（确定性事件刷新）或统一合入评审，需用户另行指定。KV、部署或招聘收尾未开启。历史六步计划已完成（见「一、当前专项」）**：
+0. **当前专项：`plan1.md` 阶段 0–6 全部完成并通过当前提交态完整回归。后续只有明确后置项（KV、云端部署、招聘展示等），需用户另行指定。历史六步计划已完成（见「一、当前专项」）**：
    - **第 0 步 ✅ 完成**：REQUIREMENTS 阶段二对齐 + 可达性遗留行移除；RISKS/RUNBOOK 按性质记账（沙箱 TEMP、WAL PANIC、归档卡死修复）；`.vitest` 已 ignore、`frontend/public/favicon.svg` 核对为自有图标保留入库；`D:\procurement-app_next` 已删；改动按七组提交完毕（07424c3 → 94c4090，共 8 个本地提交，**未推送**）；提交态完整回归退出码 0（14:56 实测）。
    - **附带修复 ✅**：C3 根因（预算列表排序 year+随机 uuid）修复；浏览器自检 C3/C9/A7 三处弱断言改按行（toast 先于 refetch 落地会假通过，实测踩到）；WAL 归档器自迁移起被旧 timeline 段+陈旧 `.ready` 卡死，已修复并恢复推进（`data/archive/premigration/` 存旧段，950 个积压 `.ready` 随 60s 超时逐步排干）。
    - **第 1 步 ✅ 完成（fbefaf2，12-03）**：import-linter 2.17 装通（默认索引直连会挂死，走清华源 + 离线 wheel 方案）；基线绿（182 文件/1066 依赖，domain 契约 KEPT）；必然违约样本探针 `scripts/import_linter_probe.py` PASS；lock 钉版 import-linter==2.17；CI 后端作业 mypy 后加 `lint-imports`；RUNBOOK 2.3.1 记录用法与 GBK 编码坑（INI 必须纯 ASCII）。
