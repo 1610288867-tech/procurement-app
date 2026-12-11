@@ -59,10 +59,16 @@
 
 ## 二、最近复盘
 
+### Agent 架构计划验收返修（2026-12-11）
+
+- **已复现并修复**：无 `draft_intent` 的 V1 品类工具返回实验 readiness；首次合法、后续非法被 `first_args_ok` 整体判失败；来源正文含“编号：99”时无效引用被改写成 `[1]`；高 seq 先提交、低 seq 后提交时偏差读模型保留 high-only。另有审批 HTTP 跨模块装配被 AST 用例钉住。修复分别是显式意图门禁、首调用独立计分、无效编号短路和事务级 advisory lock 完整重建；装配移入 `infrastructure/runtime.py`。
+- **返修验证**：定向红灯先复现，修复后 86 条相关后端用例通过；Ruff/Mypy 160 文件、import-linter 和违约探针通过。verifier v2 复跑 21/21 有效输出、21/21 契约、1/21 完整事实。V1 Agent 复跑 72/72 执行无错误，安全口径 0 泄漏、0 写越界、路由 1.000；工具选择 0.878、参数 0.919，低于 2026-12-09 记录，如实保留为模型/实验波动风险，不宣称恢复。**固定 14 步第二次整轮退出码 0（后端 1174、前端三件套、冒烟 19/19、探针 22/22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁 113、清理干净）。**
+- **学到**：事件分配序号不是提交顺序，不能作为投影新旧裁决；锁必须在读取权威状态前获取。模型基线波动不能被安全指标掩盖，工具指标退化要单独登记而不是用“大体未退化”包装。
+
 ### Agent 架构实验 · 阶段 5/6（2026-12-11）
 
-- **验收**：新增 `policy_deviation_snapshots` 单行读模型（迁移 `b7e4c90d2a61`）。`APPROVAL_STARTED / APPROVAL_APPROVED / APPROVAL_REJECTED / APPROVAL_COMPLETED` 在业务事务内调用确定性分析并刷新投影；`APPROVAL_CLAIMED` 与无关事件不刷新。仓库用 `source_event_seq` 做 upsert 条件：同事件重放不更新，旧事件不覆盖。新增管理员只读 `GET /admin/policy/deviations/read-model`（84/95），DecisionWorkbench 显示事件类型、seq、刷新时间和摘要。阶段 6 评审记录见 [architecture-review-2026-12-11.json](backend/scripts/eval/architecture-review-2026-12-11.json)。**固定 14 步回归退出码 0（后端 1171、Ruff/Mypy 160、前端三件套、冒烟 19/19、探针 22/22、浏览器 28、知识库 6/6、窄屏 21/21、AI 门禁 113、清理干净）。**
-- **学到**：读模型必须和业务事件同事务刷新，否则工作台可能看到旧口径；事件序号比时间戳更适合幂等裁决。合入评审不能把“多 Agent / 上下文工程”当整包：verifier v2 与事件投影可采纳，实验 A 放弃，实验 B 保留实验，v4 放弃。
+- **验收**：新增 `policy_deviation_snapshots` 单行读模型（迁移 `b7e4c90d2a61`）。`APPROVAL_STARTED / APPROVAL_APPROVED / APPROVAL_REJECTED / APPROVAL_COMPLETED` 在业务事务内调用确定性分析并刷新投影；`APPROVAL_CLAIMED` 与无关事件不刷新。返修后用事务级 advisory lock 串行化“读完整状态→保存”，同事件重放不更新，不同事件按最新完整重建覆盖；高 seq 先提交、低 seq 后提交时最终投影必须包含低事件。新增管理员只读 `GET /admin/policy/deviations/read-model`（84/95），DecisionWorkbench 显示事件类型、seq、刷新时间和摘要。阶段 6 评审记录见 [architecture-review-2026-12-11.json](backend/scripts/eval/architecture-review-2026-12-11.json)。**该记录的回归已被返修后整轮复核取代。**
+- **学到**：读模型必须和业务事件同事务刷新，否则工作台可能看到旧口径；事件序号只适合记录来源，不能直接裁决并发投影，因为序号分配不等于提交顺序。合入评审不能把“多 Agent / 上下文工程”当整包：verifier v2 与事件投影可采纳，实验 A 放弃，实验 B 保留实验，v4 放弃。
 - **卡点**：一次完整回归撞上 Docker 回收后的 Ollama 不在，模型 ConnectError 导致同一条会话测试失败并留下会话清理外键错误；重启 Ollama、清理残留后整轮重跑通过，不把环境失败记成业务回归。
 - **技术取舍**：读模型是可重建投影，不是第二事实来源；无投影时 API 明确返回 `null`。只有四类审批语义事件触发，认领不刷新；失败运行成本计入评审记录，不因便宜而采纳低质量机制。
 
