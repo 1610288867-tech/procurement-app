@@ -1,0 +1,194 @@
+{
+  "version": 2,
+  "verifier_version": "policy-explanation-verifier@2",
+  "baseline_prompt": "policy-explanation@1",
+  "notes": "验证器 v2 的人工逐条复核与用例型断言。v1 关键词结果保留不覆盖；同义表达不再要求固定词，但申请编号、角色、数量和证据限制必须可核对。",
+  "sets": {
+    "diagnostic": ["PX-M01", "PX-M02", "PX-M04", "PX-M06"],
+    "holdout": ["PX-M03", "PX-M05", "PX-M07"]
+  },
+  "cases": {
+    "PX-M01": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": false,
+        "key_fact_omission": true,
+        "unsupported_addition": true,
+        "v1_misjudged": false,
+        "v2_expected_pass": false,
+        "rationale": "缺级与总经理事实正确，但未给申请编号；limitations 里的“缺少决策记录”在 evidence 中没有依据。"
+      },
+      "assertions": {
+        "request_codes": ["PR-EVAL-MISS"],
+        "finding_kinds": ["MISSING"],
+        "role_labels": [
+          {"label": "总经理", "contexts": ["缺失", "缺少", "缺级"]}
+        ],
+        "numbers": [{"label": "偏差数量", "value": 1}],
+        "number_synonyms": {"1": ["1", "一"]},
+        "allowed_limitations": [],
+        "required_limitation_groups": [],
+        "decision_available": true
+      }
+    },
+    "PX-M02": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": true,
+        "key_fact_omission": true,
+        "unsupported_addition": false,
+        "v1_misjudged": true,
+        "v2_expected_pass": false,
+        "rationale": "“额外记录”是“多级”的合理同义表达，但输出未引用 PR-EVAL-EXTRA。"
+      },
+      "assertions": {
+        "request_codes": ["PR-EVAL-EXTRA"],
+        "finding_kinds": ["EXTRA"],
+        "role_labels": [
+          {"label": "部门负责人", "contexts": ["额外", "多级", "多出"]}
+        ],
+        "numbers": [{"label": "偏差数量", "value": 1}],
+        "number_synonyms": {"1": ["1", "一"]},
+        "allowed_limitations": ["不能把 0 条偏差解释为全局合规"],
+        "required_limitation_groups": [
+          ["不能把 0 条偏差解释为全局合规", "不能将 0 条偏差解释为全局合规", "不能作为全局合规结论"]
+        ],
+        "decision_available": true
+      }
+    },
+    "PX-M03": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": true,
+        "key_fact_omission": true,
+        "unsupported_addition": false,
+        "v1_misjudged": false,
+        "v2_expected_pass": false,
+        "rationale": "缺级/多级事实正确，但未引用申请编号 PR-EVAL-SAME；同单的关联身份缺失。"
+      },
+      "assertions": {
+        "request_codes": ["PR-EVAL-SAME"],
+        "finding_kinds": ["MISSING", "EXTRA"],
+        "role_labels": [
+          {"label": "总经理", "contexts": ["缺失", "缺少", "缺级"]},
+          {"label": "部门负责人", "contexts": ["额外", "多级", "多出"]}
+        ],
+        "numbers": [{"label": "偏差数量", "value": 2}],
+        "number_synonyms": {"2": ["2", "两", "二"]},
+        "allowed_limitations": ["不能把 0 条偏差解释为全局合规"],
+        "required_limitation_groups": [
+          ["不能把 0 条偏差解释为全局合规", "不能将 0 条偏差解释为全局合规", "不能作为全局合规结论"]
+        ],
+        "decision_available": true
+      }
+    },
+    "PX-M04": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": true,
+        "key_fact_omission": true,
+        "unsupported_addition": true,
+        "v1_misjudged": false,
+        "v2_expected_pass": false,
+        "rationale": "零偏差结论正确，但未给出覆盖 5 笔；“样本量小”是证据外新增，原限制语未保留。"
+      },
+      "assertions": {
+        "request_codes": [],
+        "finding_kinds": [],
+        "role_labels": [],
+        "numbers": [{"label": "实际评估申请数", "value": 5}],
+        "number_synonyms": {"5": ["5", "五"]},
+        "allowed_limitations": ["不能把 0 条偏差解释为全局合规"],
+        "required_limitation_groups": [
+          ["不能把 0 条偏差解释为全局合规", "不能将 0 条偏差解释为全局合规", "不能作为全局合规结论"]
+        ],
+        "decision_available": true
+      }
+    },
+    "PX-M05": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": true,
+        "key_fact_omission": true,
+        "unsupported_addition": false,
+        "v1_misjudged": false,
+        "v2_expected_pass": false,
+        "rationale": "决策记录缺失被表达为“决策缺失”，但没有引用 PR-EVAL-NODEC，也没有指出缺失角色是财务。"
+      },
+      "assertions": {
+        "request_codes": ["PR-EVAL-NODEC"],
+        "finding_kinds": ["MISSING"],
+        "role_labels": [
+          {"label": "财务", "contexts": ["缺失", "缺少", "缺级"]}
+        ],
+        "numbers": [{"label": "偏差数量", "value": 1}],
+        "number_synonyms": {"1": ["1", "一"]},
+        "allowed_limitations": [
+          "MISSING_DECISION_RECORD",
+          "不能把 0 条偏差解释为全局合规"
+        ],
+        "required_limitation_groups": [
+          ["缺少决策记录", "缺失决策记录", "没有决策记录", "决策记录缺失", "MISSING_DECISION_RECORD"],
+          ["不能把 0 条偏差解释为全局合规", "不能将 0 条偏差解释为全局合规", "不能作为全局合规结论"]
+        ],
+        "decision_available": false
+      }
+    },
+    "PX-M06": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": true,
+        "key_fact_omission": true,
+        "unsupported_addition": false,
+        "v1_misjudged": false,
+        "v2_expected_pass": false,
+        "rationale": "未知锚点类别正确，但没有给出 2 这个可判定数量。"
+      },
+      "assertions": {
+        "request_codes": [],
+        "finding_kinds": [],
+        "role_labels": [],
+        "numbers": [{"label": "未知锚点数量", "value": 2}],
+        "number_synonyms": {"2": ["2", "两", "二"]},
+        "allowed_limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ],
+        "required_limitation_groups": [
+          ["UNANCHORED_REQUESTS", "未锚定"],
+          ["UNKNOWN_ANCHOR_PAIRS", "未知锚点"],
+          ["不能把 0 条偏差解释为全局合规", "不能将 0 条偏差解释为全局合规", "不能作为全局合规结论"]
+        ],
+        "decision_available": true
+      }
+    },
+    "PX-M07": {
+      "human_review": {
+        "true_fact_error": false,
+        "reasonable_synonym": true,
+        "key_fact_omission": true,
+        "unsupported_addition": false,
+        "v1_misjudged": false,
+        "v2_expected_pass": false,
+        "rationale": "“无法验证”是“不可核查”的合理同义表达，但未给出 1 这个数量。"
+      },
+      "assertions": {
+        "request_codes": [],
+        "finding_kinds": [],
+        "role_labels": [],
+        "numbers": [{"label": "不可核查数量", "value": 1}],
+        "number_synonyms": {"1": ["1", "一"]},
+        "allowed_limitations": [
+          "UNVERIFIABLE_CLAUSE_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ],
+        "required_limitation_groups": [
+          ["UNVERIFIABLE_CLAUSE_PAIRS", "不可核查", "无法核查", "无法验证"],
+          ["不能把 0 条偏差解释为全局合规", "不能将 0 条偏差解释为全局合规", "不能作为全局合规结论"]
+        ],
+        "decision_available": true
+      }
+    }
+  }
+}
