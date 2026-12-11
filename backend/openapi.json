@@ -4328,6 +4328,47 @@
         "title": "PolicyDeviationFindingOut",
         "type": "object"
       },
+      "PolicyDeviationReadModelOut": {
+        "properties": {
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "source_event_id": {
+            "format": "uuid",
+            "title": "Source Event Id",
+            "type": "string"
+          },
+          "source_event_seq": {
+            "title": "Source Event Seq",
+            "type": "integer"
+          },
+          "source_event_type": {
+            "title": "Source Event Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_event_id",
+          "source_event_seq",
+          "source_event_type",
+          "payload"
+        ],
+        "title": "PolicyDeviationReadModelOut",
+        "type": "object"
+      },
       "PolicyExplanationOut": {
         "properties": {
           "impact": {
@@ -7532,6 +7573,36 @@
           }
         },
         "summary": "Explain Policy Deviations",
+        "tags": [
+          "管理员·制度对账"
+        ]
+      }
+    },
+    "/api/v1/admin/policy/deviations/read-model": {
+      "get": {
+        "description": "最近一次审批事件刷新的确定性偏差证据卡；没有投影时返回 null。",
+        "operationId": "get_policy_deviation_read_model_api_v1_admin_policy_deviations_read_model_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyDeviationReadModelOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Policy Deviation Read Model Api V1 Admin Policy Deviations Read Model Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Policy Deviation Read Model",
         "tags": [
           "管理员·制度对账"
         ]

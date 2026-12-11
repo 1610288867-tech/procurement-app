@@ -2700,6 +2700,34 @@ export type PolicyDeviationFindingOut = {
 };
 
 /**
+ * PolicyDeviationReadModelOut
+ */
+export type PolicyDeviationReadModelOut = {
+    /**
+     * Payload
+     */
+    payload: {
+        [key: string]: unknown;
+    };
+    /**
+     * Refreshed At
+     */
+    refreshed_at?: string | null;
+    /**
+     * Source Event Id
+     */
+    source_event_id: string;
+    /**
+     * Source Event Seq
+     */
+    source_event_seq: number;
+    /**
+     * Source Event Type
+     */
+    source_event_type: string;
+};
+
+/**
  * PolicyExplanationOut
  */
 export type PolicyExplanationOut = {
@@ -4668,6 +4696,24 @@ export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponse
 };
 
 export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponse = ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponses[keyof ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponses];
+
+export type GetPolicyDeviationReadModelApiV1AdminPolicyDeviationsReadModelGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/policy/deviations/read-model';
+};
+
+export type GetPolicyDeviationReadModelApiV1AdminPolicyDeviationsReadModelGetResponses = {
+    /**
+     * Response Get Policy Deviation Read Model Api V1 Admin Policy Deviations Read Model Get
+     *
+     * Successful Response
+     */
+    200: PolicyDeviationReadModelOut | null;
+};
+
+export type GetPolicyDeviationReadModelApiV1AdminPolicyDeviationsReadModelGetResponse = GetPolicyDeviationReadModelApiV1AdminPolicyDeviationsReadModelGetResponses[keyof GetPolicyDeviationReadModelApiV1AdminPolicyDeviationsReadModelGetResponses];
 
 export type AdminListSuppliersApiV1AdminSuppliersGetData = {
     body?: never;

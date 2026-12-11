@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -97,6 +97,7 @@ class ApprovalCoordinator:
         budgets: BudgetLedgerPort | None = None,
         clauses: Any | None = None,
         decisions: DecisionRepository | None = None,
+        deviation_refresher: Callable[[Any], Awaitable[Any]] | None = None,
     ) -> None:
         self._approvals = approvals
         self._requests = requests
@@ -108,6 +109,7 @@ class ApprovalCoordinator:
         self._budgets = budgets
         self._clauses = clauses
         self._decisions = decisions
+        self._deviation_refresher = deviation_refresher
 
     # ================================================================ 建链（提交时）
 
@@ -176,7 +178,7 @@ class ApprovalCoordinator:
                 output_chain=decision_output(chain),
             )
 
-        await self._events.append(
+        event = await self._events.append(
             request_id=request_id,
             event_type="APPROVAL_STARTED",
             actor_id=actor_id,
@@ -191,7 +193,14 @@ class ApprovalCoordinator:
                 "tasks": len(task_specs),
             },
         )
+        await self._refresh_deviation_projection(event)
         return flow, tasks
+
+    async def _refresh_deviation_projection(self, event: Any) -> None:
+        """读模型刷新与业务事件同事务；失败会回滚整次业务推进。"""
+
+        if self._deviation_refresher is not None:
+            await self._deviation_refresher(event)
 
     async def _resolve_clause_history(
         self, policy: Mapping[str, Any]
@@ -612,7 +621,7 @@ class ApprovalCoordinator:
         if not decided:
             raise ConflictError("该任务已被处理，或还没轮到这一级，请刷新后重试")
 
-        await self._events.append(
+        event = await self._events.append(
             request_id=task.request_id,
             event_type="APPROVAL_APPROVED",
             actor_id=actor_id,
@@ -624,6 +633,7 @@ class ApprovalCoordinator:
                 "role": task.role,
             },
         )
+        await self._refresh_deviation_projection(event)
 
         outcome = await self._after_decision(
             flow=flow, step_order=task.step_order, actor_id=actor_id
@@ -951,7 +961,7 @@ class ApprovalCoordinator:
         if not moved:
             raise ConflictError("申请状态已被其他人改变，请刷新后重试")
 
-        await self._events.append(
+        event = await self._events.append(
             request_id=request_id,
             event_type=event_type,
             actor_id=actor_id,
@@ -959,6 +969,7 @@ class ApprovalCoordinator:
             to_status=target.value,
             payload=dict(payload),
         )
+        await self._refresh_deviation_projection(event)
         # 返回的是**条件更新之前读到的**那一份：`budget_id` 不在本次变更的字段里，
         # 所以它仍然是当前值（`transition_status` 只改状态、版本与 `closed_at`）。
         return request

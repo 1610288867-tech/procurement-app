@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Literal, cast
+from typing import Annotated, Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,6 +36,9 @@ from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.clause_repo import ClauseRepository
 from app.infrastructure.repositories.decision_repo import DecisionRepository
+from app.infrastructure.repositories.policy_deviation_repo import (
+    PolicyDeviationSnapshotRepository,
+)
 from app.infrastructure.resilient_chat import wrap_if_remote
 
 router = APIRouter(
@@ -78,6 +81,7 @@ def policy_audit_coordinator(session: AsyncSession) -> PolicyAuditCoordinator:
         approvals=ApprovalRepository(session),
         decisions=DecisionRepository(session),
         chat_model=cast(ExplanationChatModel, chat_model),
+        snapshots=PolicyDeviationSnapshotRepository(session),
         uow=session,
     )
 
@@ -212,6 +216,14 @@ class PolicyDeviationExplanationOut(BaseModel):
     usage: PolicyExplanationUsageOut
 
 
+class PolicyDeviationReadModelOut(BaseModel):
+    source_event_id: uuid.UUID
+    source_event_seq: int
+    source_event_type: str
+    payload: dict[str, Any]
+    refreshed_at: str | None = None
+
+
 class ClauseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -323,6 +335,27 @@ async def get_policy_deviation_analysis(session: SessionDep) -> PolicyDeviationA
     """偏差解释前的确定性证据卡；LLM 只能解释这里的事实。"""
     return PolicyDeviationAnalysisOut.model_validate(
         await policy_audit_coordinator(session).deviation_analysis()
+    )
+
+
+@router.get(
+    "/policy/deviations/read-model",
+    response_model=PolicyDeviationReadModelOut | None,
+)
+async def get_policy_deviation_read_model(
+    session: SessionDep,
+) -> PolicyDeviationReadModelOut | None:
+    """最近一次审批事件刷新的确定性偏差证据卡；没有投影时返回 null。"""
+
+    row = await policy_audit_coordinator(session).snapshot()
+    if row is None:
+        return None
+    return PolicyDeviationReadModelOut(
+        source_event_id=row.source_event_id,
+        source_event_seq=int(row.source_event_seq),
+        source_event_type=row.source_event_type,
+        payload=dict(row.payload),
+        refreshed_at=_iso(row.refreshed_at),
     )
 
 

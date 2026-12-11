@@ -13,7 +13,11 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Link } from "react-router-dom";
 
-import { api, type Clause, type PurchaseRequest } from "../../api/client";
+import {
+  api,
+  type Clause,
+  type PurchaseRequest,
+} from "../../api/client";
 import { useRequests } from "../../api/hooks/useRequests";
 import { ControlEvidence } from "../../components/ControlEvidence";
 import { DecisionFlowGraph } from "../../components/DecisionFlowGraph";
@@ -421,6 +425,10 @@ function DeviationCard() {
     queryKey: ["admin", "decision-workbench", "deviation-analysis"],
     queryFn: () => api.policyDeviationAnalysis(),
   });
+  const readModelQuery = useQuery({
+    queryKey: ["admin", "decision-workbench", "deviation-read-model"],
+    queryFn: () => api.policyDeviationReadModel(),
+  });
   const explanationMutation = useMutation({
     mutationFn: api.explainPolicyDeviations,
   });
@@ -546,6 +554,30 @@ function DeviationCard() {
               )}
             </section>
           )}
+
+          {readModelQuery.data ? (
+            <section
+              data-testid="deviation-read-model"
+              className="mt-3 rounded-lg border border-line bg-section p-3 text-xs"
+              aria-label="事件刷新偏差读模型"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-muted">
+                <span className="font-medium text-ink">事件读模型</span>
+                <span>
+                  {readModelQuery.data.source_event_type} · seq=
+                  {readModelQuery.data.source_event_seq}
+                </span>
+                {readModelQuery.data.refreshed_at && (
+                  <span>
+                    刷新于 {formatDateTime(readModelQuery.data.refreshed_at)}
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-muted">
+                {String(readModelQuery.data.payload.headline)}
+              </p>
+            </section>
+          ) : null}
 
           {report.rows.length === 0 ? (
             <EmptyState>当前没有需要处理的实际执行偏差。</EmptyState>

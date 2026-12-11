@@ -11,6 +11,7 @@ import type {
   DeviationOut,
   PolicyDeviationAnalysisOut,
   PolicyDeviationExplanationOut,
+  PolicyDeviationReadModelOut,
   RequestPageOut,
 } from "../../api/generated/types.gen";
 import DecisionWorkbench from "./DecisionWorkbench";
@@ -34,6 +35,9 @@ vi.mock("../../api/client", async (importOriginal) => {
       policyDeviations: vi.fn(async (): Promise<DeviationOut> => DEVIATIONS),
       policyDeviationAnalysis: vi.fn(
         async (): Promise<PolicyDeviationAnalysisOut> => ANALYSIS,
+      ),
+      policyDeviationReadModel: vi.fn(
+        async (): Promise<PolicyDeviationReadModelOut> => READ_MODEL,
       ),
       explainPolicyDeviations: vi.fn(
         async (): Promise<PolicyDeviationExplanationOut> => EXPLANATION,
@@ -234,6 +238,14 @@ const EXPLANATION: PolicyDeviationExplanationOut = {
   usage: { prompt_tokens: 12, completion_tokens: 34, model: "fake-policy-explainer" },
 };
 
+const READ_MODEL: PolicyDeviationReadModelOut = {
+  source_event_id: "60000000-0000-4000-8000-000000000001",
+  source_event_seq: 42,
+  source_event_type: "APPROVAL_APPROVED",
+  payload: { headline: ANALYSIS.headline },
+  refreshed_at: "2026-12-11T10:02:00Z",
+};
+
 function Harness({ initialEntry }: { initialEntry: string }) {
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -303,6 +315,8 @@ describe("内控决策工作台（浏览器）", () => {
       expect(document.body.textContent).toContain("决策快照：策略 v4");
       expect(document.body.textContent).toContain("总经理");
       expect(document.body.textContent).toContain("不能把 0 条偏差解释为全局合规");
+      await expect.element(page.getByText("事件读模型")).toBeInTheDocument();
+      expect(document.body.textContent).toContain("APPROVAL_APPROVED · seq=42");
     });
   });
 

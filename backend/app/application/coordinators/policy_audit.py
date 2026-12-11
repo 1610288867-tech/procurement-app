@@ -52,6 +52,10 @@ from app.domain.clause import (
 )
 from app.domain.decision import replay_compatibility
 from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
+from app.domain.event_projection import (
+    should_refresh_policy_deviation,
+    snapshot_should_replace,
+)
 from app.domain.policy_analysis import (
     PolicyDecisionFact,
     PolicyDeviationAnalysis,
@@ -165,6 +169,21 @@ class ExplanationChatModel(Protocol):
     ) -> AsyncIterator[str]: ...
 
 
+class DeviationSnapshotStore(Protocol):
+    """偏差读模型的窄端口；实现负责事件序号幂等。"""
+
+    async def save(
+        self,
+        *,
+        payload: dict[str, Any],
+        event_id: uuid.UUID,
+        event_seq: int,
+        event_type: str,
+    ) -> Any: ...
+
+    async def get(self) -> Any | None: ...
+
+
 class PolicyAuditCoordinator:
     """A′ 闭环的只读查询 + 条款确认。"""
 
@@ -176,6 +195,7 @@ class PolicyAuditCoordinator:
         approvals: ApprovalRepositoryPort,
         decisions: DecisionSnapshotReader,
         chat_model: ExplanationChatModel | None = None,
+        snapshots: DeviationSnapshotStore | None = None,
         uow: UnitOfWork,
     ) -> None:
         self._clauses = clauses
@@ -183,6 +203,7 @@ class PolicyAuditCoordinator:
         self._approvals = approvals
         self._decisions = decisions
         self._chat_model = chat_model
+        self._snapshots = snapshots
         self._uow = uow
 
     # ---------------------------------------------------------------- 覆盖矩阵
@@ -379,6 +400,50 @@ class PolicyAuditCoordinator:
                 "unverifiable_pairs": report.unverifiable_pairs,
             },
         )
+
+    async def refresh_snapshot(self, event: Any) -> Any | None:
+        """审批事件后刷新证据卡；重复/过期事件不覆盖，也不调用 LLM。"""
+
+        if self._snapshots is None:
+            raise BusinessError(
+                "偏差读模型存储未装配。",
+                status_code=503,
+                code="POLICY_PROJECTION_UNAVAILABLE",
+            )
+        event_type = str(event.event_type)
+        if not should_refresh_policy_deviation(event_type):
+            return None
+        existing = await self._snapshots.get()
+        event_seq = int(event.seq)
+        if not snapshot_should_replace(
+            current_seq=(
+                int(existing.source_event_seq) if existing is not None else None
+            ),
+            event_seq=event_seq,
+        ):
+            return existing
+        analysis = await self.deviation_analysis()
+        payload = json.loads(
+            json.dumps(asdict(analysis), ensure_ascii=False, default=str)
+        )
+        result = await self._snapshots.save(
+            payload=payload,
+            event_id=uuid.UUID(str(event.id)),
+            event_seq=event_seq,
+            event_type=event_type,
+        )
+        return result.record
+
+    async def snapshot(self) -> Any | None:
+        """读取最近一次确定性证据卡投影；没有事件时明确返回 None。"""
+
+        if self._snapshots is None:
+            raise BusinessError(
+                "偏差读模型存储未装配。",
+                status_code=503,
+                code="POLICY_PROJECTION_UNAVAILABLE",
+            )
+        return await self._snapshots.get()
 
     async def explain_deviation_analysis(
         self,
