@@ -324,6 +324,7 @@ class PolicyAuditCoordinator:
         report = await self.deviations()
         decision_facts: list[PolicyDecisionFact] = []
         seen: set[uuid.UUID] = set()
+        actual_roles_by_request: dict[uuid.UUID, tuple[str, ...]] = {}
         for row in report.rows:
             if row.request_id in seen:
                 continue
@@ -332,15 +333,23 @@ class PolicyAuditCoordinator:
             if record is None:
                 continue
             planned = [str(step["role"]) for step in record.output_chain or []]
-            actual = [role for role in planned if role not in row.missing]
-            actual.extend(row.extra)
+            actual: list[str] = []
+            actual_seen: set[str] = set()
+            for task in await self._approvals.list_tasks(request_id=row.request_id):
+                if task.status not in {"APPROVED", "REJECTED"}:
+                    continue
+                role = str(task.role)
+                if role not in actual_seen:
+                    actual_seen.add(role)
+                    actual.append(role)
+            actual_roles_by_request[row.request_id] = tuple(actual)
             decision_facts.append(
                 PolicyDecisionFact(
                     request_id=row.request_id,
                     policy_version=int(record.policy_version),
                     engine_version=str(record.engine_version),
                     planned_roles=tuple(planned),
-                    actual_roles=tuple(actual),
+                    actual_roles=actual_roles_by_request[row.request_id],
                     replay_compatibility=replay_compatibility(
                         str(record.engine_version)
                     ).value,
@@ -364,6 +373,7 @@ class PolicyAuditCoordinator:
             ],
             decision_facts,
             metrics={
+                "actual_evaluated_requests": report.actual_evaluated_requests,
                 "unanchored_requests": report.unanchored_requests,
                 "unknown_anchor_pairs": report.unknown_anchor_pairs,
                 "unverifiable_pairs": report.unverifiable_pairs,

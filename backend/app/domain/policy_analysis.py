@@ -176,7 +176,9 @@ def build_policy_deviation_analysis(
         alert_count=alert_count,
         info_count=info_count,
         deviation_count=len(deviations),
-        actual_evaluated_requests=len({fact.request_id for fact in deviations}),
+        actual_evaluated_requests=int(
+            extras.get("actual_evaluated_requests", len({fact.request_id for fact in deviations}))
+        ),
         unanchored_requests=int(extras.get("unanchored_requests", 0)),
         unknown_anchor_pairs=int(extras.get("unknown_anchor_pairs", 0)),
         unverifiable_pairs=int(extras.get("unverifiable_pairs", 0)),

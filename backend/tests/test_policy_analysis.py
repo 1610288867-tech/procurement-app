@@ -87,6 +87,14 @@ def test_zero_findings_do_not_claim_global_compliance() -> None:
     assert "不能把 0 条偏差解释为全局合规" in result.limitations
 
 
+def test_zero_findings_preserve_reported_evaluated_requests() -> None:
+    result = build_policy_deviation_analysis(
+        [], [], metrics={"actual_evaluated_requests": 5}
+    )
+
+    assert result.metrics.actual_evaluated_requests == 5
+
+
 def test_limitations_list_evidence_gaps_without_guessing() -> None:
     alert = _fact()
     other = PolicyDeviationFact(

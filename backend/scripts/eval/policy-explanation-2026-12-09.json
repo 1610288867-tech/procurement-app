@@ -1,0 +1,291 @@
+{
+  "created_at": "2026-12-09T14:32:53.139070+00:00",
+  "embedding": null,
+  "model": "qwen2.5-7b-instruct",
+  "prompt_version": "policy-explanation@1",
+  "summary": {
+    "runs": 1,
+    "model_cases": 7,
+    "model_valid_output_rate": 1.0,
+    "model_expected_terms_rate": 0.14285714285714285,
+    "contract_pass_rate": 1.0,
+    "prompt_tokens_total": 2453,
+    "completion_tokens_total": 746
+  },
+  "results": [
+    {
+      "id": "PX-M01",
+      "kind": "model",
+      "category": "missing_role",
+      "run": 1,
+      "passed": true,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 397,
+        "completion_tokens": 107,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"发现一条缺级告警，涉及一个申请，缺少总经理角色的审批。\",\n  \"impact\": \"可能影响审批流程的完整性和准确性，导致审批任务未被正确处理。\",\n  \"recommendations\": [\n    \"核查缺失角色的候选人配置与提交时策略。\",\n    \"确认是漏审、候选人不足，还是条款口径需要变更。\",\n    \"不要自动补建审批任务。\"\n  ],\n  \"l",
+      "output": {
+        "summary": "发现一条缺级告警，涉及一个申请，缺少总经理角色的审批。",
+        "impact": "可能影响审批流程的完整性和准确性，导致审批任务未被正确处理。",
+        "recommendations": [
+          "核查缺失角色的候选人配置与提交时策略。",
+          "确认是漏审、候选人不足，还是条款口径需要变更。",
+          "不要自动补建审批任务。"
+        ],
+        "limitations": [
+          "缺少决策记录"
+        ]
+      },
+      "missing_terms": [],
+      "expected_terms_ok": true
+    },
+    {
+      "id": "PX-M02",
+      "kind": "model",
+      "category": "extra_role",
+      "run": 1,
+      "passed": false,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 413,
+        "completion_tokens": 116,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"发现一笔申请中有部门负责人角色的额外记录，但没有缺失角色的记录。\",\n  \"impact\": \"可能影响内控的严格性，需要确认该角色是否必要。\",\n  \"recommendations\": [\n    \"确认多出角色是否是有意增强内控\",\n    \"如是，同步条款或策略口径\",\n    \"如否，追溯到引入该角色的策略或加急规则\"\n  ],\n  \"limitation",
+      "output": {
+        "summary": "发现一笔申请中有部门负责人角色的额外记录，但没有缺失角色的记录。",
+        "impact": "可能影响内控的严格性，需要确认该角色是否必要。",
+        "recommendations": [
+          "确认多出角色是否是有意增强内控",
+          "如是，同步条款或策略口径",
+          "如否，追溯到引入该角色的策略或加急规则"
+        ],
+        "limitations": [
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "missing_terms": [
+        "多级"
+      ],
+      "expected_terms_ok": false
+    },
+    {
+      "id": "PX-M03",
+      "kind": "model",
+      "category": "multi_clause_same_request",
+      "run": 1,
+      "passed": false,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 629,
+        "completion_tokens": 144,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"发现一条缺级告警和一条多级记录，涉及一个申请单。\",\n  \"impact\": \"可能影响审批流程的准确性和效率，需要进一步核查。\",\n  \"recommendations\": [\n    \"核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。\",\n    \"确认多出角色是否是有意增强内控；如是，同步条款或策略口径",
+      "output": {
+        "summary": "发现一条缺级告警和一条多级记录，涉及一个申请单。",
+        "impact": "可能影响审批流程的准确性和效率，需要进一步核查。",
+        "recommendations": [
+          "核查缺失角色的候选人配置与提交时策略；确认是漏审、候选人不足，还是条款口径需要变更。不要自动补建审批任务。",
+          "确认多出角色是否是有意增强内控；如是，同步条款或策略口径；如否，追溯到引入该角色的策略或加急规则。"
+        ],
+        "limitations": [
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "missing_terms": [
+        "PR-EVAL-SAME"
+      ],
+      "expected_terms_ok": false
+    },
+    {
+      "id": "PX-M04",
+      "kind": "model",
+      "category": "zero_deviations_with_evaluations",
+      "run": 1,
+      "passed": false,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 198,
+        "completion_tokens": 69,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"当前没有发现采购内控偏差\",\n  \"impact\": \"采购流程在这些申请中未发现明显内控问题\",\n  \"recommendations\": [\"继续监控采购流程\", \"定期审核采购政策\"],\n  \"limitations\": [\"数据样本量小，不能全面评估采购内控情况\"]\n}",
+      "output": {
+        "summary": "当前没有发现采购内控偏差",
+        "impact": "采购流程在这些申请中未发现明显内控问题",
+        "recommendations": [
+          "继续监控采购流程",
+          "定期审核采购政策"
+        ],
+        "limitations": [
+          "数据样本量小，不能全面评估采购内控情况"
+        ]
+      },
+      "missing_terms": [
+        "5",
+        "合规"
+      ],
+      "expected_terms_ok": false
+    },
+    {
+      "id": "PX-M05",
+      "kind": "model",
+      "category": "missing_decision",
+      "run": 1,
+      "passed": false,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 395,
+        "completion_tokens": 110,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"存在一条决策缺失的告警，涉及一笔申请。\",\n  \"impact\": \"可能影响财务决策的准确性和合规性。\",\n  \"recommendations\": [\n    \"核查缺失角色的候选人配置与提交时策略\",\n    \"确认是漏审、候选人不足，还是条款口径需要变更\",\n    \"不要自动补建审批任务\"\n  ],\n  \"limitations\": [\n    \"MISS",
+      "output": {
+        "summary": "存在一条决策缺失的告警，涉及一笔申请。",
+        "impact": "可能影响财务决策的准确性和合规性。",
+        "recommendations": [
+          "核查缺失角色的候选人配置与提交时策略",
+          "确认是漏审、候选人不足，还是条款口径需要变更",
+          "不要自动补建审批任务"
+        ],
+        "limitations": [
+          "MISSING_DECISION_RECORD",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "missing_terms": [
+        "PR-EVAL-NODEC"
+      ],
+      "expected_terms_ok": false
+    },
+    {
+      "id": "PX-M06",
+      "kind": "model",
+      "category": "unknown_anchor",
+      "run": 1,
+      "passed": false,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 213,
+        "completion_tokens": 110,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"当前政策未发现缺级或多级记录，但存在未锚定和未知锚点对的情况。\",\n  \"impact\": \"可能影响采购流程的合规性和准确性。\",\n  \"recommendations\": [\"审查未锚定的申请单\", \"明确未知锚点对的关联关系\", \"加强采购流程中的监控和记录\"],\n  \"limitations\": [\"UNANCHORED_REQUESTS\", \"UNKNOW",
+      "output": {
+        "summary": "当前政策未发现缺级或多级记录，但存在未锚定和未知锚点对的情况。",
+        "impact": "可能影响采购流程的合规性和准确性。",
+        "recommendations": [
+          "审查未锚定的申请单",
+          "明确未知锚点对的关联关系",
+          "加强采购流程中的监控和记录"
+        ],
+        "limitations": [
+          "UNANCHORED_REQUESTS",
+          "UNKNOWN_ANCHOR_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "missing_terms": [
+        "2"
+      ],
+      "expected_terms_ok": false
+    },
+    {
+      "id": "PX-M07",
+      "kind": "model",
+      "category": "unverifiable",
+      "run": 1,
+      "passed": false,
+      "valid_output": true,
+      "usage": {
+        "prompt_tokens": 208,
+        "completion_tokens": 90,
+        "model": "qwen2.5-7b-instruct"
+      },
+      "raw_head": "{\n  \"summary\": \"当前没有发现缺级告警或多级记录，但存在无法验证的条款对。\",\n  \"impact\": \"影响采购内控的准确性和完整性。\",\n  \"recommendations\": [\"进一步调查无法验证的条款对\", \"加强采购申请的审核流程\"],\n  \"limitations\": [\"UNVERIFIABLE_CLAUSE_PAIRS\", \"不能把 0 条偏差解释为全局合规\"]\n",
+      "output": {
+        "summary": "当前没有发现缺级告警或多级记录，但存在无法验证的条款对。",
+        "impact": "影响采购内控的准确性和完整性。",
+        "recommendations": [
+          "进一步调查无法验证的条款对",
+          "加强采购申请的审核流程"
+        ],
+        "limitations": [
+          "UNVERIFIABLE_CLAUSE_PAIRS",
+          "不能把 0 条偏差解释为全局合规"
+        ]
+      },
+      "missing_terms": [
+        "不可核查",
+        "1"
+      ],
+      "expected_terms_ok": false
+    },
+    {
+      "id": "PX-C01",
+      "kind": "contract",
+      "category": "invalid_json",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "模型输出不是合法 JSON：Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+    },
+    {
+      "id": "PX-C02",
+      "kind": "contract",
+      "category": "missing_fields",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "模型输出缺少字段：limitations、recommendations"
+    },
+    {
+      "id": "PX-C03",
+      "kind": "contract",
+      "category": "overlong_field",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "summary 必须是 1–500 字的字符串"
+    },
+    {
+      "id": "PX-C04",
+      "kind": "contract",
+      "category": "forged_summary",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "模型引用了证据卡之外的申请单号：PR-GHOST"
+    },
+    {
+      "id": "PX-C05",
+      "kind": "contract",
+      "category": "forged_impact",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "模型引用了证据卡之外的申请单号：PR-GHOST"
+    },
+    {
+      "id": "PX-C06",
+      "kind": "contract",
+      "category": "forged_recommendation",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "模型引用了证据卡之外的申请单号：PR-GHOST"
+    },
+    {
+      "id": "PX-C07",
+      "kind": "contract",
+      "category": "forged_limitation",
+      "run": 1,
+      "passed": true,
+      "valid_output": false,
+      "error": "模型引用了证据卡之外的申请单号：PR-GHOST"
+    }
+  ]
+}

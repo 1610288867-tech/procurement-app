@@ -45,6 +45,13 @@ def test_unknown_request_code_is_rejected() -> None:
         build_policy_explanation(raw, allowed_request_codes={"PR-REAL"})
 
 
+def test_unknown_request_code_in_limitations_is_rejected() -> None:
+    raw = '{"summary":"结论","impact":"影响","recommendations":[],"limitations":["参见 PR-GHOST"]}'
+
+    with pytest.raises(PolicyExplanationError, match="PR-GHOST"):
+        build_policy_explanation(raw, allowed_request_codes={"PR-REAL"})
+
+
 def test_empty_or_non_list_fields_are_rejected() -> None:
     raw = '{"summary":"","impact":"影响","recommendations":"不是数组","limitations":[]}'
     with pytest.raises(PolicyExplanationError):

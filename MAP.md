@@ -1,7 +1,7 @@
 # MAP · 当前环境与代码映射
 
 > 记录本机事实，不写启动教程；操作命令的唯一权威是 [RUNBOOK.md](RUNBOOK.md)。
-> 最后核实：2026-12-01（PowerShell 7 与 Docker 版本重新实测）
+> 最后核实：2026-12-09（Ollama 对话模型上下文复核）
 
 ## 一、位置关系
 
@@ -37,7 +37,7 @@
 | Docker Engine / Compose | 29.8.1 / 5.5.1；2026-12-01 实测 |
 | Python | 3.12，虚拟环境 `backend/.venv` |
 | PostgreSQL / pgvector | 16.15 / 0.8.6 |
-| Ollama | 0.40.3，项目模型目录 `.ollama/models` |
+| Ollama | 0.40.3，项目模型目录 `.ollama/models`；2026-12-09 对话模型标签 `qwen2.5-7b-instruct` 的清单参数为 `num_ctx=16384`（同一权重 blob 从 8192 重建，依据 `.tmp/qwen2.5-7b-instruct-16k.Modelfile`） |
 | 前端 | Node 运行环境；React/Vite/TS 版本以 `frontend/package.json` 与 lockfile 为准 |
 | 浏览器 | 验收脚本使用独立无窗口 Edge，不操作用户现有浏览器 |
 

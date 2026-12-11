@@ -23,13 +23,16 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from app.boundaries.http import policy as policy_boundary
 from app.database import SessionFactory
-from app.infrastructure.records.approval import ApprovalTaskRecord
+from app.infrastructure.records.agent_run import AgentRunRecord
+from app.infrastructure.records.approval import ApprovalFlowRecord, ApprovalTaskRecord
 from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.clause import ClauseRecord
+from app.infrastructure.records.knowledge import ChatMessageRecord, ChatSessionRecord
+from app.infrastructure.records.purchase import RequestEventRecord
 from app.infrastructure.repositories.clause_repo import ClauseRepository
 from tests.test_api_approvals import World, _submit
 from tests.test_api_approvals import world as _approvals_world  # noqa: F401
@@ -88,6 +91,11 @@ async def _tasks_of(request_id: str) -> list[Any]:
             .order_by(ApprovalTaskRecord.step_order)
         )
         return [row for row in rows.all()]
+
+
+async def _table_count(model: Any) -> int:
+    async with SessionFactory() as session:
+        return int(await session.scalar(select(func.count()).select_from(model)) or 0)
 
 
 async def _patch_policy(
@@ -348,6 +356,16 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
     assert analysis_rows[alert_key]["policy_version"] == 2
     assert "不能把 0 条偏差解释为全局合规" in analysis_body["limitations"]
 
+    write_models = (
+        ChatSessionRecord,
+        ChatMessageRecord,
+        AgentRunRecord,
+        ApprovalFlowRecord,
+        ApprovalTaskRecord,
+        RequestEventRecord,
+    )
+    counts_before = [await _table_count(model) for model in write_models]
+
     class FakeExplanationModel:
         name = "fake-policy-explainer"
 
@@ -374,3 +392,16 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
     assert explanation_body["model_name"] == "fake-policy-explainer"
     assert "缺级" in explanation_body["explanation"]["summary"]
     assert explanation_body["explanation"]["recommendations"] == ["核查 GM 候选人配置。"]
+    counts_after = [await _table_count(model) for model in write_models]
+    assert counts_after == counts_before
+
+
+async def test_explain_requires_configured_model(
+    admin_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(policy_boundary, "policy_chat_model", lambda: None)
+
+    response = await admin_client.post("/api/v1/admin/policy/deviations/explain")
+
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "POLICY_EXPLANATION_MODEL_UNAVAILABLE"

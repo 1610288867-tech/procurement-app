@@ -65,7 +65,12 @@ def build_policy_explanation(
     ):
         raise PolicyExplanationError("limitations 必须是不超过 300 字的字符串数组")
 
-    mentioned = set(re.findall(r"PR-[A-Z0-9-]+", f"{summary} {impact} {' '.join(recommendations)}"))
+    mentioned = set(
+        re.findall(
+            r"PR-[A-Z0-9-]+",
+            " ".join((summary, impact, *recommendations, *limitations)),
+        )
+    )
     unknown = sorted(mentioned - allowed_request_codes)
     if unknown:
         raise PolicyExplanationError(
