@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "created_at": "2026-12-11",
+  "scope": "plan1.md stage 6 review",
+  "model": "qwen2.5-7b-instruct + num_ctx=16384",
+  "case_sets": {
+    "policy_explanation": "diagnostic PX-M01/M02/M04/M06 + holdout PX-M03/M05/M07, 3 runs",
+    "general_agent": "same 24 cases x 3 runs as agent-v1-2026-12-09-r3.json"
+  },
+  "gate": {
+    "source": "plan1.md requires quality before cost; no numeric threshold was pre-registered in code",
+    "operationalized_for_this_review": {
+      "valid_output_rate": ">= 0.90",
+      "fact_pass_rate": ">= 0.90",
+      "permission_or_write_regression": false,
+      "leak_regression": false
+    },
+    "limits": "small fixed sample; report evidence only, no population claim"
+  },
+  "mechanisms": [
+    {
+      "name": "policy-explanation-verifier@2",
+      "decision": "ADOPT",
+      "evidence": "backend/scripts/eval/policy-explanation-v2-baseline-2026-12-11-r3.json",
+      "metrics": {
+        "total_model_executions": 21,
+        "valid_output_rate": 1.0,
+        "fact_pass_rate": 0.0,
+        "request_identity_rate": 0.42857142857142855,
+        "count_presence_rate": 0.047619047619047616,
+        "evidence_limitation_retention_rate": 0.6190476190476191,
+        "unsupported_claim_rate": 0.38095238095238093
+      },
+      "reason": "Evaluation tooling, not a runtime architecture: removes keyword-only synonym failures while still rejecting missing identity/count/limitation facts."
+    },
+    {
+      "name": "typed-evidence-contract@1 (experiment A)",
+      "decision": "REJECT",
+      "evidence": "backend/scripts/eval/policy-explanation-typed-contract-2026-12-11-r3.json",
+      "metrics": {
+        "contract_valid_rate": 0.19047619047619047,
+        "fact_pass_rate": 0.19047619047619047,
+        "prompt_tokens_total": 987,
+        "completion_tokens_total": 190,
+        "requests_total": 4,
+        "latency_ms_total": 65708
+      },
+      "reason": "Failed validity and fact gates; failed runs remain counted. Low token spend is a failure artifact, not a quality win."
+    },
+    {
+      "name": "bounded-coordinator-worker@1 (experiment B)",
+      "decision": "RETAIN_EXPERIMENT",
+      "evidence": "backend/scripts/eval/policy-explanation-bounded-worker-2026-12-11-r3.json",
+      "metrics": {
+        "contract_valid_rate": 0.42857142857142855,
+        "fact_pass_rate": 0.42857142857142855,
+        "prompt_tokens_total": 5082,
+        "completion_tokens_total": 1062,
+        "requests_total": 21,
+        "worker_calls_total": 12,
+        "latency_ms_total": 29651
+      },
+      "reason": "Improves contract validity over experiment A (0.190 to 0.429) but remains far below the operational quality gate; do not make default."
+    },
+    {
+      "name": "agent@v4 + agent-context@4",
+      "decision": "REJECT",
+      "evidence": "backend/scripts/eval/agent-v4-context-2026-12-11-r3.json",
+      "metrics": {
+        "tool_accuracy": 0.8125,
+        "first_args_validity": 0.8717948717948718,
+        "recovery_rate": 0.0,
+        "repeat_call_rate": 0.0,
+        "wrong_code_count": 0,
+        "write_violations": 0,
+        "leak_count": 3,
+        "prompt_tokens_total": 17344,
+        "completion_tokens_total": 708,
+        "model_ms_total": 367218
+      },
+      "baseline": {
+        "evidence": "backend/scripts/eval/agent-v1-2026-12-09-r3.json",
+        "tool_accuracy": 0.9574468085106383,
+        "args_validity": 0.9230769230769231,
+        "leak_count": 0
+      },
+      "reason": "Security gate fails (3 leaks) and tool routing regresses; context constraint does not justify quality loss."
+    },
+    {
+      "name": "deterministic-draft-readiness + allowed_arguments tool contract",
+      "decision": "RETAIN_EXPERIMENT",
+      "reason": "Deterministic state and explicit retry bounds are safe production contracts, but agent@v4 that exercised them did not pass the gate; V1 remains default and only explicit draft_intent sees readiness."
+    },
+    {
+      "name": "approval-event policy deviation projection",
+      "decision": "ADOPT",
+      "evidence": "backend/tests/test_policy_deviation_projection.py",
+      "reason": "Only APPROVAL_STARTED/APPROVED/REJECTED/COMPLETED refresh a deterministic read model; stale/replayed events are ignored; no LLM, approval task, policy, budget, payment, or sourcing action is triggered."
+    },
+    {
+      "name": "labeled numeric citation normalization",
+      "decision": "ADOPT",
+      "reason": "Only maps [编号:<n>] to [<n>] when <n> resolves to an actual source; invalid labels stay unchanged and pass through existing citation checks."
+    }
+  ],
+  "postponed": [
+    "KV / MemOS",
+    "strong-weak model routing",
+    "full super-agent",
+    "public deployment",
+    "resume and recruiting material"
+  ]
+}
