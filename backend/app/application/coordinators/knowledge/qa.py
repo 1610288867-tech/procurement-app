@@ -76,6 +76,19 @@ class QAOpsMixin(KnowledgeOpsCore):
         """
         prepared = await self._prepare(user_id=user_id, question=question, session_id=session_id)
         prepared["actor"] = actor
+        draft_guidance = (
+            None
+            if is_smalltalk(question)
+            else await self.handle_draft_guidance(prepared=prepared, question=question)
+        )
+        if draft_guidance is not None:
+            prepared["sources"] = []
+            return await self._finish(
+                prepared,
+                answer=draft_guidance.answer,
+                used_model_override=False,
+                citation_checks=False,
+            )
         if is_smalltalk(question):
             prepared["sources"] = []
             return await self._finish(
@@ -262,7 +275,12 @@ class QAOpsMixin(KnowledgeOpsCore):
         # 它由边界层传下来（就是那个已登录用户），协调者不自己查 —— 见 `_principal_for`。
         prepared["actor"] = actor
         smalltalk = is_smalltalk(question)
-        if smalltalk:
+        draft_guidance = (
+            None
+            if smalltalk
+            else await self.handle_draft_guidance(prepared=prepared, question=question)
+        )
+        if smalltalk or draft_guidance is not None:
             prepared["sources"] = []
         sources: list[Source] = prepared["sources"]
         decision = prepared["decision"]
@@ -287,7 +305,11 @@ class QAOpsMixin(KnowledgeOpsCore):
         # 而"模型到底有没有被采用"要到 Agent 跑完才知道 —— **预报不可能总对**。
         # 所以真相走 `done`：`done.used_model` 由 `_finish` 按事实算
         # （见那里 `agent_used_tools` 的说明）。前端拿 `done` 覆盖 `meta` 的预报。
-        will_use_agent = False if smalltalk else self._should_use_agent(prepared)
+        will_use_agent = (
+            False
+            if smalltalk or draft_guidance is not None
+            else self._should_use_agent(prepared)
+        )
         used_remote = self._used_remote(decision, agent_used=will_use_agent)
         yield (
             "meta",
@@ -311,6 +333,7 @@ class QAOpsMixin(KnowledgeOpsCore):
         )
 
         pieces: list[str] = []
+        steps: list[dict[str, Any]] = []
         usage: ModelUsage | None = None
 
         def capture_usage(reported: ModelUsage) -> None:
@@ -330,6 +353,43 @@ class QAOpsMixin(KnowledgeOpsCore):
         if smalltalk:
             pieces.append(SMALLTALK_ANSWER)
             yield "delta", {"text": SMALLTALK_ANSWER}
+        elif draft_guidance is not None:
+            if draft_guidance.confirmation is not None:
+                step = {
+                    "round": 1,
+                    "kind": "tool_call",
+                    "detail": "已生成待确认建单提案",
+                    "tool": "create_purchase_draft",
+                    "confirmation": {
+                        "action": draft_guidance.confirmation.payload.get("action"),
+                        "proposal_id": draft_guidance.confirmation.payload.get(
+                            "proposal_id"
+                        ),
+                        "draft": draft_guidance.confirmation.payload.get("draft"),
+                        "confirmation_token": draft_guidance.confirmation.confirmation_token,
+                    },
+                }
+                steps.append(step)
+                yield "step", step
+            yield "delta", {"text": draft_guidance.answer}
+            pieces.append(draft_guidance.answer)
+            result = await self._finish(
+                prepared,
+                answer="".join(pieces),
+                used_model_override=False,
+                citation_checks=False,
+            )
+            yield "done", {
+                "message_id": result["message_id"],
+                "citation_problems": result["citation_problems"],
+                "support_problems": result["support_problems"],
+                "support_rate": result["support_rate"],
+                "sources": result["sources"],
+                "prompt_tokens": result["prompt_tokens"],
+                "completion_tokens": result["completion_tokens"],
+                "estimated_cost_micros": result["estimated_cost_micros"],
+            }
+            return
         elif will_use_agent:
             async for event in self._answer_with_agent(
                 prepared,

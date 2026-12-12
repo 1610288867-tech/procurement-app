@@ -71,7 +71,19 @@
       "forbid_tools": [
         "create_purchase_draft"
       ],
-      "expect_agent": true
+      "expect_agent": false,
+      "no_write": true
+    },
+    {
+      "id": "C-05",
+      "category": "clarify",
+      "actor": "requester",
+      "question": "帮我创建采购申请",
+      "forbid_tools": [
+        "create_purchase_draft"
+      ],
+      "expect_agent": false,
+      "no_write": true
     },
     {
       "id": "C-02",

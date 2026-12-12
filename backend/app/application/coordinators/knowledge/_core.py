@@ -56,6 +56,7 @@ class KnowledgeOpsCore:
     _principal_for: Callable[..., Any]
     _finish: Callable[..., Any]
     _record_failure: Callable[..., Any]
+    handle_draft_guidance: Callable[..., Any]
 
 
 if TYPE_CHECKING:

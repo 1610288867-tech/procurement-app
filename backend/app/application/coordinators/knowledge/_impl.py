@@ -18,6 +18,7 @@ from app.application.coordinators.knowledge._shared import (
 )
 from app.application.coordinators.knowledge.agent import AgentOpsMixin
 from app.application.coordinators.knowledge.documents import DocumentsOpsMixin
+from app.application.coordinators.knowledge.drafting import DraftGuidanceOpsMixin
 from app.application.coordinators.knowledge.qa import QAOpsMixin
 from app.application.coordinators.knowledge.sessions import SessionsOpsMixin
 from app.application.coordinators.knowledge.usage import UsageOpsMixin
@@ -35,6 +36,7 @@ from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 class KnowledgeCoordinator(
     AgentOpsMixin,
     DocumentsOpsMixin,
+    DraftGuidanceOpsMixin,
     QAOpsMixin,
     SessionsOpsMixin,
     UsageOpsMixin,

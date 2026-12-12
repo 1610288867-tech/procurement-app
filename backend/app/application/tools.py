@@ -784,6 +784,35 @@ async def _prepare_write(
     )
 
 
+async def prepare_purchase_draft_proposal(
+    *,
+    actor: Principal,
+    purchase: PurchaseCoordinator,
+    title: str,
+    category_id: Any,
+    reason: str | None,
+    needed_on: str,
+    form_data: dict[str, Any],
+    items: list[dict[str, Any]],
+) -> ToolOutcome:
+    """确定性建单引导复用同一个两段式写工具预检。"""
+    spec = next(item for item in tool_specs() if item.name == "create_purchase_draft")
+    return await _prepare_write(
+        spec=spec,
+        cleaned={
+            "title": title,
+            "category_id": str(category_id),
+            "reason": reason,
+            "needed_on": needed_on,
+            "urgency": "NORMAL",
+            "form_data": form_data,
+            "items": items,
+        },
+        actor=actor,
+        purchase=purchase,
+    )
+
+
 def agent_used_tools(steps: list[dict[str, Any]] | None) -> bool:
     """这批 Agent 轨迹里**有没有真的调过工具**。
 

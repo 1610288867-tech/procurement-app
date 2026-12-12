@@ -196,6 +196,9 @@ class ChatSessionRecord(Base):
     #: 会话标题 = 第一个问题（截断）。不为它单开一个"起标题"的动作 ——
     #: 让用户先想标题再提问，是把系统的工作推给人。
     title: Mapped[str] = mapped_column(String(200), nullable=False)
+    #: 显式建单引导的持久化状态；只承接“选品类 → 逐项追问 → 待确认”。
+    #: 普通制度问答保持 NULL，不把闲聊问题误判成表单续答。
+    draft_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

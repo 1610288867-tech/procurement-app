@@ -499,6 +499,19 @@ class KnowledgeRepository:
     async def get_session(self, session_id: uuid.UUID) -> ChatSessionRecord | None:
         return await self.session.get(ChatSessionRecord, session_id)
 
+    async def update_draft_state(
+        self, *, session_id: uuid.UUID, state: dict[str, Any] | None
+    ) -> bool:
+        """更新同一会话的显式建单状态；普通问答不触碰该字段。"""
+        statement = (
+            update(ChatSessionRecord)
+            .where(ChatSessionRecord.id == session_id)
+            .values(draft_state=state)
+            .returning(ChatSessionRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        return (await self.session.execute(statement)).scalar_one_or_none() is not None
+
     async def list_sessions(self, *, user_id: uuid.UUID) -> list[ChatSessionRecord]:
         """**只列自己的会话**。不做"管理员能看所有人的问答"——
         问答内容里可能有业务信息，而"谁能看谁问过什么"是要单独设计的口径，
