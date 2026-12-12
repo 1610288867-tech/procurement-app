@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.enums import (
     FLOW_APPROVED,
+    FLOW_CANCELLED,
     FLOW_REJECTED,
     FLOW_RUNNING,
     MODE_ALL,
@@ -456,7 +457,7 @@ class ApprovalRepository:
         self, *, flow_id: uuid.UUID, status: str = FLOW_APPROVED, expected_step_order: int
     ) -> bool:
         """结束审批流。同样条件更新：只有"当前级还是那一级"才允许收尾。"""
-        if status not in {FLOW_APPROVED, FLOW_REJECTED}:
+        if status not in {FLOW_APPROVED, FLOW_REJECTED, FLOW_CANCELLED}:
             raise ValueError(f"complete_flow 不接受的状态：{status}")
         statement = (
             update(ApprovalFlowRecord)

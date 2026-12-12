@@ -279,8 +279,8 @@ async function main() {
     "标题在，说明在",
   );
   check(
-    !todoText.includes("401") && !todoText.includes("请求失败"),
-    "待办页没有报错（空列表也有明确的空状态文案）",
+    !todoText.includes("请求失败") && !todoText.includes("HTTP 401"),
+    "待办页没有报错（有数据或空列表都可渲染）",
     todoText.includes("现在没有需要您处理的申请") ? "显示空状态文案" : "有数据",
   );
   const todoShot = await shot("02-todo-list");
@@ -316,7 +316,7 @@ async function main() {
         version: created.version,
         // 金额 1000 元：跨过策略里 DEPT_HEAD 的阈值（100000 分），链路才是**两级**。
         // 一级链上验不出"未开始 ○"这一态（整条链只有当前那一级）。
-        items: [{ name: 'A4 复印纸', quantity: 1, unit_price_fen: 100000 }],
+        items: [{ name: 'A4 复印纸', quantity: 1, unit: '包', unit_price_fen: 100000 }],
       }),
     })).json();
     const submitted = await (await fetch('/api/v1/requests/' + created.id + '/submit', {
@@ -426,6 +426,19 @@ async function main() {
         button.click();
         return 'clicked';
       })()`);
+      await waitFor(
+        "!!document.querySelector('[role=dialog]')",
+        "批准确认弹窗渲染",
+        15000,
+      );
+      const confirmed = await evaluate(`(() => {
+        const dialog = document.querySelector('[role=dialog]');
+        const button = [].slice.call(dialog.querySelectorAll('button'))
+          .find((el) => el.textContent.trim() === '通过');
+        if (!button) return 'no-confirm';
+        button.click();
+        return 'confirmed';
+      })()`);
       await sleep(1500);
       const moved = await evaluate(`(async () => {
         const flow = await (await fetch('/api/v1/approvals/requests/${flowed.id}/flow')).json();
@@ -434,8 +447,8 @@ async function main() {
       })()`);
       check(
         clickResult === "clicked" && (moved.current > flowed.current || moved.status !== "RUNNING"),
-        "在页面上点「通过」→ 审批链真的往前走了",
-        `点击=${clickResult}，当前级 ${flowed.current} → ${moved.current}，已通过 ${moved.done} 条`,
+        "在页面上点「通过」并确认 → 审批链真的往前走了",
+        `点击=${clickResult} 确认=${confirmed}，当前级 ${flowed.current} → ${moved.current}，已通过 ${moved.done} 条`,
       );
 
       // 批准后：时间轴应当同时出现「已完成 ✓」与「未开始 ○」
@@ -706,12 +719,6 @@ async function main() {
 
     // 点"删除"会弹原生 confirm，**会挡住后续脚本** —— 所以一边自动接受，
     // 一边把它弹出的消息记下来（这是"有二次确认"的证据，而不是靠读代码声称）。
-    let dialogMessage = null;
-    page.on("Page.javascriptDialogOpening", (params) => {
-      dialogMessage = params.message;
-      void page.send("Page.handleJavaScriptDialog", { accept: true });
-    });
-
     const clickedDelete = await evaluate(`(() => {
       const rows = [].slice.call(document.querySelectorAll('[data-testid=attachment-list] li'));
       const target = rows.find((li) => li.innerText.indexOf('页面实测报价单.pdf') >= 0);
@@ -722,16 +729,29 @@ async function main() {
       button.click();
       return 'clicked';
     })()`);
+    await waitFor(
+      "!!document.querySelector('[role=dialog]')",
+      "附件删除确认弹窗渲染",
+      15000,
+    );
+    const confirmedDelete = await evaluate(`(() => {
+      const dialog = document.querySelector('[role=dialog]');
+      const button = [].slice.call(dialog.querySelectorAll('button'))
+        .find((b) => b.textContent.trim() === '删除');
+      if (!button) return 'no-confirm';
+      button.click();
+      return 'confirmed';
+    })()`);
     await sleep(1800);
     const listedAfter = await evaluate(`(() => {
       const el = document.querySelector('[data-testid=attachment-list]');
       return el ? el.innerText.replace(/\\s+/g, ' ').trim() : '';
     })()`);
     check(
-      clickedDelete === "clicked" && dialogMessage !== null,
-      "点「删除」会先弹二次确认（防误触；没有撤销入口的操作不能只点一下就消失）",
+      clickedDelete === "clicked" && confirmedDelete === "confirmed",
+      "点「删除」会打开二次确认弹窗，确认后才删除",
       clickedDelete === "clicked"
-        ? `对话框首行=「${String(dialogMessage).split("\n")[0].slice(0, 42)}」`
+        ? `确认结果=${confirmedDelete}`
         : `点击结果=${clickedDelete}`,
     );
     check(
@@ -823,7 +843,7 @@ async function main() {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           version: draft.version,
-          items: [{ name: '页面实测物资', spec: '整箱', quantity: 1, unit_price_fen: 90000 }],
+          items: [{ name: '页面实测物资', spec: '整箱', quantity: 1, unit: '箱', unit_price_fen: 90000 }],
         }),
       });
       const withItems = await items.json();
@@ -915,6 +935,25 @@ async function main() {
       return last;
     };
 
+    /** UI 里的危险动作现在都走 Radix 确认弹窗，不是原生 confirm。
+     *  这里封装“等弹窗出现 → 点弹窗内指定按钮”，避免第一击只打开弹窗。 */
+    const confirmDialogButton = async (buttonText, label) => {
+      await waitFor(
+        "!![].slice.call(document.querySelectorAll('button'))"
+          + `.filter((el) => el.textContent.trim() === ${JSON.stringify(buttonText)})[0]`,
+        `${label}确认弹窗渲染`,
+        15000,
+      );
+      return evaluate(`(() => {
+        const matches = [].slice.call(document.querySelectorAll('button'))
+          .filter((el) => el.textContent.trim() === ${JSON.stringify(buttonText)});
+        const button = matches[matches.length - 1];
+        if (!button) return 'no-confirm';
+        button.click();
+        return 'confirmed';
+      })()`);
+    };
+
     // ---------- 第 1 步：部门主管审批通过（页面上点「通过」） ----------
     // 提交人是部门负责人，第 10 级（`DEPT_MANAGER`）就轮到部门主管 —— 不是自审。
     await loginAs("dept-manager");
@@ -962,6 +1001,7 @@ async function main() {
       );
     }
     const approved = await evaluate(clickButton("通过"));
+    const approvedConfirm = await confirmDialogButton("通过", "批准");
     // ⚠️ **不要等"已通过"这几个字**：批准成功后组件会 `navigate` 离开任务详情页，
     // 那几个字只会出现一瞬间（既有 M6 用例的注释就警告过这一点，这里又踩了一次）。
     // 改成轮询**事实**：这张申请的主单状态变成 `SOURCING` 才算数 ——
@@ -969,8 +1009,8 @@ async function main() {
     const chainStatus = await pollStatus(chainId, "SOURCING");
     check(
       approved === "clicked" && chainStatus === "SOURCING",
-      "① 部门主管在页面上认领并点「通过」→ 主单进入 SOURCING（询价中）",
-      `认领=${claimed} 通过=${approved} 状态=${chainStatus}（任务=${todoTask.taskId.slice(0, 8)} 模式=${todoTask.mode}）`,
+      "① 部门主管在页面上认领并确认「通过」→ 主单进入 SOURCING（询价中）",
+      `认领=${claimed} 通过=${approved} 确认=${approvedConfirm} 状态=${chainStatus}（任务=${todoTask.taskId.slice(0, 8)} 模式=${todoTask.mode}）`,
     );
 
     // ---------- 第 2 步：采购登记报价 + 定标 ----------
@@ -979,9 +1019,11 @@ async function main() {
     await waitFor("document.body.innerText.indexOf('比价与定标')>=0", "比价卡片渲染");
 
     const supplierPicked = await evaluate(`(() => {
-      const select = document.querySelector('select');
+      const select = document.querySelector('[data-testid=quotation-supplier]');
       if (!select) return 'no-select';
-      const option = [].slice.call(select.options).filter((o) => o.value)[0];
+      if (select.options.length <= 1) return 'no-option';
+      select.selectedIndex = 1;
+      const option = select.selectedOptions[0];
       if (!option) return 'no-option';
       const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
       setter.call(select, option.value);
@@ -990,14 +1032,37 @@ async function main() {
     })()`);
     await fillField("[data-testid=quotation-amount]", 300);
     const quoted = await evaluate(clickButton("登记报价"));
-    await waitFor("document.body.innerText.indexOf('300.00')>=0", "报价出现在比价表里", 15000);
-    const awarded = await evaluate(clickButton("定标给它"));
+    try {
+      await waitFor("document.body.innerText.indexOf('300.00')>=0", "报价出现在比价表里", 15000);
+    } catch (error) {
+      const debug = await evaluate(`(() => {
+        const select = document.querySelector('[data-testid=quotation-supplier]');
+        const amount = document.querySelector('[data-testid=quotation-amount]');
+        const button = [].slice.call(document.querySelectorAll('button'))
+          .find((el) => el.textContent.trim() === '登记报价');
+        return {
+          supplier: select ? { value: select.value, options: select.options.length } : null,
+          amount: amount ? amount.value : null,
+          button: button ? { disabled: button.disabled } : null,
+          body: (document.querySelector('main') || document.body).innerText.replace(/\\s+/g, ' ').slice(0, 500),
+        };
+      })()`);
+      throw new Error(`${error.message}\n      表单现场：${JSON.stringify({ supplierPicked, quoted, debug })}`);
+    }
+    const awarded = await evaluate(clickButton("定标"));
+    await waitFor(
+      "!![].slice.call(document.querySelectorAll('button'))"
+        + ".filter((b) => b.textContent.trim() === '确认定标')[0]",
+      "定标理由弹窗渲染",
+    );
+    const confirmed = await evaluate(clickButton("确认定标"));
     const afterAward = await pollStatus(chainId, "AWARDED");
     check(
       supplierPicked !== "no-select" && quoted === "clicked" && awarded === "clicked"
+        && confirmed === "clicked"
         && afterAward === "AWARDED",
-      "② 采购在页面上登记报价（300 元）并定标 → 主单进入 AWARDED",
-      `供应商=${supplierPicked} 登记=${quoted} 定标=${awarded} 状态=${afterAward}`,
+      "② 采购在页面上登记报价（300 元），在供应商绑定弹窗中确认定标 → 主单进入 AWARDED",
+      `供应商=${supplierPicked} 登记=${quoted} 定标=${awarded} 确认=${confirmed} 状态=${afterAward}`,
     );
 
     // ---------- 第 3 步：下单 ----------
@@ -1055,8 +1120,8 @@ async function main() {
     check(true, "三单匹配差异页已截图（对比页三列 + 高亮）", mismatchShot);
 
     // 作废这张错票，重新按正确的金额登记 —— 走"录错了怎么办"这条真实路径
-    await evaluate(`(() => { window.confirm = () => true; window.prompt = () => '金额录错'; return 'ok'; })()`);
     const voided = await evaluate(clickButton("作废"));
+    const voidedConfirm = await confirmDialogButton("确认作废", "作废发票");
     await waitFor("document.body.innerText.indexOf('已作废')>=0", "作废状态渲染", 15000);
     await fillField("[data-testid=invoice-no]", `INV-PAGE-OK-${stamp}`);
     await fillField("[data-testid=invoice-amount]", 300);
@@ -1065,7 +1130,7 @@ async function main() {
     check(
       voided === "clicked" && reinvoiced === "clicked",
       "⑥ 错票在页面上作废（状态变「已作废」）→ 按正确金额重开 → 匹配通过",
-      `作废=${voided} 重开=${reinvoiced}`,
+      `作废=${voided} 确认=${voidedConfirm} 重开=${reinvoiced}`,
     );
     const passedShot = await shot("09-m10-match-passed");
     check(true, "三单匹配通过页已截图", passedShot);
@@ -1103,12 +1168,13 @@ async function main() {
         );
       }
       const clicked = await evaluate(clickButton("执行付款"));
+      const payConfirmed = await confirmDialogButton("确认付款", "执行付款");
       afterPay = await pollStatus(chainId, "PAID", attempt === 0 ? 12000 : 20000);
       const pageText = await evaluate(
         "(document.querySelector('main')||document.body).innerText.replace(/\\s+/g,' ')",
       );
       payEvidence.push(
-        `第${attempt + 1}次[按钮=${JSON.stringify(before)} 点击=${clicked} 状态=${afterPay}`
+          `第${attempt + 1}次[按钮=${JSON.stringify(before)} 点击=${clicked} 确认=${payConfirmed} 状态=${afterPay}`
           + ` 报错=${(pageText.match(/(三单匹配未通过|请求失败|已被处理)[^；。]{0,60}/) || ["无"])[0]}]`,
       );
       if (afterPay === "PAID") break;
@@ -1125,11 +1191,12 @@ async function main() {
     );
 
     const closed = await evaluate(clickButton("归档"));
+    const closeConfirm = await confirmDialogButton("归档", "归档");
     const afterClose = await pollStatus(chainId, "CLOSED");
     check(
       closed === "clicked" && afterClose === "CLOSED",
-      "⑧ 点「归档」→ 主单 CLOSED（终态）",
-      `点击=${closed} 状态=${afterClose}`,
+      "⑧ 点「归档」并确认 → 主单 CLOSED（终态）",
+      `点击=${closed} 确认=${closeConfirm} 状态=${afterClose}`,
     );
 
     // ---------- 收尾核对：预算三个数与两笔流水 ----------

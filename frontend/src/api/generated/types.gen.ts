@@ -614,6 +614,80 @@ export type AwardOut = {
 };
 
 /**
+ * BadCaseListOut
+ */
+export type BadCaseListOut = {
+    /**
+     * Items
+     */
+    items: Array<BadCaseOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * BadCaseOut
+ */
+export type BadCaseOut = {
+    /**
+     * Answer
+     */
+    answer: string;
+    /**
+     * Comment
+     */
+    comment: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * Question
+     */
+    question: string | null;
+    /**
+     * Rating
+     */
+    rating: -1 | 1;
+    /**
+     * Session Id
+     */
+    session_id: string;
+    /**
+     * Session Title
+     */
+    session_title: string;
+    /**
+     * Sources
+     */
+    sources: Array<{
+        [key: string]: unknown;
+    }> | null;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Used Model
+     */
+    used_model: boolean;
+};
+
+/**
  * Body_upload_attachment_api_v1_requests__request_id__attachments_post
  */
 export type BodyUploadAttachmentApiV1RequestsRequestIdAttachmentsPost = {
@@ -919,6 +993,42 @@ export type CategoryOut = {
      * Version
      */
     version: number;
+};
+
+/**
+ * ChatFeedbackIn
+ */
+export type ChatFeedbackIn = {
+    /**
+     * Comment
+     */
+    comment?: string | null;
+    /**
+     * Rating
+     */
+    rating: -1 | 1;
+};
+
+/**
+ * ChatFeedbackOut
+ */
+export type ChatFeedbackOut = {
+    /**
+     * Comment
+     */
+    comment: string | null;
+    /**
+     * Message Id
+     */
+    message_id: string;
+    /**
+     * Rating
+     */
+    rating: -1 | 1;
+    /**
+     * Updated At
+     */
+    updated_at: string;
 };
 
 /**
@@ -4349,6 +4459,44 @@ export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPol
 
 export type AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponse = AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponses[keyof AdminSimulateApprovalPolicyApiV1AdminCategoriesCategoryIdApprovalPolicySimulatePostResponses];
 
+export type AdminListBadCasesApiV1AdminChatBadCasesGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Session Id
+         */
+        session_id?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/admin/chat/bad-cases';
+};
+
+export type AdminListBadCasesApiV1AdminChatBadCasesGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminListBadCasesApiV1AdminChatBadCasesGetError = AdminListBadCasesApiV1AdminChatBadCasesGetErrors[keyof AdminListBadCasesApiV1AdminChatBadCasesGetErrors];
+
+export type AdminListBadCasesApiV1AdminChatBadCasesGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: BadCaseListOut;
+};
+
+export type AdminListBadCasesApiV1AdminChatBadCasesGetResponse = AdminListBadCasesApiV1AdminChatBadCasesGetResponses[keyof AdminListBadCasesApiV1AdminChatBadCasesGetResponses];
+
 export type ListClausesApiV1AdminClausesGetData = {
     body?: never;
     path?: never;
@@ -5393,6 +5541,40 @@ export type ConfirmDraftApiV1ChatConfirmDraftPostResponses = {
 };
 
 export type ConfirmDraftApiV1ChatConfirmDraftPostResponse = ConfirmDraftApiV1ChatConfirmDraftPostResponses[keyof ConfirmDraftApiV1ChatConfirmDraftPostResponses];
+
+export type SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostData = {
+    body: ChatFeedbackIn;
+    path: {
+        /**
+         * Message Id
+         */
+        message_id: string;
+    };
+    query?: never;
+    url: '/api/v1/chat/messages/{message_id}/feedback';
+};
+
+export type SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostErrors = {
+    /**
+     * 回答不存在、不是助手回答，或不属于当前账号
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostError = SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostErrors[keyof SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostErrors];
+
+export type SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: ChatFeedbackOut;
+};
+
+export type SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostResponse = SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostResponses[keyof SaveChatFeedbackApiV1ChatMessagesMessageIdFeedbackPostResponses];
 
 export type ListSessionsApiV1ChatSessionsGetData = {
     body?: never;

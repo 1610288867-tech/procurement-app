@@ -49,6 +49,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -287,5 +288,39 @@ class ChatMessageRecord(Base):
     #: 生成这条回答使用的 Prompt 版本（阶段 11）。用户消息为 NULL。
     prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ChatFeedbackRecord(Base):
+    """一个用户对一条回答的唯一有效反馈（H-008）。
+
+    `unique(message_id, user_id)` 是“一人一票”的数据库守卫；再次提交同一条
+    消息的反馈时由仓储做 upsert 覆盖，不生成第二行。`chat_feedback` 不自动
+    改 Prompt、不自动训练，也不进门禁，只作为人工复核前的坏例来源。
+    """
+
+    __tablename__ = "chat_feedback"
+    __table_args__ = (
+        CheckConstraint("rating IN (-1, 1)", name="ck_chat_feedback_rating_known"),
+        UniqueConstraint("message_id", "user_id", name="uq_chat_feedback_once"),
+        Index("ix_chat_feedback_rating_created", "rating", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    message_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    rating: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

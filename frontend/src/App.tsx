@@ -284,6 +284,9 @@ function Sidebar() {
                 <NavItem to="/admin/audit" icon="shield">
                   审计日志
                 </NavItem>
+                <NavItem to="/admin/chat-bad-cases" icon="doc">
+                  坏例池
+                </NavItem>
               </>
             )}
           </>
@@ -381,6 +384,11 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   {
     match: /^\/admin\/audit$/,
     label: "审计日志",
+    parent: { label: "系统管理", to: "/" },
+  },
+  {
+    match: /^\/admin\/chat-bad-cases$/,
+    label: "坏例池",
     parent: { label: "系统管理", to: "/" },
   },
   {

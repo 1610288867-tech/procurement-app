@@ -301,6 +301,39 @@ class MessageOut(BaseModel):
     created_at: str
 
 
+class ChatFeedbackIn(BaseModel):
+    rating: Literal[-1, 1]
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+class ChatFeedbackOut(BaseModel):
+    message_id: str
+    rating: Literal[-1, 1]
+    comment: str | None
+    updated_at: str
+
+
+class BadCaseOut(BaseModel):
+    message_id: str
+    session_id: str
+    session_title: str
+    question: str | None
+    answer: str
+    sources: list[dict[str, Any]] | None
+    rating: Literal[-1, 1]
+    comment: str | None
+    used_model: bool
+    created_at: str
+    updated_at: str
+
+
+class BadCaseListOut(BaseModel):
+    items: list[BadCaseOut]
+    total: int
+    limit: int
+    offset: int
+
+
 class DocOut(BaseModel):
     id: str
     source_key: str
@@ -662,6 +695,48 @@ async def session_messages(
         user_id=user.id, session_id=session_id
     )
     return [MessageOut.model_validate(row) for row in rows]
+
+
+@router.post(
+    "/api/v1/chat/messages/{message_id}/feedback",
+    response_model=ChatFeedbackOut,
+    status_code=201,
+    summary="评价自己的助手回答（H-008）",
+    responses={
+        404: {"description": "回答不存在、不是助手回答，或不属于当前账号"},
+    },
+)
+async def save_chat_feedback(
+    message_id: uuid.UUID,
+    payload: ChatFeedbackIn,
+    user: CurrentUser,
+    session: SessionDep,
+) -> ChatFeedbackOut:
+    result = await knowledge_coordinator(session).save_feedback(
+        user_id=user.id,
+        message_id=message_id,
+        rating=payload.rating,
+        comment=payload.comment,
+    )
+    return ChatFeedbackOut.model_validate(result)
+
+
+@router.get(
+    "/api/v1/admin/chat/bad-cases",
+    response_model=BadCaseListOut,
+    summary="管理端坏例池（H-008）",
+    dependencies=[Depends(require_roles(ROLE_ADMIN))],
+)
+async def admin_list_bad_cases(
+    session: SessionDep,
+    session_id: uuid.UUID | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> BadCaseListOut:
+    rows = await knowledge_coordinator(session).list_bad_cases(
+        session_id=session_id, limit=limit, offset=offset
+    )
+    return BadCaseListOut.model_validate(rows)
 
 
 # ------------------------------------------------------------------ 知识库管理（管理员）

@@ -25,7 +25,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
-import type { QueueItem } from "../api/fulfillment";
+import type { QueueItem, Quotation } from "../api/fulfillment";
 import {
   useAddInvoice,
   useAddQuotation,
@@ -55,6 +55,7 @@ import {
   Button,
   Card,
   Cell,
+  Dialog,
   EmptyState,
   ErrorNote,
   Field,
@@ -328,7 +329,12 @@ function RequestFulfillment({
       )}
 
       {order.data && match.data && (
-        <MatchPanel requestId={requestId} version={version} canPay={hasAny(roles, ["FINANCE"])} />
+        <MatchPanel
+          requestId={requestId}
+          version={version}
+          canPay={hasAny(roles, ["FINANCE"])}
+          status={status}
+        />
       )}
 
       {match.data && (status === "INVOICED" || payments.data?.length) && (
@@ -396,7 +402,7 @@ function ChainProgress({ status }: { status: string }) {
 
 // ------------------------------------------------------------------ 比价与定标
 
-function ComparePanel({
+export function ComparePanel({
   requestId,
   version,
   canAward,
@@ -413,6 +419,7 @@ function ComparePanel({
   const [supplierId, setSupplierId] = useState("");
   const [amountYuan, setAmountYuan] = useState("");
   const [validUntil, setValidUntil] = useState("");
+  const [awardTarget, setAwardTarget] = useState<Quotation | null>(null);
   const [awardReason, setAwardReason] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -499,30 +506,91 @@ function ComparePanel({
                       <Button
                         size="sm"
                         disabled={award.isPending}
-                        onClick={() =>
-                          award.mutate(
-                            {
-                              supplier_id: quotation.supplier_id,
-                              version,
-                              selection_reason: awardReason.trim() || null,
-                              idempotencyKey: awardKey,
-                            },
-                            // 失败之后换键：下一次点击是新的一次动作，
-                            // 不能带着上一次失败那条请求的键（那会撞 409「同键不同载荷」）
-                            {
-                              onError: rotateAwardKey,
-                              onSuccess: () => setAwardReason(""),
-                            },
-                          )
-                        }
+                        onClick={() => {
+                          setAwardReason("");
+                          setAwardTarget(quotation);
+                        }}
                       >
-                        定标给它
+                        定标
                       </Button>
                     )}
                   </Cell>
                 </Row>
               ))}
             </Table>
+          )}
+
+          {/* 理由必须绑定这一行的供应商：弹窗只承载“这一次定标”，不用全局输入。 */}
+          {awardTarget && (
+            <Dialog
+              open
+              onOpenChange={(next) => {
+                if (!next && award.isPending) return;
+                setAwardTarget(null);
+                setAwardReason("");
+              }}
+              title={`定标给${awardTarget.supplier_name}？`}
+              description={
+                <>
+                  <p>供应商：{awardTarget.supplier_name}</p>
+                  <p className="font-mono text-xs">{awardTarget.supplier_id}</p>
+                </>
+              }
+              footer={
+                <>
+                  <Button
+                    variant="ghost"
+                    disabled={award.isPending}
+                    onClick={() => {
+                      setAwardTarget(null);
+                      setAwardReason("");
+                    }}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    loading={award.isPending}
+                    disabled={award.isPending}
+                    onClick={() =>
+                      award.mutate(
+                        {
+                          supplier_id: awardTarget.supplier_id,
+                          version,
+                          selection_reason: awardReason.trim() || null,
+                          idempotencyKey: awardKey,
+                        },
+                        // 失败之后换键：下一次点击是新的一次动作，
+                        // 不能带着上一次失败那条请求的键（那会撞 409「同键不同载荷」）
+                        {
+                          onError: rotateAwardKey,
+                          onSuccess: () => {
+                            setAwardTarget(null);
+                            setAwardReason("");
+                          },
+                        },
+                      )
+                    }
+                  >
+                    {award.isPending ? "提交中…" : "确认定标"}
+                  </Button>
+                </>
+              }
+            >
+              <Field
+                label="定标理由"
+                hint="高于最低有效单价时必填；最低价可以留空"
+              >
+                <textarea
+                  rows={3}
+                  maxLength={2000}
+                  value={awardReason}
+                  onChange={(event) => setAwardReason(event.target.value)}
+                  placeholder="例如：交付周期与质保更符合需求"
+                  className="w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                />
+              </Field>
+              {award.isError && <ErrorNote error={award.error} />}
+            </Dialog>
           )}
 
           {/* `problems` 是**当前还差什么**，不是错误 —— 所以用提示条而不是红框 */}
@@ -546,9 +614,10 @@ function ComparePanel({
           )}
 
           {canAward && (
-            <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-5">
+            <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-4">
               <Field label="供应商">
                 <Select
+                  data-testid="quotation-supplier"
                   value={supplierId}
                   onChange={(event) => setSupplierId(event.target.value)}
                 >
@@ -576,14 +645,6 @@ function ComparePanel({
                   onChange={(event) => setValidUntil(event.target.value)}
                 />
               </Field>
-              <Field label="定标理由" hint="高于最低有效单价时必填">
-                <Input
-                  value={awardReason}
-                  onChange={(event) => setAwardReason(event.target.value)}
-                  maxLength={2000}
-                  placeholder="例如：交付周期与质保更符合需求"
-                />
-              </Field>
               <div className="flex items-end">
                 <Button
                   onClick={submitQuotation}
@@ -594,7 +655,7 @@ function ComparePanel({
                 </Button>
               </div>
               {localError && (
-                <p className="text-sm text-danger sm:col-span-4">{localError}</p>
+                <p className="text-sm text-danger sm:col-span-3">{localError}</p>
               )}
             </div>
           )}
@@ -1022,14 +1083,16 @@ function InvoicePanel({
 
 // ------------------------------------------------------------------ 三单匹配
 
-function MatchPanel({
+export function MatchPanel({
   requestId,
   version,
   canPay,
+  status,
 }: {
   requestId: string;
   version: number;
   canPay: boolean;
+  status: string;
 }) {
   const match = useMatch(requestId);
 
@@ -1104,7 +1167,7 @@ function MatchPanel({
             </Row>
           </Table>
 
-          {match.data.passed ? (
+          {match.data.passed && status === "INVOICED" ? (
             <div className="mt-3">
               <HintNote>
                 ✅ 三单匹配通过 —— 可以执行付款（付款那一刻会**再算一次**，

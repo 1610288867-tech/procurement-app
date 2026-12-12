@@ -81,6 +81,64 @@ class SessionsOpsMixin(KnowledgeOpsCore):
             for message in messages
         ]
 
+    async def save_feedback(
+        self,
+        *,
+        user_id: uuid.UUID,
+        message_id: uuid.UUID,
+        rating: int,
+        comment: str | None,
+    ) -> dict[str, Any]:
+        """写入当前用户对自己可见回答的唯一有效反馈（H-008）。"""
+        message = await self._knowledge.visible_assistant_message(
+            message_id=message_id, user_id=user_id
+        )
+        if message is None:
+            raise NotFoundError("回答不存在，或不属于当前账号")
+        record = await self._knowledge.upsert_feedback(
+            message_id=message.id,
+            user_id=user_id,
+            rating=rating,
+            comment=(comment or "").strip() or None,
+        )
+        await self._uow.commit()
+        return {
+            "message_id": str(message.id),
+            "rating": record.rating,
+            "comment": record.comment,
+            "updated_at": record.updated_at.isoformat(),
+        }
+
+    async def list_bad_cases(
+        self,
+        *,
+        session_id: uuid.UUID | None = None,
+        limit: int,
+        offset: int,
+    ) -> dict[str, Any]:
+        """管理端坏例池只读视图；导出草稿仍由专门脚本另做。"""
+        rows, total = await self._knowledge.list_bad_cases(
+            session_id=session_id, limit=limit, offset=offset
+        )
+        items = []
+        for feedback, answer, chat, question in rows:
+            items.append(
+                {
+                    "message_id": str(answer.id),
+                    "session_id": str(chat.id),
+                    "session_title": chat.title,
+                    "question": question,
+                    "answer": answer.content,
+                    "sources": answer.sources,
+                    "rating": feedback.rating,
+                    "comment": feedback.comment,
+                    "used_model": answer.used_model,
+                    "created_at": feedback.created_at.isoformat(),
+                    "updated_at": feedback.updated_at.isoformat(),
+                }
+            )
+        return {"items": items, "total": total, "limit": limit, "offset": offset}
+
     # ------------------------------------------------------------------ 提问（核心）
 
     async def _ensure_session(

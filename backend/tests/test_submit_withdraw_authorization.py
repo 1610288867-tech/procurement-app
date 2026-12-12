@@ -156,3 +156,31 @@ async def test_owner_withdraw_releases_reservation(rejection_world) -> None:
 
     after_budgets = (await _snapshot())["budgets"]
     assert after_budgets == before_budgets  # 预留精确释放回提交前基线（含流水对冲）
+
+
+async def test_owner_withdraw_cancels_open_approval(rejection_world) -> None:
+    world = rejection_world
+    request_id, version, _ = await _create_draft_with_item(world)
+    submitted = await _submit(world.requester, request_id, version)
+    assert submitted.status_code == 200, submitted.text
+
+    withdrawn = await _withdraw(world.requester, request_id, submitted.json()["version"])
+    assert withdrawn.status_code == 200, withdrawn.text
+    assert withdrawn.json()["status"] == "WITHDRAWN"
+
+    async with SessionFactory() as session:
+        flow_status = await session.scalar(
+            text("select status from approval_flows where request_id = :rid"),
+            {"rid": request_id},
+        )
+        assert flow_status == "CANCELLED"
+        pending_tasks = await session.scalar(
+            text("select count(*) from approval_tasks where request_id = :rid and status = 'PENDING'"),
+            {"rid": request_id},
+        )
+        assert pending_tasks == 0
+
+    tracking = await world.requester.get(f"/api/v1/requests/{request_id}/tracking")
+    assert tracking.status_code == 200, tracking.text
+    overall = tracking.json()["stages"][0]
+    assert overall["state"] == "异常阻塞"

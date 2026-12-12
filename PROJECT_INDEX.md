@@ -46,6 +46,7 @@
 | 接口清单与认证摘要 | [docs/api/README.md](docs/api/README.md)；实际契约可由 OpenAPI 复核 |
 | 契约生成、漂移门禁与关键接口样例 | [docs/api/契约样例.md](docs/api/契约样例.md)；命令在 RUNBOOK 2.6 |
 | AI 评测方法、门禁与指标 | [docs/AI-评测baseline.md](docs/AI-评测baseline.md) |
+| 真实业务场景验收与坏例闭环 | [docs/验收/2026-12-12-真实业务验收.md](docs/验收/2026-12-12-真实业务验收.md) |
 | AI 与既有工作的关系 | [docs/ai/先例与定位.md](docs/ai/先例与定位.md) |
 | 按岗位准备面试与简历 | [docs/interview/面试与简历.md](docs/interview/面试与简历.md)；完整题库和旧 JD 分析在 history |
 | 焦点环人工走查 | [docs/焦点环人工走查清单.md](docs/焦点环人工走查清单.md)；CDP 日期报告在 history |

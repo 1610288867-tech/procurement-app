@@ -45,7 +45,9 @@ from app.domain.approval_engine import (
 from app.domain.decision import DECISION_ENGINE_VERSION, decision_output
 from app.domain.enums import (
     FLOW_APPROVED,
+    FLOW_CANCELLED,
     FLOW_REJECTED,
+    FLOW_RUNNING,
     MODE_ALL,
     MODE_SINGLE,
     TASK_APPROVED,
@@ -707,6 +709,22 @@ class ApprovalCoordinator:
             "request_status": RequestStatus.REJECTED.value,
             "comment": reason,
         }
+
+    async def cancel_open_flow(self, *, request_id: uuid.UUID) -> None:
+        """撤回时终止仍打开的审批链；调用方负责与主单状态同一事务提交。
+
+        不删除任务：已认领/已决定的历史保留，只有 `PENDING` 任务变成
+        `CANCELLED`，避免它们继续挂在前一级审批人的待办里。
+        """
+        flow = await self._approvals.get_flow(request_id)
+        if flow is None or flow.status != FLOW_RUNNING:
+            return
+        await self._approvals.cancel_pending_tasks(flow_id=flow.id)
+        await self._approvals.complete_flow(
+            flow_id=flow.id,
+            status=FLOW_CANCELLED,
+            expected_step_order=flow.current_step_order,
+        )
 
     # ================================================================ 内部
 

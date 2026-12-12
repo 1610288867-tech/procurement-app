@@ -47,6 +47,7 @@ from app.infrastructure.records.knowledge import (
     DOC_READY,
     ROLE_ASSISTANT,
     ROLE_USER,
+    ChatFeedbackRecord,
     ChatMessageRecord,
     ChatSessionRecord,
     KnowledgeChunkRecord,
@@ -613,6 +614,100 @@ class KnowledgeRepository:
             .order_by(ChatMessageRecord.seq)
         )
         return list((await self.session.scalars(statement)).all())
+
+    async def visible_assistant_message(
+        self, *, message_id: uuid.UUID, user_id: uuid.UUID
+    ) -> ChatMessageRecord | None:
+        """只返回当前用户会话中的助手回答；其他消息一律视同不存在。"""
+        statement = (
+            select(ChatMessageRecord)
+            .join(
+                ChatSessionRecord,
+                ChatSessionRecord.id == ChatMessageRecord.session_id,
+            )
+            .where(
+                ChatMessageRecord.id == message_id,
+                ChatMessageRecord.role == ROLE_ASSISTANT,
+                ChatSessionRecord.user_id == user_id,
+            )
+        )
+        return (await self.session.scalars(statement)).one_or_none()
+
+    async def upsert_feedback(
+        self,
+        *,
+        message_id: uuid.UUID,
+        user_id: uuid.UUID,
+        rating: int,
+        comment: str | None,
+    ) -> ChatFeedbackRecord:
+        """写同一用户对同一回答的唯一有效反馈；重复评价是覆盖。"""
+        statement = select(ChatFeedbackRecord).where(
+            ChatFeedbackRecord.message_id == message_id,
+            ChatFeedbackRecord.user_id == user_id,
+        )
+        record = (await self.session.scalars(statement)).one_or_none()
+        if record is None:
+            record = ChatFeedbackRecord(
+                message_id=message_id,
+                user_id=user_id,
+                rating=rating,
+                comment=comment,
+            )
+            self.session.add(record)
+        else:
+            record.rating = rating
+            record.comment = comment
+            record.updated_at = datetime.now(UTC)
+        await self.session.flush()
+        return record
+
+    async def list_bad_cases(
+        self,
+        *,
+        session_id: uuid.UUID | None = None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[tuple[Any, ChatMessageRecord, ChatSessionRecord, str]], int]:
+        """管理端坏例池：只列差评，按更新时间倒序。"""
+        question = aliased(ChatMessageRecord)
+        conditions = [ChatFeedbackRecord.rating == -1]
+        if session_id is not None:
+            conditions.append(ChatMessageRecord.session_id == session_id)
+        base = (
+            select(
+                ChatFeedbackRecord,
+                ChatMessageRecord,
+                ChatSessionRecord,
+                question.content,
+            )
+            .join(
+                ChatMessageRecord,
+                ChatMessageRecord.id == ChatFeedbackRecord.message_id,
+            )
+            .join(
+                ChatSessionRecord,
+                ChatSessionRecord.id == ChatMessageRecord.session_id,
+            )
+            .outerjoin(
+                question,
+                and_(
+                    question.session_id == ChatMessageRecord.session_id,
+                    question.seq == ChatMessageRecord.seq - 1,
+                    question.role == ROLE_USER,
+                ),
+            )
+            .where(*conditions)
+        )
+        total_statement = select(func.count()).select_from(base.subquery())
+        total = int((await self.session.scalars(total_statement)).one())
+        rows_statement = (
+            base.order_by(ChatFeedbackRecord.updated_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        rows = (await self.session.execute(rows_statement)).all()
+        return [tuple(row) for row in rows], total
 
     # ------------------------------------------------------------------ 运维
 

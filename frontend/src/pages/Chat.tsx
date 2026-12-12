@@ -130,6 +130,7 @@ type StreamEvent =
       //: 与 `meta` 的预报可能不同 —— 页面以这里为准（见 `parseFrame` 里那段说明）。
       used_model?: boolean;
       reason?: string;
+      message_id?: string;
     }
   | { kind: "error"; message: string };
 
@@ -141,6 +142,7 @@ type Turn = {
   meta: ChatMeta | null;
   /** 只有 `done` 才算 `done`；流断了是 `error`；用户主动停的是 `stopped`。 */
   status: "streaming" | "done" | "error" | "stopped";
+  messageId: string | null;
   error: Error | null;
   /** Agent 执行步骤（走 Agent 时才有）。保留完整列表，用户要知道"它到底查了哪些东西"。 */
   steps: AgentStep[];
@@ -218,7 +220,16 @@ export default function Chat() {
     nextSeq.current += 1;
     setTurns((prev) => [
       ...prev,
-      { seq, question, answer: "", meta: null, status: "streaming", error: null, steps: [] },
+      {
+        seq,
+        question,
+        answer: "",
+        meta: null,
+        status: "streaming",
+        error: null,
+        steps: [],
+        messageId: null,
+      },
     ]);
     setDraft("");
     setStreaming(true);
@@ -252,6 +263,7 @@ export default function Chat() {
               : {
                   ...turn,
                   status: "done",
+                  messageId: final.message_id ?? turn.messageId,
                   // ⚠️ 用 `done` 的事实覆盖 `meta` 的预报（实测踩到）：
                   // Agent 一个工具都没调时，后端退回本地兜底话术，`meta` 报的"用了模型"是错的。
                   meta: turn.meta
@@ -586,15 +598,26 @@ function HistoryStream({ sessionId }: { sessionId: string }) {
 
   // 成对取出（USER 提问 + ASSISTANT 回答）。后端按 `seq` 正序返回，
   // 所以这里只做一次线性配对，不排序 —— 排序会把"服务端的顺序"这件事藏起来。
-  const pairs: { question: string; answer: string | null; meta: ChatMeta | null }[] = [];
+  const pairs: {
+    question: string;
+    answer: string | null;
+    answerId: string | null;
+    meta: ChatMeta | null;
+  }[] = [];
   for (const message of query.data ?? []) {
     if (message.role === "USER") {
-      pairs.push({ question: message.content, answer: null, meta: null });
+      pairs.push({
+        question: message.content,
+        answer: null,
+        answerId: null,
+        meta: null,
+      });
     } else {
       const current = pairs[pairs.length - 1];
       // 没有对应的提问就不配对（数据异常时宁可少显示一轮，也不要自己编一个提问出来）
       if (!current) continue;
       current.answer = message.content;
+      current.answerId = message.id;
       current.meta = {
         session_id: sessionId,
         sources: asRecords(message.sources ?? []).map(readSource),
@@ -653,6 +676,9 @@ function HistoryStream({ sessionId }: { sessionId: string }) {
                 {pair.meta && !pair.meta.used_model && (
                   <p className="mt-1.5 text-xs text-muted">{pair.meta.reason}</p>
                 )}
+                {pair.answerId && (
+                  <MessageFeedback messageId={pair.answerId} />
+                )}
               </>
             )}
           </div>
@@ -660,6 +686,51 @@ function HistoryStream({ sessionId }: { sessionId: string }) {
       ))}
       {/* 历史与新一轮之间的一条淡分隔：语义是"以上是以前的对话"。 */}
       <div className="mb-5 border-t border-dashed border-line" aria-hidden="true" />
+    </div>
+  );
+}
+
+function MessageFeedback({ messageId }: { messageId: string }) {
+  const [pending, setPending] = useState(false);
+  const [saved, setSaved] = useState<-1 | 1 | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(rating: -1 | 1) {
+    setPending(true);
+    setError(null);
+    try {
+      await saveFeedback(messageId, { rating });
+      setSaved(rating);
+    } catch (caught) {
+      setError(toError(caught).message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 flex items-center gap-2" data-testid="chat-feedback">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={pending}
+        onClick={() => void submit(-1)}
+      >
+        有问题
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={pending}
+        onClick={() => void submit(1)}
+      >
+        有帮助
+      </Button>
+      {saved === -1 && <span className="text-xs text-warning">已记为坏例候选</span>}
+      {saved === 1 && <span className="text-xs text-muted">已记录好评</span>}
+      {error && <span className="text-xs text-danger">{error}</span>}
     </div>
   );
 }
@@ -747,6 +818,10 @@ function TurnView({
             sources={sources}
             testId={isLatest ? "chat-sources" : "chat-sources-history"}
           />
+        )}
+
+        {isLatest && turn.status === "done" && turn.messageId && (
+          <MessageFeedback messageId={turn.messageId} />
         )}
 
         {!refused && turn.status === "done" && sources.length === 0 && (
@@ -1047,13 +1122,26 @@ function listMessages(sessionId: string): Promise<ChatMessage[]> {
   return request<ChatMessage[]>("/api/v1/chat/sessions/" + sessionId + "/messages");
 }
 
+type ChatFeedback = { rating: -1 | 1; comment?: string | null };
+
+function saveFeedback(messageId: string, body: ChatFeedback): Promise<unknown> {
+  return request(`/api/v1/chat/messages/${messageId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 type StreamHandlers = {
   onMeta: (meta: ChatMeta) => void;
   onDelta: (text: string) => void;
   onStep?: (step: AgentStep) => void;
   /** 收尾。参数是 `done` 事件里的**事实**（可能缺省）。
    *  调用方应当用它覆盖 `meta.used_model`，否则徽标会与正文矛盾。 */
-  onDone: (final: { used_model?: boolean; reason?: string }) => void;
+  onDone: (final: {
+    used_model?: boolean;
+    reason?: string;
+    message_id?: string;
+  }) => void;
   onError: (message: string) => void;
 };
 
@@ -1141,7 +1229,11 @@ async function streamAnswer(
     else if (event.kind === "done") {
       // ⚠️ `done` 不只是"可以收尾了"，它必须回调出去 —— 否则页面永远停在"正在回答…"。
       closed = true;
-      handlers.onDone({ used_model: event.used_model, reason: event.reason });
+      handlers.onDone({
+        used_model: event.used_model,
+        reason: event.reason,
+        message_id: event.message_id,
+      });
     } else {
       closed = true;
       handlers.onError(event.message);
@@ -1265,6 +1357,7 @@ function parseFrame(frame: SseFrame): StreamEvent | null {
       kind: "done",
       used_model: typeof record.used_model === "boolean" ? record.used_model : undefined,
       reason: readText(record.reason) || undefined,
+      message_id: readText(record.message_id) || undefined,
     };
   }
   if (frame.event === "error") {

@@ -34,6 +34,7 @@ const AdminPolicyCoverage = lazy(() => import("./pages/admin/PolicyCoverage"));
 const AdminDecisionWorkbench = lazy(() => import("./pages/admin/DecisionWorkbench"));
 const AdminAgentRuns = lazy(() => import("./pages/admin/AgentRuns"));
 const AdminAuditLog = lazy(() => import("./pages/admin/AuditLog"));
+const AdminChatBadCases = lazy(() => import("./pages/admin/ChatBadCases"));
 const AdminSupplierPerformance = lazy(() => import("./pages/admin/SupplierPerformance"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -217,6 +218,15 @@ export default function AppRoutes() {
         element={
           <RequireAuth roles={["ADMIN"]}>
             <AdminAuditLog />
+          </RequireAuth>
+        }
+      />
+      {/* 坏例池（H-008）：仅管理员。用户评价内容里可能含业务提问原文。 */}
+      <Route
+        path="/admin/chat-bad-cases"
+        element={
+          <RequireAuth roles={["ADMIN"]}>
+            <AdminChatBadCases />
           </RequireAuth>
         }
       />

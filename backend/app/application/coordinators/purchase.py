@@ -928,6 +928,10 @@ class PurchaseCoordinator(AttachmentOpsMixin):
                 input_snapshot=input_snapshot,
             )
 
+        # ---- 撤回时终止打开的审批链（同事务）：PENDING 任务不能再留在待办里。
+        if target is RequestStatus.WITHDRAWN and self._approval is not None:
+            await self._approval.cancel_open_flow(request_id=request_id)
+
         # ---- M7：撤回时释放预留（驳回那条在审批模块，见 ApprovalCoordinator.reject）----
         if target is RequestStatus.WITHDRAWN:
             await self._release_reservation(
