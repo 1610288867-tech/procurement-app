@@ -9,14 +9,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import delete, select, text
 
 from app.database import SessionFactory
-from app.infrastructure.records.knowledge import ChatMessageRecord, ChatSessionRecord
+from app.infrastructure.records.knowledge import (
+    ChatFeedbackRecord,
+    ChatMessageRecord,
+    ChatSessionRecord,
+)
+from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 from app.main import app
 from tests.conftest import UserFactory, login_as
 
@@ -53,6 +59,12 @@ async def _delete_sessions(user_ids: list[uuid.UUID]) -> None:
                 )
             )
         ).all()
+        # 外键修复后 user_id 是 RESTRICT；必须先删反馈，再删消息与会话。
+        await session.execute(
+            delete(ChatFeedbackRecord).where(
+                ChatFeedbackRecord.user_id.in_(user_ids)
+            )
+        )
         await session.execute(
             delete(ChatMessageRecord).where(
                 ChatMessageRecord.session_id.in_(ids)
@@ -77,6 +89,19 @@ async def _feedback(
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+async def _raw_feedback(
+    client: AsyncClient,
+    message_id: uuid.UUID,
+    *,
+    rating: int,
+    comment: str,
+) -> Response:
+    return await client.post(
+        f"/api/v1/chat/messages/{message_id}/feedback",
+        json={"rating": rating, "comment": comment},
+    )
 
 
 async def test_owner_can_rate_once_and_change_effective_feedback(
@@ -139,6 +164,77 @@ async def test_other_user_and_non_assistant_are_404(
         assert response.status_code == 404
         await client.aclose()
     finally:
+        await _delete_sessions([owner.id])
+
+
+async def test_concurrent_first_feedback_keeps_one_row(
+    user_factory: UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """两个客户端同时首评时，数据库守卫必须保证一人一票。"""
+    owner = await user_factory(roles=["REQUESTER"])
+    message_id = await _make_message(user_id=owner.id, role="ASSISTANT")
+
+    barrier = asyncio.Barrier(2)
+    visible = KnowledgeRepository.visible_assistant_message
+
+    async def synchronized_visible(
+        self: KnowledgeRepository,
+        *,
+        message_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> object:
+        record = await visible(self, message_id=message_id, user_id=user_id)
+        if record is not None:
+            async with barrier:
+                pass
+        return record
+
+    monkeypatch.setattr(
+        KnowledgeRepository,
+        "visible_assistant_message",
+        synchronized_visible,
+    )
+
+    client_a = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    client_b = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    await login_as(client_a, owner)
+    await login_as(client_b, owner)
+    try:
+        responses = await asyncio.gather(
+            _raw_feedback(
+                client_a, message_id, rating=-1, comment="并发差评"
+            ),
+            _raw_feedback(
+                client_b, message_id, rating=1, comment="并发好评"
+            ),
+        )
+        assert [response.status_code for response in responses] == [201, 201]
+
+        async with SessionFactory() as session:
+            final = (
+                await session.execute(
+                    text(
+                        "select rating, comment, updated_at from chat_feedback "
+                        "where message_id = :mid"
+                    ),
+                    {"mid": message_id},
+                )
+            ).one()
+        assert len(responses) == 2
+        returned = {
+            (
+                response.json()["rating"],
+                response.json()["comment"],
+                response.json()["updated_at"],
+            )
+            for response in responses
+        }
+        assert final[0] in {-1, 1}
+        assert (final[0], final[1], final[2].isoformat()) in returned
+    finally:
+        await client_a.aclose()
+        await client_b.aclose()
         await _delete_sessions([owner.id])
 
 

@@ -684,11 +684,13 @@ class ApprovalCoordinator:
         await self._approvals.cancel_pending_tasks(
             flow_id=flow.id, except_task_id=task_id
         )
-        await self._approvals.complete_flow(
+        completed = await self._approvals.complete_flow(
             flow_id=flow.id,
             status=FLOW_REJECTED,
             expected_step_order=flow.current_step_order,
         )
+        if not completed:
+            raise ConflictError("审批流已被并发处理，驳回未完成，请刷新后重试")
         request = await self._push_request_status(
             request_id=task.request_id,
             actor_id=actor_id,
@@ -720,11 +722,13 @@ class ApprovalCoordinator:
         if flow is None or flow.status != FLOW_RUNNING:
             return
         await self._approvals.cancel_pending_tasks(flow_id=flow.id)
-        await self._approvals.complete_flow(
+        completed = await self._approvals.complete_flow(
             flow_id=flow.id,
             status=FLOW_CANCELLED,
             expected_step_order=flow.current_step_order,
         )
+        if not completed:
+            raise ConflictError("审批流已被并发处理，撤回未完成，请刷新后重试")
 
     # ================================================================ 内部
 
@@ -869,12 +873,14 @@ class ApprovalCoordinator:
         next_step = await self._next_step_order(flow=flow, after=step_order)
         if next_step is None:
             # 所有级都完成了 → 收尾
-            await self._approvals.complete_flow(
+            completed = await self._approvals.complete_flow(
                 flow_id=flow.id,
                 status=FLOW_APPROVED,
                 # 用**加锁读回来的**当前级做条件更新（不是内存里那份可能过期的）
                 expected_step_order=locked_step,
             )
+            if not completed:
+                raise ConflictError("审批流已被并发处理，审批未完成，请刷新后重试")
             await self._push_request_status(
                 request_id=flow.request_id,
                 actor_id=actor_id,

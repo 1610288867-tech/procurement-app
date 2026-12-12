@@ -36,6 +36,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import and_, delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -642,23 +643,28 @@ class KnowledgeRepository:
         comment: str | None,
     ) -> ChatFeedbackRecord:
         """写同一用户对同一回答的唯一有效反馈；重复评价是覆盖。"""
-        statement = select(ChatFeedbackRecord).where(
-            ChatFeedbackRecord.message_id == message_id,
-            ChatFeedbackRecord.user_id == user_id,
-        )
-        record = (await self.session.scalars(statement)).one_or_none()
-        if record is None:
-            record = ChatFeedbackRecord(
+        statement = (
+            pg_insert(ChatFeedbackRecord)
+            .values(
                 message_id=message_id,
                 user_id=user_id,
                 rating=rating,
                 comment=comment,
             )
-            self.session.add(record)
-        else:
-            record.rating = rating
-            record.comment = comment
-            record.updated_at = datetime.now(UTC)
+            .on_conflict_do_update(
+                index_elements=[
+                    ChatFeedbackRecord.message_id,
+                    ChatFeedbackRecord.user_id,
+                ],
+                set_={
+                    "rating": rating,
+                    "comment": comment,
+                    "updated_at": func.now(),
+                },
+            )
+            .returning(ChatFeedbackRecord)
+        )
+        record = (await self.session.execute(statement)).scalar_one()
         await self.session.flush()
         return record
 
