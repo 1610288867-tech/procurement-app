@@ -44,6 +44,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.domain.decision import POLICY_SNAPSHOT_SCHEMA_VERSION
 from app.domain.enums import (
     FLOW_STATUSES,
     MODE_ALL,
@@ -68,6 +69,10 @@ class ApprovalFlowRecord(Base):
             "policy_version >= 1 AND current_step_order >= 0",
             name="ck_flow_numbers",
         ),
+        CheckConstraint(
+            "policy_snapshot_schema_version >= 1",
+            name="ck_flow_snapshot_schema_version",
+        ),
         Index("ix_flows_request", "request_id"),
     )
 
@@ -84,6 +89,12 @@ class ApprovalFlowRecord(Base):
     policy_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
     #: 那份策略当时挂在品类的第几版
     policy_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    #: 策略 JSON 的结构版本；policy_version 是品类业务版本，两者不能混用。
+    policy_snapshot_schema_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=POLICY_SNAPSHOT_SCHEMA_VERSION
+    )
+    #: 每级审批人的实际选择事实；NULL 只允许出现在本列启用前的历史数据。
+    approver_selection: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

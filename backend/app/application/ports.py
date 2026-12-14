@@ -79,7 +79,7 @@ class CatalogRepositoryPort(Protocol):
 
     # ---- 部门 ----
     async def list_departments(
-        self, *, only_active: bool = True
+        self, *, only_active: bool = True, limit: int | None = None
     ) -> Sequence[DepartmentView]: ...
 
     async def create_department(
@@ -655,6 +655,8 @@ class ApprovalFlowView(Protocol):
     current_step_order: int
     policy_snapshot: dict
     policy_version: int
+    policy_snapshot_schema_version: int
+    approver_selection: list[dict[str, Any]] | None
     started_at: datetime
     completed_at: datetime | None
 
@@ -687,6 +689,7 @@ class ApprovalRepositoryPort(Protocol):
         current_step_order: int,
         policy_snapshot: dict,
         policy_version: int,
+        selection_snapshot: list[dict[str, Any]] | None = None,
     ) -> ApprovalFlowView: ...
 
     async def add_tasks(

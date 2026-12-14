@@ -659,6 +659,8 @@ class PurchaseCoordinator(AttachmentOpsMixin):
                             "clause_key": plan.step.clause_key,
                             "clause_version": plan.step.clause_version,
                             "candidate_count": plan.candidate_count,
+                            "eligible_count": plan.eligible_count,
+                            "selected_count": plan.selected_count,
                             "planned_task_count": plan.planned_task_count,
                             "reason": (
                                 "加急审批规则追加"

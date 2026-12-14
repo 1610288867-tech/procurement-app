@@ -49,6 +49,8 @@ class AuditLogOut(BaseModel):
 class AuditListOut(BaseModel):
     items: list[AuditLogOut]
     total: int
+    limit: int
+    offset: int
 
 
 def audit_coordinator(session: AsyncSession) -> AuditCoordinator:
@@ -63,7 +65,7 @@ async def list_audit_logs(
     actor: Annotated[uuid.UUID | None, Query(description="按操作人筛")] = None,
     target_type: Annotated[str | None, Query(max_length=32)] = None,
     target_id: Annotated[str | None, Query(max_length=64)] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AuditListOut:
     rows, total = await audit_coordinator(session).list_logs(
@@ -77,4 +79,6 @@ async def list_audit_logs(
     return AuditListOut(
         items=[AuditLogOut.model_validate(row) for row in rows],
         total=total,
+        limit=limit,
+        offset=offset,
     )

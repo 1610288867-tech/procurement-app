@@ -100,6 +100,8 @@ class QuotationOut(BaseModel):
 class QueueOut(BaseModel):
     items: list[RequestSummaryOut]
     total: int
+    limit: int
+    offset: int
 
 
 class CompareOut(BaseModel):
@@ -189,7 +191,12 @@ async def list_queue(
         limit=limit,
         offset=offset,
     )
-    return QueueOut(items=[_summary(row) for row in rows], total=total)
+    return QueueOut(
+        items=[_summary(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # ------------------------------------------------------------------ 报价

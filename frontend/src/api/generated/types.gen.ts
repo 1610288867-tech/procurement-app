@@ -96,9 +96,17 @@ export type AgentRunDetailOut = {
  */
 export type AgentRunListOut = {
     /**
-     * Rows
+     * Items
      */
-    rows: Array<AgentRunOut>;
+    items: Array<AgentRunOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
     /**
      * Total
      */
@@ -340,6 +348,10 @@ export type ApprovalStepPreviewOut = {
      */
     clause_version?: number | null;
     /**
+     * Eligible Count
+     */
+    eligible_count: number;
+    /**
      * Mode
      */
     mode: 'SINGLE' | 'ALL';
@@ -359,6 +371,10 @@ export type ApprovalStepPreviewOut = {
      * Role
      */
     role: 'DEPT_MANAGER' | 'DEPT_HEAD' | 'PROCUREMENT' | 'FINANCE' | 'GM';
+    /**
+     * Selected Count
+     */
+    selected_count: number;
     /**
      * Source
      */
@@ -527,6 +543,14 @@ export type AuditListOut = {
      * Items
      */
     items: Array<AuditLogOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
     /**
      * Total
      */
@@ -1409,6 +1433,10 @@ export type DecisionDetailOut = {
         [key: string]: unknown;
     };
     /**
+     * Policy Snapshot Schema Version
+     */
+    policy_snapshot_schema_version: number;
+    /**
      * Policy Version
      */
     policy_version: number;
@@ -1505,6 +1533,10 @@ export type DecisionReplayOut = {
     original_chain: Array<{
         [key: string]: unknown;
     }>;
+    /**
+     * Policy Snapshot Schema Version
+     */
+    policy_snapshot_schema_version: number;
     /**
      * Replayed
      */
@@ -1845,6 +1877,12 @@ export type FailPaymentIn = {
  */
 export type FlowOut = {
     /**
+     * Approver Selection
+     */
+    approver_selection?: Array<{
+        [key: string]: unknown;
+    }>;
+    /**
      * Completed At
      */
     completed_at?: string | null;
@@ -1858,6 +1896,10 @@ export type FlowOut = {
     policy_snapshot: {
         [key: string]: unknown;
     };
+    /**
+     * Policy Snapshot Schema Version
+     */
+    policy_snapshot_schema_version: number;
     /**
      * Policy Version
      */
@@ -3301,6 +3343,14 @@ export type RequestPageOut = {
      */
     items: Array<RequestOut>;
     /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
      * Total
      */
     total: number;
@@ -3738,7 +3788,7 @@ export type TaskOut = {
     /**
      * Status
      */
-    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SKIPPED' | 'CANCELLED';
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
     /**
      * Step Order
      */
@@ -3779,6 +3829,14 @@ export type TodoPageOut = {
      * Items
      */
     items: Array<TodoItemOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
     /**
      * Total
      */
@@ -3993,6 +4051,14 @@ export type AppBoundariesHttpFulfillmentQueueOut = {
      */
     items: Array<AppBoundariesHttpFulfillmentRequestSummaryOut>;
     /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
      * Total
      */
     total: number;
@@ -4034,6 +4100,14 @@ export type AppBoundariesHttpSettlementQueueOut = {
      */
     items: Array<AppBoundariesHttpSettlementRequestSummaryOut>;
     /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
      * Total
      */
     total: number;
@@ -4074,6 +4148,14 @@ export type AppBoundariesHttpSourcingQueueOut = {
      * Items
      */
     items: Array<AppBoundariesHttpSourcingRequestSummaryOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
     /**
      * Total
      */

@@ -125,8 +125,10 @@ class CatalogCoordinator:
 
     # -------------------------------------------------------------------- 部门
 
-    async def list_departments(self, *, only_active: bool = True) -> Sequence[DepartmentView]:
-        return await self._catalog.list_departments(only_active=only_active)
+    async def list_departments(
+        self, *, only_active: bool = True, limit: int | None = None
+    ) -> Sequence[DepartmentView]:
+        return await self._catalog.list_departments(only_active=only_active, limit=limit)
 
     async def create_department(
         self, *, name: str, code: str, parent_id: uuid.UUID | None = None

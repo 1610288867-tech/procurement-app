@@ -9,7 +9,12 @@ import uuid
 from typing import Any
 
 from app.domain.approval_engine import resolve_approval_chain
-from app.domain.decision import DECISION_ENGINE_VERSION, decision_output, replay_compatibility
+from app.domain.decision import (
+    DECISION_ENGINE_VERSION,
+    decision_output,
+    policy_snapshot_compatible,
+    replay_compatibility,
+)
 from app.domain.org import descendant_ids, parent_map
 from app.domain.permissions import resolve_request_scope
 from app.domain.rules import RuleError
@@ -102,6 +107,7 @@ class DecisionCoordinator:
             "engine_version": record.engine_version,
             "input_snapshot": dict(record.input_snapshot),
             "policy_snapshot": dict(record.policy_snapshot),
+            "policy_snapshot_schema_version": int(record.policy_snapshot_schema_version),
             "clause_snapshots": list(record.clause_snapshots),
             "original_chain": list(record.output_chain),
             "planned_chain": list(record.output_chain),
@@ -134,16 +140,24 @@ class DecisionCoordinator:
 
         original = list(record.output_chain)
         compatibility = replay_compatibility(record.engine_version)
-        if compatibility.value == "INCOMPATIBLE":
+        schema_compatible = policy_snapshot_compatible(
+            int(record.policy_snapshot_schema_version)
+        )
+        if compatibility.value == "INCOMPATIBLE" or not schema_compatible:
             return {
                 "request_id": request_id,
                 "engine_version": record.engine_version,
+                "policy_snapshot_schema_version": int(
+                    record.policy_snapshot_schema_version
+                ),
                 "compatible": False,
                 "replayed": False,
                 "matches_original": None,
                 "original_chain": original,
                 "replayed_chain": [],
-                "message": "当前引擎不兼容历史快照，只能查看历史结果。",
+                "message": (
+                    "当前引擎或快照结构版本不兼容，只能查看历史结果。"
+                ),
             }
 
         try:
@@ -164,6 +178,9 @@ class DecisionCoordinator:
         return {
             "request_id": request_id,
             "engine_version": record.engine_version,
+            "policy_snapshot_schema_version": int(
+                record.policy_snapshot_schema_version
+            ),
             "compatible": True,
             "replayed": True,
             "matches_original": matches,

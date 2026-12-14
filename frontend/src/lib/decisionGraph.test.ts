@@ -9,6 +9,7 @@ const decision: DecisionDetailOut = {
   engine_version: "approval-engine/v2",
   input_snapshot: {},
   policy_snapshot: {},
+  policy_snapshot_schema_version: 1,
   clause_snapshots: [],
   original_chain: [
     {

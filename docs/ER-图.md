@@ -78,7 +78,8 @@ purchase_categories.approval_policy + version
                   │ 提交时复制
                   ▼
 purchase_requests ──< approval_flows
-                         ├── policy_snapshot / policy_version
+                         ├── policy_snapshot / policy_version / policy_snapshot_schema_version
+                         ├── approver_selection（每级候选与实际选择事实）
                          ├── current_step_order
                          └──< approval_tasks
                                 ├── step_order / role / mode
@@ -89,9 +90,10 @@ purchase_requests ──1── decision_records（提交事务写入）
 ```
 
 - 所有审批任务可在提交时建立，但只有 `step_order = current_step_order` 的当前级可处理。
-- `SINGLE` 表示该级任一合格人员处理；`ALL` 表示预分配的合格人员全部处理。
+- `SINGLE` 表示该级任一合格人员处理；`ALL` 表示预分配人员全部处理，
+  人数上限 5，超过按 `full_name, id` 稳定裁剪并保存候选/选择计数。
 - 提交人排除、部门范围和当前级判断都必须进入实际查询或条件更新。
-- 历史策略通过快照与版本复核，不用当前品类策略覆盖历史解释。
+- 历史策略通过快照、品类版本和快照结构版本复核；未知结构版本只读，不用当前品类策略覆盖历史解释。
 - 新锚点按 `(clause_key, clause_version)` 归因；缺版本的存量锚点按证据不足单列。
 - `decision_records` 只追加和读取：保存输入、策略、命中条款和输出链；重放不读取现行策略，也没有任务、预算、事件或状态副作用。
 

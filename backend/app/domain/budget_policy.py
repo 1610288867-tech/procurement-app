@@ -26,8 +26,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
+
+ORGANIZATION_TIMEZONE = timezone(timedelta(hours=8), name="Asia/Shanghai")
 
 #: 单笔预留 / 结转的最小金额。0 元采购不存在 ——
 #: 与 `purchase.check_submittable` 里"金额为 0 不能提交"是同一条口径。
@@ -163,7 +165,12 @@ def resolve_budget_year(submitted_at: datetime) -> int:
     刻意不用"申请创建时间"：草稿可以跨年躺着（12 月建、次年 1 月提交），
     真正占用额度的是**提交**这个动作。
 
-    用 UTC：与库里 `timestamptz` 的语义一致，也不受服务器本地时区影响 ——
-    跨年那一两天差一年，会让"预算到底占在哪一年"变成没人说得清的事。
+    用组织本地时区 `Asia/Shanghai`：预算是业务年度，归属必须跟业务所在地的
+    日历一致。存储与 API 时间仍保持 UTC；naive 输入按 UTC 解释。
     """
-    return submitted_at.year
+    aware = (
+        submitted_at
+        if submitted_at.tzinfo is not None
+        else submitted_at.replace(tzinfo=UTC)
+    )
+    return aware.astimezone(ORGANIZATION_TIMEZONE).year

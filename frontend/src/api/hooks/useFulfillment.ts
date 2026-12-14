@@ -38,28 +38,28 @@ function useFulfillmentInvalidate(requestId: string | null) {
 
 // ------------------------------------------------ 队列
 
-export function useSourcingQueue(enabled: boolean) {
+export function useSourcingQueue(enabled: boolean, offset = 0) {
   return useQuery({
-    queryKey: ["sourcing-queue"],
-    queryFn: () => fulfillmentApi.sourcingQueue({ limit: 50 }),
+    queryKey: ["sourcing-queue", offset],
+    queryFn: () => fulfillmentApi.sourcingQueue({ limit: 20, offset }),
     enabled,
     staleTime: 15_000,
   });
 }
 
-export function useReceiptQueue(enabled: boolean) {
+export function useReceiptQueue(enabled: boolean, offset = 0) {
   return useQuery({
-    queryKey: ["receipt-queue"],
-    queryFn: () => fulfillmentApi.receiptQueue({ limit: 50 }),
+    queryKey: ["receipt-queue", offset],
+    queryFn: () => fulfillmentApi.receiptQueue({ limit: 20, offset }),
     enabled,
     staleTime: 15_000,
   });
 }
 
-export function usePaymentQueue(enabled: boolean) {
+export function usePaymentQueue(enabled: boolean, offset = 0) {
   return useQuery({
-    queryKey: ["payment-queue"],
-    queryFn: () => fulfillmentApi.paymentQueue({ limit: 50 }),
+    queryKey: ["payment-queue", offset],
+    queryFn: () => fulfillmentApi.paymentQueue({ limit: 20, offset }),
     enabled,
     staleTime: 15_000,
   });

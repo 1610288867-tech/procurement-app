@@ -75,8 +75,10 @@ class AgentRunOut(BaseModel):
 
 
 class AgentRunListOut(BaseModel):
-    rows: list[AgentRunOut]
+    items: list[AgentRunOut]
     total: int
+    limit: int
+    offset: int
 
 
 class AgentRunDetailOut(AgentRunOut):
@@ -133,7 +135,12 @@ async def list_agent_runs(
         actor_id=_visible_actor(user),
         actor_filter=actor,
     )
-    return AgentRunListOut(rows=[_run_out(row) for row in rows], total=total)
+    return AgentRunListOut(
+        items=[_run_out(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/{run_id}", response_model=AgentRunDetailOut)

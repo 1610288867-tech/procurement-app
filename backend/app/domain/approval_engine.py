@@ -33,6 +33,9 @@ PROBE_AMOUNTS_FEN: tuple[int, ...] = (0, 100, 1_000, 10_000, 100_000, 1_000_000,
 #: 取 5 是"排在最前面"，因为加急件的第一级本来就该是加急审批人（如部门负责人）。
 DEFAULT_URGENCY_ORDER = 5
 
+#: 会签任务人数上限；超出后按 `full_name, id` 稳定排序裁剪，选择事实随审批流落库。
+MAX_ALL_SIGNERS_PER_STEP = 5
+
 
 @dataclass(frozen=True)
 class ApprovalStep:

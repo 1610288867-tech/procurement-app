@@ -39,6 +39,7 @@ from app.infrastructure.records.catalog import (
     PurchaseCategoryRecord,
 )
 from app.infrastructure.records.purchase import PurchaseRequestRecord
+from app.infrastructure.repositories.catalog_repo import MAX_MASTER_DATA_ROWS
 
 
 class BudgetRepository:
@@ -108,12 +109,15 @@ class BudgetRepository:
             )
             .order_by(
                 BudgetRecord.year.desc(),
+                BudgetRecord.created_at.desc(),
                 DepartmentRecord.name,
                 PurchaseCategoryRecord.name,
+                BudgetRecord.id,
             )
         )
         if year is not None:
             statement = statement.where(BudgetRecord.year == year)
+        statement = statement.limit(MAX_MASTER_DATA_ROWS)
         return [(row[0], row[1], row[2]) for row in (await self.session.execute(statement)).all()]
 
     async def list_transactions(

@@ -266,7 +266,7 @@ class PolicyAuditCoordinator:
         for row in raw:
             anchored.add(row["request_id"])
             if row["task_status"] not in {"APPROVED", "REJECTED"}:
-                # PENDING 是计划；CANCELLED 是驳回后的计划作废；SKIPPED 不代表真实执行。
+                # PENDING 是计划；CANCELLED 是驳回后的计划作废。
                 continue
             actual_evaluated.add(row["request_id"])
             anchored.add(row["request_id"])

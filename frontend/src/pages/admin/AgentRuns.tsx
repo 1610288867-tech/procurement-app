@@ -129,7 +129,7 @@ function useRuns(status: string, offset: number) {
     // 有跑着的就每 5 秒刷一次：否则用户盯着一条"运行中"的记录，不知道它是还在跑还是卡死了。
     refetchInterval: (query) => {
       const data = query.state.data;
-      return data?.rows.some((row) => row.status === "RUNNING") ? 5_000 : false;
+      return data?.items.some((row) => row.status === "RUNNING") ? 5_000 : false;
     },
   });
 }
@@ -314,7 +314,7 @@ export default function AdminAgentRuns() {
   // 提问关键词：**在当前已加载的这一页里过滤**。后端没有全文检索参数，
   // 这里如实按"当前页内过滤"工作，不假装它是全量搜索。
   const visibleRows = useMemo(() => {
-    const rows = runs.data?.rows ?? [];
+    const rows = runs.data?.items ?? [];
     const value = keyword.trim().toLowerCase();
     if (!value) return rows;
     return rows.filter((row) => row.question.toLowerCase().includes(value));
@@ -332,7 +332,7 @@ export default function AdminAgentRuns() {
     if (narrow) setDrawerOpen(true);
   }
 
-  const selectedRow = runs.data?.rows.find((row) => row.id === selectedId) ?? null;
+  const selectedRow = runs.data?.items.find((row) => row.id === selectedId) ?? null;
 
   return (
     <div data-testid="agent-runs">
@@ -385,12 +385,12 @@ export default function AdminAgentRuns() {
             {runs.isPending && <SkeletonTable rows={5} />}
             <ErrorNote error={runs.error} />
 
-            {runs.data && runs.data.rows.length === 0 && (
+            {runs.data && runs.data.items.length === 0 && (
               <EmptyState>
                 还没有 Agent 运行记录。到「制度助手」问一个需要调工具的问题就会出现。
               </EmptyState>
             )}
-            {runs.data && runs.data.rows.length > 0 && visibleRows.length === 0 && (
+            {runs.data && runs.data.items.length > 0 && visibleRows.length === 0 && (
               <EmptyState>当前页没有匹配「{keyword.trim()}」的运行。</EmptyState>
             )}
 
@@ -428,7 +428,7 @@ export default function AdminAgentRuns() {
                 })}
               </ul>
             )}
-            {runs.data && runs.data.rows.length > 0 && (
+            {runs.data && runs.data.items.length > 0 && (
               <Pagination page={page} pageSize={PAGE_SIZE} total={runs.data.total} onChange={setPage} />
             )}
           </Card>

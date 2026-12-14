@@ -4,7 +4,7 @@
  * 让申请人一眼看到**自己卡在谁那里**，也让审批人看到前面谁批过了、后面还有几级。
  *
  * ============================ 三态是算出来的，不是另一个状态 ============================
- * 后端 `approval_tasks.status` 里**只有** PENDING / APPROVED / REJECTED / SKIPPED / CANCELLED
+ * 后端 `approval_tasks.status` 里**只有** PENDING / APPROVED / REJECTED / CANCELLED
  * —— 刻意没有"还没轮到"这一档，因为同一个概念存两处（流说第 3 级、任务说自己在等）
  * 必然漂移。所以这里用**两个输入**算出来：
  *
@@ -47,7 +47,6 @@ function stepState(tasks: ApprovalTask[], currentStepOrder: number): StepState {
   // 会签：**全部**通过才算这一级完成（或签只有一条，语义一致）
   if (tasks.every((task) => task.status === "APPROVED")) return "DONE";
   if (tasks.every((task) => task.status === "CANCELLED")) return "CANCELLED";
-  if (tasks.some((task) => task.status === "SKIPPED")) return "CANCELLED";
   const order = tasks[0]?.step_order;
   return order === currentStepOrder ? "CURRENT" : "WAITING";
 }

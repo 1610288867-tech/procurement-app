@@ -123,13 +123,13 @@ async def test_list_and_detail_expose_the_trace(
     listed = await admin_client.get("/api/v1/admin/agent-runs", params={"limit": 100})
     assert listed.status_code == 200
     body = listed.json()
-    row = next(item for item in body["rows"] if item["id"] == str(run_id))
+    row = next(item for item in body["items"] if item["id"] == str(run_id))
     assert row["status"] == RUN_FINISHED
     assert row["answer"].startswith("你最近提交了")
     assert row["steps"] == 3
     assert row["actor_id"] == str(actor.id)
     # 列表与总条数必须自洽：翻页界面靠 total 算页数，两者对不上就会"最后一页是空的"
-    assert body["total"] >= len(body["rows"])
+    assert body["total"] >= len(body["items"])
 
     detail = await admin_client.get(f"/api/v1/admin/agent-runs/{run_id}")
     assert detail.status_code == 200
@@ -251,7 +251,7 @@ async def test_status_filter_and_invalid_status(
         "/api/v1/admin/agent-runs", params={"status": RUN_INTERRUPTED, "limit": 100}
     )
     assert filtered.status_code == 200
-    rows = filtered.json()["rows"]
+    rows = filtered.json()["items"]
     assert all(item["status"] == RUN_INTERRUPTED for item in rows)
     ids = {item["id"] for item in rows}
     assert str(interrupted) in ids
@@ -276,7 +276,7 @@ async def test_non_admin_only_sees_own_runs(
 
     listed = await client.get("/api/v1/admin/agent-runs", params={"limit": 100})
     assert listed.status_code == 200
-    ids = {row["id"] for row in listed.json()["rows"]}
+    ids = {row["id"] for row in listed.json()["items"]}
     assert str(own_run) in ids
     assert str(admin_run) not in ids
     # 可见范围进 WHERE：total 也必须是"自己的"那部分，否则翻页会翻出空页
@@ -301,7 +301,7 @@ async def test_admin_can_filter_by_actor(
         "/api/v1/admin/agent-runs", params={"actor": str(first.id), "limit": 100}
     )
     assert filtered.status_code == 200
-    ids = {row["id"] for row in filtered.json()["rows"]}
+    ids = {row["id"] for row in filtered.json()["items"]}
     assert str(mine) in ids
     assert str(other) not in ids
 
@@ -320,6 +320,6 @@ async def test_non_admin_cannot_widen_scope_with_actor_param(
         "/api/v1/admin/agent-runs", params={"actor": str(admin.id), "limit": 100}
     )
     assert widened.status_code == 200
-    rows = widened.json()["rows"]
+    rows = widened.json()["items"]
     # 一个都不该是别人的：可见范围优先于筛选条件
     assert all(row["actor_id"] == str(requester.id) for row in rows)

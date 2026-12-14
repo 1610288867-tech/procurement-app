@@ -21,6 +21,7 @@ from typing import Any
 from sqlalchemy import Select, and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.decision import POLICY_SNAPSHOT_SCHEMA_VERSION
 from app.domain.enums import (
     FLOW_APPROVED,
     FLOW_CANCELLED,
@@ -56,6 +57,7 @@ class ApprovalRepository:
         current_step_order: int,
         policy_snapshot: dict,
         policy_version: int,
+        selection_snapshot: list[dict[str, Any]] | None = None,
     ) -> ApprovalFlowRecord:
         """建审批流。`current_step_order` 初始化成**第一级的 order**。
 
@@ -67,6 +69,8 @@ class ApprovalRepository:
             current_step_order=current_step_order,
             policy_snapshot=policy_snapshot,
             policy_version=policy_version,
+            policy_snapshot_schema_version=POLICY_SNAPSHOT_SCHEMA_VERSION,
+            approver_selection=selection_snapshot,
         )
         self.session.add(flow)
         await self.session.flush()

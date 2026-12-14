@@ -50,6 +50,7 @@ import {
 import { useMe } from "../api/hooks/useAuth";
 import { useSuppliers } from "../api/hooks/useCatalog";
 import { useConfirm, useToast } from "../components/Feedback";
+import { Pagination } from "../components/Pagination";
 import {
   Badge,
   Button,
@@ -80,6 +81,7 @@ const QUEUE_ROLES = {
   receipt: ["RECEIVER", "PROCUREMENT"],
   payment: ["FINANCE"],
 } as const;
+const QUEUE_PAGE_SIZE = 20;
 
 function hasAny(roles: string[], wanted: readonly string[]): boolean {
   return roles.some((role) => wanted.includes(role));
@@ -104,6 +106,9 @@ export default function Fulfillment() {
 
   // URL 上带 ?request=<id> 就能直接打开某一张单子（详情页跳过来时用）
   const [picked, setPicked] = useState<QueueItem | null>(null);
+  const [sourcingPage, setSourcingPage] = useState(1);
+  const [receiptPage, setReceiptPage] = useState(1);
+  const [paymentPage, setPaymentPage] = useState(1);
   const pickedId = picked?.id ?? params.get("request") ?? null;
 
   const canSourcing = hasAny(roles, QUEUE_ROLES.sourcing);
@@ -111,9 +116,9 @@ export default function Fulfillment() {
   const canPayment = hasAny(roles, QUEUE_ROLES.payment);
   const anyQueue = canSourcing || canReceipt || canPayment;
 
-  const sourcing = useSourcingQueue(canSourcing);
-  const receipt = useReceiptQueue(canReceipt);
-  const payment = usePaymentQueue(canPayment);
+  const sourcing = useSourcingQueue(canSourcing, (sourcingPage - 1) * QUEUE_PAGE_SIZE);
+  const receipt = useReceiptQueue(canReceipt, (receiptPage - 1) * QUEUE_PAGE_SIZE);
+  const payment = usePaymentQueue(canPayment, (paymentPage - 1) * QUEUE_PAGE_SIZE);
 
   // 点「打开」后面板在三张队列下面 —— 不滚过去，用户会以为没点上。
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -152,6 +157,8 @@ export default function Fulfillment() {
           title="待询价"
           description="已通过审批，等着比价定标。"
           query={sourcing}
+          page={sourcingPage}
+          onPageChange={setSourcingPage}
           pickedId={pickedId}
           onPick={(item) => setPicked(item)}
           emptyText="没有待询价的单子。审批通过的单子会自动出现在这里。"
@@ -162,6 +169,8 @@ export default function Fulfillment() {
           title="待收货"
           description="已下单，等着验收收货。"
           query={receipt}
+          page={receiptPage}
+          onPageChange={setReceiptPage}
           pickedId={pickedId}
           onPick={(item) => setPicked(item)}
           emptyText="没有待收货的单子。"
@@ -172,6 +181,8 @@ export default function Fulfillment() {
           title="待付款"
           description="已收票，等着付款。能不能付由三单匹配决定。"
           query={payment}
+          page={paymentPage}
+          onPageChange={setPaymentPage}
           pickedId={pickedId}
           onPick={(item) => setPicked(item)}
           emptyText="没有待付款的单子。"
@@ -198,13 +209,22 @@ function QueueCard({
   title,
   description,
   query,
+  page,
+  onPageChange,
   pickedId,
   onPick,
   emptyText,
 }: {
   title: string;
   description: string;
-  query: { data?: { items: QueueItem[]; total: number }; isPending: boolean; isError: boolean; error: unknown };
+  query: {
+    data?: { items: QueueItem[]; total: number; limit: number; offset: number };
+    isPending: boolean;
+    isError: boolean;
+    error: unknown;
+  };
+  page: number;
+  onPageChange: (next: number) => void;
   pickedId: string | null;
   onPick: (item: QueueItem) => void;
   emptyText: string;
@@ -238,12 +258,19 @@ function QueueCard({
         </Table>
       )}
       {query.data && (
-        <p className="mt-2 text-xs text-faint">
-          共 {query.data.total} 条，按你的可见范围过滤
-          {query.data.total > query.data.items.length
-            ? `；这里先显示前 ${query.data.items.length} 条，处理完会从队列里消失。`
-            : "。"}
-        </p>
+        <>
+          <p className="mt-2 text-xs text-faint">
+            共 {query.data.total} 条，按你的可见范围过滤。
+          </p>
+          {query.data.total > QUEUE_PAGE_SIZE && (
+            <Pagination
+              page={page}
+              pageSize={QUEUE_PAGE_SIZE}
+              total={query.data.total}
+              onChange={onPageChange}
+            />
+          )}
+        </>
       )}
     </Card>
   );

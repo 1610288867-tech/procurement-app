@@ -22,6 +22,9 @@ from app.infrastructure.records.catalog import (
     SupplierRecord,
 )
 
+#: 主数据整表下拉的防失控上限；超过说明需要清理或改为筛选接口，不是继续放大下拉。
+MAX_MASTER_DATA_ROWS = 500
+
 
 class CatalogRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -30,7 +33,11 @@ class CatalogRepository:
     # ------------------------------------------------------------------ 供应商
 
     async def list_suppliers(
-        self, *, only_active: bool = True, only_qualified: bool = True
+        self,
+        *,
+        only_active: bool = True,
+        only_qualified: bool = True,
+        limit: int = MAX_MASTER_DATA_ROWS,
     ) -> list[SupplierRecord]:
         """供应商列表。
 
@@ -40,7 +47,7 @@ class CatalogRepository:
 
         `qualification_expires_at` 为空的视为**长期有效**，不参与过滤。
         """
-        statement = select(SupplierRecord).order_by(SupplierRecord.name)
+        statement = select(SupplierRecord).order_by(SupplierRecord.name, SupplierRecord.id)
         if only_active:
             statement = statement.where(SupplierRecord.active.is_(True))
         if only_qualified:
@@ -91,10 +98,14 @@ class CatalogRepository:
 
     # -------------------------------------------------------------------- 部门
 
-    async def list_departments(self, *, only_active: bool = True) -> list[DepartmentRecord]:
-        statement = select(DepartmentRecord).order_by(DepartmentRecord.name)
+    async def list_departments(
+        self, *, only_active: bool = True, limit: int | None = None
+    ) -> list[DepartmentRecord]:
+        statement = select(DepartmentRecord).order_by(DepartmentRecord.code, DepartmentRecord.id)
         if only_active:
             statement = statement.where(DepartmentRecord.active.is_(True))
+        if limit is not None:
+            statement = statement.limit(limit)
         return list((await self.session.scalars(statement)).all())
 
     async def get_department(self, department_id: uuid.UUID) -> DepartmentRecord | None:
@@ -119,10 +130,19 @@ class CatalogRepository:
 
     # ---------------------------------------------------------------- 采购品类
 
-    async def list_categories(self, *, only_active: bool = True) -> list[PurchaseCategoryRecord]:
-        statement = select(PurchaseCategoryRecord).order_by(PurchaseCategoryRecord.name)
+    async def list_categories(
+        self, *, only_active: bool = True, limit: int = MAX_MASTER_DATA_ROWS
+    ) -> list[PurchaseCategoryRecord]:
+        # 品类窗口按创建时间倒序：有界下拉必须先看到新建品类，否则在数据
+        # 未清理前会被 500 条旧测试数据挤掉；展示层仍可自行按名称过滤。
+        statement = select(PurchaseCategoryRecord).order_by(
+            PurchaseCategoryRecord.created_at.desc(),
+            PurchaseCategoryRecord.name,
+            PurchaseCategoryRecord.id,
+        )
         if only_active:
             statement = statement.where(PurchaseCategoryRecord.active.is_(True))
+        statement = statement.limit(limit)
         return list((await self.session.scalars(statement)).all())
 
     async def get_category(self, category_id: uuid.UUID) -> PurchaseCategoryRecord | None:
@@ -187,7 +207,11 @@ class CatalogRepository:
     # -------------------------------------------------------------------- 预算
 
     async def list_budgets(
-        self, *, department_id: uuid.UUID | None = None, year: int | None = None
+        self,
+        *,
+        department_id: uuid.UUID | None = None,
+        year: int | None = None,
+        limit: int = MAX_MASTER_DATA_ROWS,
     ) -> list[BudgetRecord]:
         # 排序必须「新年度在前 + 新建在前」：管理员第一页要立刻看到刚建的预算。
         # 2026-12-03 回归第 10 步根因：旧排序 year,id 的 id 是随机 uuid，同年度内
@@ -203,6 +227,7 @@ class CatalogRepository:
             statement = statement.where(BudgetRecord.department_id == department_id)
         if year is not None:
             statement = statement.where(BudgetRecord.year == year)
+        statement = statement.limit(limit)
         return list((await self.session.scalars(statement)).all())
 
     async def create_budget(

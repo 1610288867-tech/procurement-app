@@ -48,7 +48,7 @@ def derive_tracking_stages(
     stages.append(Stage('request', '采购申请', request_state, f'状态 {request_status}'))
 
     pending_roles: list[str] = []
-    decided = sum(1 for t in tasks if t.get('status') in ('APPROVED', 'REJECTED', 'SKIPPED'))
+    decided = sum(1 for t in tasks if t.get('status') in ('APPROVED', 'REJECTED'))
     for t in tasks:
         if t.get('status') == 'PENDING':
             role = str(t.get('role') or '')

@@ -689,7 +689,6 @@ const TASK_STATUS_STYLE: Record<string, { label: string; className: string }> = 
   PENDING: { label: "待处理", className: "bg-warning-bg text-warning" },
   APPROVED: { label: "已通过", className: "bg-success-bg text-success" },
   REJECTED: { label: "已驳回", className: "bg-danger-bg text-danger" },
-  SKIPPED: { label: "已跳过", className: "bg-section text-faint" },
   CANCELLED: { label: "已取消", className: "bg-section text-faint" },
 };
 

@@ -247,6 +247,8 @@ class RequestDetailOut(BaseModel):
 class RequestPageOut(BaseModel):
     items: list[RequestOut]
     total: int
+    limit: int
+    offset: int
 
 
 class SubmissionIssueOut(BaseModel):
@@ -263,6 +265,8 @@ class ApprovalStepPreviewOut(BaseModel):
     clause_key: str | None = None
     clause_version: int | None = None
     candidate_count: int
+    eligible_count: int
+    selected_count: int
     planned_task_count: int
     reason: str
 
@@ -310,6 +314,7 @@ class DecisionDetailOut(BaseModel):
     engine_version: str
     input_snapshot: dict[str, Any]
     policy_snapshot: dict[str, Any]
+    policy_snapshot_schema_version: int
     clause_snapshots: list[dict[str, Any]]
     original_chain: list[dict[str, Any]]
     planned_chain: list[dict[str, Any]]
@@ -323,6 +328,7 @@ class DecisionDetailOut(BaseModel):
 class DecisionReplayOut(BaseModel):
     request_id: uuid.UUID
     engine_version: str
+    policy_snapshot_schema_version: int
     compatible: bool
     replayed: bool
     matches_original: bool | None = None
@@ -416,7 +422,12 @@ async def list_requests(
         limit=limit,
         offset=offset,
     )
-    return RequestPageOut(items=[_request_out(row) for row in rows], total=total)
+    return RequestPageOut(
+        items=[_request_out(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get(

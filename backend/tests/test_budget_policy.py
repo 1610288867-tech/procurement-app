@@ -179,7 +179,8 @@ def test_total_adjustment_rejects_negative_or_bool_values() -> None:
 
 
 def test_budget_year_comes_from_the_submission_moment() -> None:
-    """草稿可以跨年躺着，占哪一年的额度看**提交**那一刻。"""
+    """草稿可以跨年躺着；归属按 Asia/Shanghai 的提交日历日。"""
     assert resolve_budget_year(datetime(2026, 1, 1, 0, 0, tzinfo=UTC)) == 2026
-    assert resolve_budget_year(datetime(2026, 12, 31, 23, 59, tzinfo=UTC)) == 2026
+    assert resolve_budget_year(datetime(2026, 12, 31, 15, 59, tzinfo=UTC)) == 2026
+    assert resolve_budget_year(datetime(2026, 12, 31, 16, 0, tzinfo=UTC)) == 2027
     assert resolve_budget_year(datetime(2027, 1, 1, 0, 0, tzinfo=UTC)) == 2027

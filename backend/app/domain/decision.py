@@ -12,6 +12,7 @@ from typing import Any
 from app.domain.approval_engine import ApprovalStep
 
 DECISION_ENGINE_VERSION = "approval-chain@1"
+POLICY_SNAPSHOT_SCHEMA_VERSION = 1
 
 
 class ReplayCompatibility(StrEnum):
@@ -70,9 +71,16 @@ def replay_compatibility(engine_version: str) -> ReplayCompatibility:
     )
 
 
+def policy_snapshot_compatible(schema_version: int | None) -> bool:
+    """当前代码能否解释这份策略快照的结构；未知版本只读，不猜字段含义。"""
+    return schema_version == POLICY_SNAPSHOT_SCHEMA_VERSION
+
+
 __all__ = [
     "DECISION_ENGINE_VERSION",
+    "POLICY_SNAPSHOT_SCHEMA_VERSION",
     "ReplayCompatibility",
     "decision_output",
+    "policy_snapshot_compatible",
     "replay_compatibility",
 ]

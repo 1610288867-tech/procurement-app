@@ -22,6 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.domain.decision import POLICY_SNAPSHOT_SCHEMA_VERSION
 from app.infrastructure.records.base import Base
 
 
@@ -33,6 +34,10 @@ class DecisionRecord(Base):
         # 当前审批流对一笔申请唯一，因此决策记录也唯一。重复提交由幂等层挡住。
         UniqueConstraint("request_id", name="uq_decision_request"),
         CheckConstraint("policy_version >= 1", name="ck_decision_policy_version"),
+        CheckConstraint(
+            "policy_snapshot_schema_version >= 1",
+            name="ck_decision_snapshot_schema_version",
+        ),
         CheckConstraint("engine_version <> ''", name="ck_decision_engine_version"),
         CheckConstraint(
             "jsonb_typeof(input_snapshot) = 'object'", name="ck_decision_input_object"
@@ -60,6 +65,9 @@ class DecisionRecord(Base):
     engine_version: Mapped[str] = mapped_column(String(64), nullable=False)
     input_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
     policy_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    policy_snapshot_schema_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=POLICY_SNAPSHOT_SCHEMA_VERSION
+    )
     #: 按 `(clause_key, clause_version)` 保存当时命中的条款原件。
     clause_snapshots: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     output_chain: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)

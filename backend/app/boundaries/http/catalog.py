@@ -31,7 +31,10 @@ from app.boundaries.deps import CurrentUser, require_roles
 from app.database import get_session
 from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE, ROLE_PROCUREMENT
 from app.infrastructure.repositories.budget_repo import BudgetRepository
-from app.infrastructure.repositories.catalog_repo import CatalogRepository
+from app.infrastructure.repositories.catalog_repo import (
+    MAX_MASTER_DATA_ROWS,
+    CatalogRepository,
+)
 
 router = APIRouter(tags=["主数据"])
 
@@ -262,7 +265,9 @@ async def list_departments(
 
     要看全部（含停用）请走 `/api/v1/admin/*`（要求 ADMIN）。
     """
-    records = await catalog_coordinator(session).list_departments(only_active=True)
+    records = await catalog_coordinator(session).list_departments(
+        only_active=True, limit=MAX_MASTER_DATA_ROWS
+    )
     return [DepartmentOut.model_validate(record) for record in records]
 
 

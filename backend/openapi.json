@@ -146,12 +146,20 @@
       },
       "AgentRunListOut": {
         "properties": {
-          "rows": {
+          "items": {
             "items": {
               "$ref": "#/components/schemas/AgentRunOut"
             },
-            "title": "Rows",
+            "title": "Items",
             "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
           },
           "total": {
             "title": "Total",
@@ -159,8 +167,10 @@
           }
         },
         "required": [
-          "rows",
-          "total"
+          "items",
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "AgentRunListOut",
         "type": "object"
@@ -579,6 +589,10 @@
             ],
             "title": "Clause Version"
           },
+          "eligible_count": {
+            "title": "Eligible Count",
+            "type": "integer"
+          },
           "mode": {
             "enum": [
               "SINGLE",
@@ -610,6 +624,10 @@
             "title": "Role",
             "type": "string"
           },
+          "selected_count": {
+            "title": "Selected Count",
+            "type": "integer"
+          },
           "source": {
             "enum": [
               "POLICY",
@@ -625,6 +643,8 @@
           "mode",
           "source",
           "candidate_count",
+          "eligible_count",
+          "selected_count",
           "planned_task_count",
           "reason"
         ],
@@ -932,6 +952,14 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -939,7 +967,9 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "AuditListOut",
         "type": "object"
@@ -2231,6 +2261,10 @@
             "title": "Policy Snapshot",
             "type": "object"
           },
+          "policy_snapshot_schema_version": {
+            "title": "Policy Snapshot Schema Version",
+            "type": "integer"
+          },
           "policy_version": {
             "title": "Policy Version",
             "type": "integer"
@@ -2255,6 +2289,7 @@
           "engine_version",
           "input_snapshot",
           "policy_snapshot",
+          "policy_snapshot_schema_version",
           "clause_snapshots",
           "original_chain",
           "planned_chain",
@@ -2407,6 +2442,10 @@
             "title": "Original Chain",
             "type": "array"
           },
+          "policy_snapshot_schema_version": {
+            "title": "Policy Snapshot Schema Version",
+            "type": "integer"
+          },
           "replayed": {
             "title": "Replayed",
             "type": "boolean"
@@ -2428,6 +2467,7 @@
         "required": [
           "request_id",
           "engine_version",
+          "policy_snapshot_schema_version",
           "compatible",
           "replayed",
           "original_chain",
@@ -2950,6 +2990,14 @@
       },
       "FlowOut": {
         "properties": {
+          "approver_selection": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Approver Selection",
+            "type": "array"
+          },
           "completed_at": {
             "anyOf": [
               {
@@ -2970,6 +3018,10 @@
             "additionalProperties": true,
             "title": "Policy Snapshot",
             "type": "object"
+          },
+          "policy_snapshot_schema_version": {
+            "title": "Policy Snapshot Schema Version",
+            "type": "integer"
           },
           "policy_version": {
             "title": "Policy Version",
@@ -3009,6 +3061,7 @@
           "current_step_order",
           "policy_snapshot",
           "policy_version",
+          "policy_snapshot_schema_version",
           "started_at",
           "steps"
         ],
@@ -5326,6 +5379,14 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -5333,7 +5394,9 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "RequestPageOut",
         "type": "object"
@@ -6089,7 +6152,6 @@
               "PENDING",
               "APPROVED",
               "REJECTED",
-              "SKIPPED",
               "CANCELLED"
             ],
             "title": "Status",
@@ -6164,6 +6226,14 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -6171,7 +6241,9 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "TodoPageOut",
         "type": "object"
@@ -6509,6 +6581,14 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -6516,7 +6596,9 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "QueueOut",
         "type": "object"
@@ -6568,6 +6650,14 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -6575,7 +6665,9 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "QueueOut",
         "type": "object"
@@ -6627,6 +6719,14 @@
             "title": "Items",
             "type": "array"
           },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -6634,7 +6734,9 @@
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "limit",
+          "offset"
         ],
         "title": "QueueOut",
         "type": "object"
@@ -6914,8 +7016,8 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 50,
-              "maximum": 200,
+              "default": 20,
+              "maximum": 100,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"

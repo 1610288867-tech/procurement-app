@@ -260,6 +260,8 @@ async def test_preview_is_read_only_and_matches_formal_submission(
             "clause_key": None,
             "clause_version": None,
             "candidate_count": 1,
+            "eligible_count": 1,
+            "selected_count": 1,
             "planned_task_count": 1,
             "reason": "品类审批策略命中",
         }

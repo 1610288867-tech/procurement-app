@@ -103,7 +103,7 @@ class TaskOut(BaseModel):
     step_order: int
     role: Literal["DEPT_MANAGER", "DEPT_HEAD", "PROCUREMENT", "FINANCE", "GM"]
     mode: Literal["SINGLE", "ALL"]
-    status: Literal["PENDING", "APPROVED", "REJECTED", "SKIPPED", "CANCELLED"]
+    status: Literal["PENDING", "APPROVED", "REJECTED", "CANCELLED"]
     assignee_id: uuid.UUID | None = None
     decided_by: uuid.UUID | None = None
     decided_at: datetime | None = None
@@ -137,6 +137,8 @@ class TodoItemOut(BaseModel):
 class TodoPageOut(BaseModel):
     items: list[TodoItemOut]
     total: int
+    limit: int
+    offset: int
 
 
 class TaskDetailOut(BaseModel):
@@ -156,6 +158,8 @@ class FlowOut(BaseModel):
     #: 提交那一刻的策略原件与它的版本 —— "为什么只走了两级"的依据就在这里
     policy_snapshot: dict
     policy_version: int
+    policy_snapshot_schema_version: int
+    approver_selection: list[dict[str, Any]] = Field(default_factory=list)
     started_at: datetime
     completed_at: datetime | None = None
     steps: list[TaskOut]
@@ -224,6 +228,8 @@ async def list_tasks(
             for task, request, category in rows
         ],
         total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -364,6 +370,8 @@ async def get_flow(request_id: uuid.UUID, user: CurrentUser, session: SessionDep
         current_step_order=flow.current_step_order,
         policy_snapshot=flow.policy_snapshot,
         policy_version=flow.policy_version,
+        policy_snapshot_schema_version=flow.policy_snapshot_schema_version,
+        approver_selection=list(flow.approver_selection or []),
         started_at=flow.started_at,
         completed_at=flow.completed_at,
         steps=[TaskOut.model_validate(task) for task in steps],

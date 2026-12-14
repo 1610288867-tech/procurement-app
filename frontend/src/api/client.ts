@@ -486,7 +486,6 @@ export type ApprovalTaskStatus =
   | "PENDING"
   | "APPROVED"
   | "REJECTED"
-  | "SKIPPED"
   | "CANCELLED";
 
 export type ApprovalMode = "SINGLE" | "ALL";

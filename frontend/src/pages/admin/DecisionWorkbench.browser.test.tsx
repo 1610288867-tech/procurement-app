@@ -97,6 +97,8 @@ const REQUESTS: RequestPageOut = {
     },
   ],
   total: 1,
+  limit: 20,
+  offset: 0,
 };
 
 const CLAUSES: ClauseListOut = {
@@ -127,6 +129,7 @@ const DECISION: DecisionDetailOut = {
   engine_version: "approval-engine/v2",
   input_snapshot: { amount_total_fen: 1_200_000_00, urgency: "URGENT" },
   policy_snapshot: { version: 4 },
+  policy_snapshot_schema_version: 1,
   clause_snapshots: [],
   original_chain: [
     { order: 1, role: "DEPT_MANAGER", mode: "SINGLE", source: "POLICY" },
@@ -151,6 +154,7 @@ const DECISION: DecisionDetailOut = {
 const REPLAY: DecisionReplayOut = {
   request_id: REQUESTS.items[0]!.id,
   engine_version: "approval-engine/v2",
+  policy_snapshot_schema_version: 1,
   compatible: true,
   replayed: true,
   matches_original: true,

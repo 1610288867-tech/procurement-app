@@ -18,6 +18,7 @@ import {
   Loading,
   PageHeader,
 } from "../../components/ui";
+import { Pagination } from "../../components/Pagination";
 
 type BadCase = {
   message_id: string;
@@ -43,9 +44,9 @@ type BadCaseList = {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function useBadCases(sessionId: string) {
+function useBadCases(sessionId: string, offset: number) {
   const valid = UUID_PATTERN.test(sessionId.trim());
-  const params = new URLSearchParams({ limit: "50", offset: "0" });
+  const params = new URLSearchParams({ limit: "20", offset: String(offset) });
   if (valid) params.set("session_id", sessionId.trim());
   return useQuery({
     queryKey: ["admin", "chat-bad-cases", sessionId],
@@ -56,7 +57,14 @@ function useBadCases(sessionId: string) {
 
 export default function AdminChatBadCases() {
   const [sessionId, setSessionId] = useState("");
-  const query = useBadCases(sessionId);
+  const [page, setPage] = useState(1);
+  const offset = (page - 1) * 20;
+  const query = useBadCases(sessionId, offset);
+
+  function changeSession(next: string) {
+    setSessionId(next);
+    setPage(1);
+  }
 
   return (
     <div data-testid="admin-chat-bad-cases">
@@ -70,7 +78,7 @@ export default function AdminChatBadCases() {
         <Field label="按会话筛选">
           <Input
             value={sessionId}
-            onChange={(event) => setSessionId(event.target.value)}
+            onChange={(event) => changeSession(event.target.value)}
             placeholder="会话 UUID，留空查看全部"
           />
         </Field>
@@ -113,6 +121,14 @@ export default function AdminChatBadCases() {
                 </article>
               ))}
             </div>
+          )}
+          {query.data.total > 20 && (
+            <Pagination
+              page={page}
+              pageSize={20}
+              total={query.data.total}
+              onChange={setPage}
+            />
           )}
         </Card>
       ) : null}

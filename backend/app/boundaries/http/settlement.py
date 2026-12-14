@@ -210,6 +210,8 @@ class MatchOut(BaseModel):
 class QueueOut(BaseModel):
     items: list[RequestSummaryOut]
     total: int
+    limit: int
+    offset: int
 
 
 # ------------------------------------------------------------------ 8.4 付款与归档
@@ -346,7 +348,12 @@ async def list_payment_queue(
         limit=limit,
         offset=offset,
     )
-    return QueueOut(items=[_summary(row) for row in rows], total=total)
+    return QueueOut(
+        items=[_summary(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # ------------------------------------------------------------------ 发票

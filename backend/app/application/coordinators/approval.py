@@ -38,11 +38,16 @@ from app.application.ports import (
     UserDirectoryPort,
 )
 from app.domain.approval_engine import (
+    MAX_ALL_SIGNERS_PER_STEP,
     ApprovalStep,
     exclude_requester,
     resolve_approval_chain,
 )
-from app.domain.decision import DECISION_ENGINE_VERSION, decision_output
+from app.domain.decision import (
+    DECISION_ENGINE_VERSION,
+    POLICY_SNAPSHOT_SCHEMA_VERSION,
+    decision_output,
+)
 from app.domain.enums import (
     FLOW_APPROVED,
     FLOW_CANCELLED,
@@ -79,6 +84,9 @@ class ApprovalStepPlan:
 
     step: ApprovalStep
     candidate_count: int
+    eligible_count: int
+    selected_count: int
+    assignee_ids: tuple[str, ...]
     tasks: list[dict[str, Any]]
 
     @property
@@ -157,6 +165,17 @@ class ApprovalCoordinator:
             chain=chain, department_id=department_id, requester_id=requester_id
         )
         task_specs = [task for plan in planned for task in plan.tasks]
+        selection_snapshot = [
+            {
+                "step_order": int(plan.step.order),
+                "role": str(plan.step.role),
+                "mode": str(plan.step.mode),
+                "eligible_count": int(plan.eligible_count),
+                "selected_count": int(plan.selected_count),
+                "assignee_ids": list(plan.assignee_ids),
+            }
+            for plan in planned
+        ]
 
         flow = await self._approvals.create_flow(
             request_id=request_id,
@@ -164,6 +183,7 @@ class ApprovalCoordinator:
             current_step_order=chain[0].order,
             policy_snapshot=historical_policy,
             policy_version=policy_version,
+            selection_snapshot=selection_snapshot,
         )
         tasks = await self._approvals.add_tasks(
             flow_id=flow.id, request_id=request_id, tasks=task_specs
@@ -176,6 +196,7 @@ class ApprovalCoordinator:
                 engine_version=DECISION_ENGINE_VERSION,
                 input_snapshot=dict(input_snapshot or context),
                 policy_snapshot=historical_policy,
+                policy_snapshot_schema_version=POLICY_SNAPSHOT_SCHEMA_VERSION,
                 clause_snapshots=clause_snapshots,
                 output_chain=decision_output(chain),
             )
@@ -389,6 +410,10 @@ class ApprovalCoordinator:
                 )
 
             if step.mode == MODE_ALL:
+                ordered = sorted(
+                    candidates,
+                    key=lambda candidate: (candidate.full_name, candidate.id),
+                )[:MAX_ALL_SIGNERS_PER_STEP]
                 tasks = [
                     {
                         "step_order": step.order,
@@ -398,12 +423,15 @@ class ApprovalCoordinator:
                         "clause_key": step.clause_key,
                         "clause_version": step.clause_version,
                     }
-                    for candidate in candidates
+                    for candidate in ordered
                 ]
                 planned.append(
                     ApprovalStepPlan(
                         step=step,
                         candidate_count=len(candidates),
+                        eligible_count=len(candidates),
+                        selected_count=len(tasks),
+                        assignee_ids=tuple(str(task["assignee_id"]) for task in tasks),
                         tasks=tasks,
                     )
                 )
@@ -419,7 +447,7 @@ class ApprovalCoordinator:
                     }
                 ]
                 planned.append(
-                    ApprovalStepPlan(step=step, candidate_count=len(candidates), tasks=tasks)
+                    ApprovalStepPlan(step=step, candidate_count=len(candidates), eligible_count=len(candidates), selected_count=1, assignee_ids=(), tasks=tasks)
                 )
         return planned
 

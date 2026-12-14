@@ -10,6 +10,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.decision import POLICY_SNAPSHOT_SCHEMA_VERSION
 from app.infrastructure.records.decision import DecisionRecord
 
 
@@ -25,6 +26,7 @@ class DecisionRepository:
         engine_version: str,
         input_snapshot: dict,
         policy_snapshot: dict,
+        policy_snapshot_schema_version: int = POLICY_SNAPSHOT_SCHEMA_VERSION,
         clause_snapshots: list[dict],
         output_chain: list[dict],
     ) -> DecisionRecord:
@@ -34,6 +36,7 @@ class DecisionRepository:
             engine_version=engine_version,
             input_snapshot=dict(input_snapshot),
             policy_snapshot=dict(policy_snapshot),
+            policy_snapshot_schema_version=policy_snapshot_schema_version,
             clause_snapshots=list(clause_snapshots),
             output_chain=list(output_chain),
         )

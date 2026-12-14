@@ -162,6 +162,8 @@ class ReceiveOut(BaseModel):
 class QueueOut(BaseModel):
     items: list[RequestSummaryOut]
     total: int
+    limit: int
+    offset: int
 
 
 def _summary(request: Any) -> RequestSummaryOut:
@@ -222,7 +224,12 @@ async def list_receipt_queue(
         limit=limit,
         offset=offset,
     )
-    return QueueOut(items=[_summary(row) for row in rows], total=total)
+    return QueueOut(
+        items=[_summary(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 # ------------------------------------------------------------------ 订单
