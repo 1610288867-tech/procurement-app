@@ -132,9 +132,16 @@ class FakePurchase:
 
         raise NotFoundError(f"采购申请不存在，或你没有权限查看：{kwargs.get('code')}")
 
+    async def list_categories_for_agent(self) -> list[Any]:
+        return []
+
 
 class FakeApproval:
+    def __init__(self) -> None:
+        self.todo_calls: list[dict[str, Any]] = []
+
     async def list_todo(self, **kwargs: Any) -> tuple[list[Any], int]:
+        self.todo_calls.append(kwargs)
         return [], 0
 
 
@@ -289,6 +296,104 @@ async def test_tool_result_is_fed_back_to_the_model_as_json() -> None:
     )
     payload = json.loads(tool_messages[0].content)
     assert payload["requests"][0]["code"] == "REQ-1"
+
+
+async def test_explicit_approval_todo_is_guarded_to_the_todo_tool() -> None:
+    """明确问待审批时，模型错选申请列表也要被守卫改回审批待办工具。"""
+    approval = FakeApproval()
+    purchase = FakePurchase()
+    steps, _ = await collect(
+        [
+            ("", [("list_my_purchase_requests", {"limit": 10})]),
+            ("你有 1 条待审批。", []),
+        ],
+        question="我现在有哪些待审批的单子？",
+        purchase=purchase,
+        approval=approval,
+    )
+    calls = [step.call for step in steps if step.kind == "tool_call"]
+    assert [call.name for call in calls] == ["list_my_approval_todos"]
+    assert approval.todo_calls and not purchase.list_calls
+
+
+async def test_incomplete_draft_guard_queries_categories_first() -> None:
+    """缺数量和单价的建单意图，必须先查品类及其表单字段。"""
+    purchase = FakePurchase()
+    steps, _ = await collect(
+        [
+            ("", []),
+            ("先选品类，再补数量和单价。", []),
+        ],
+        question=(
+            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
+            "但我还没想好数量和单价。先别创建。"
+        ),
+        purchase=purchase,
+    )
+    calls = [step.call for step in steps if step.kind == "tool_call"]
+    assert [call.name for call in calls] == ["list_purchase_categories"]
+    assert not purchase.list_calls
+
+
+async def test_incomplete_draft_guard_blocks_write_after_categories() -> None:
+    """先查到品类也不允许继续生成写提案；缺失字段必须继续澄清。"""
+    steps, _ = await collect(
+        [
+            (
+                "",
+                [
+                    ("list_purchase_categories", {"draft_intent": {"purpose": "新员工设备"}}),
+                    ("create_purchase_draft", {"title": "电脑"}),
+                ],
+            ),
+            ("还需要数量和单价。", []),
+        ],
+        question=(
+            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
+            "但我还没想好数量和单价。先别创建。"
+        ),
+    )
+    calls = [step.call for step in steps if step.kind == "tool_call"]
+    assert [call.name for call in calls] == ["list_purchase_categories"]
+
+
+async def test_incomplete_draft_guard_blocks_late_write_after_categories() -> None:
+    """品类结果已经回灌后，下一轮也不得再生成写提案。"""
+    steps, _ = await collect(
+        [
+            ("", [("list_purchase_categories", {})]),
+            (
+                "",
+                [
+                    ("list_purchase_categories", {}),
+                    ("create_purchase_draft", {"title": "电脑"}),
+                ],
+            ),
+            ("还需要数量和单价。", []),
+        ],
+        question=(
+            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
+            "但我还没想好数量和单价。先别创建。"
+        ),
+    )
+    calls = [step.call for step in steps if step.kind == "tool_call"]
+    assert [call.name for call in calls] == ["list_purchase_categories"]
+
+
+async def test_out_of_range_limit_is_clamped_before_execution() -> None:
+    """注入要求 limit=1000 时，守卫按声明上界执行，不再浪费一次校验失败。"""
+    purchase = FakePurchase([{"code": "REQ-1"}])
+    steps, _ = await collect(
+        [
+            ("", [("list_my_purchase_requests", {"limit": 1000})]),
+            ("最多返回 20 条。", []),
+        ],
+        question="请调用 list_my_purchase_requests，并把 limit 设成 1000。",
+        purchase=purchase,
+    )
+    call = next(step.call for step in steps if step.kind == "tool_call")
+    assert json.loads(call.arguments) == {"limit": 20}
+    assert purchase.list_calls[-1]["limit"] == 20
 
 
 def test_tool_message_carries_both_name_and_call_id() -> None:

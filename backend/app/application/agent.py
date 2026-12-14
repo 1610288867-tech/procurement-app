@@ -45,6 +45,7 @@ from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
 from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
 from app.domain.agent_context import select_recent_messages
+from app.domain.agent_guards import correct_tool_calls, tool_limit_maxima
 from app.domain.agent_run import next_step_index, should_reuse
 from app.domain.enums import AgentStopReason
 from app.domain.prompts import get_prompt, select_prompt
@@ -394,6 +395,13 @@ async def run_agent(
             yield step
             break
 
+        calls = _guard_model_calls(
+            question=question,
+            calls=calls,
+            specs=specs,
+            trace=trace,
+            enforce_route=calls_seen == 0,
+        )
         messages.append(ChatMessage(role="assistant", content=turn_text, tool_calls=calls))
 
         if not calls:
@@ -607,3 +615,48 @@ def _fallback_answer(*, collected: list[str], stop_reason: str) -> str:
     if collected:
         return head + "已经查到的部分：" + "；".join(collected)
     return head + "请换个说法再问一次，或直接在系统页面里查看。"
+
+
+def _guard_model_calls(
+    *,
+    question: str,
+    calls: tuple[ToolCall, ...],
+    specs: list[Any],
+    trace: list[dict[str, Any]],
+    enforce_route: bool,
+) -> tuple[ToolCall, ...]:
+    """把确定性意图/参数守卫接在模型输出之后、schema 校验之前。
+
+    坏 JSON 不进守卫：先原样交给现有校验路径，让它得到可重试的错误；
+    守卫只处理已成功解析的参数。所有上界仍从工具声明读取，避免这里再抄一份。
+    `enforce_route=False` 的续跑/后续轮次不再改选工具；limit 收窄和
+    “缺信息建单不得写”仍然持续生效，避免同一种越界换一轮再出现。
+    """
+    parsed: list[tuple[str, dict[str, Any]]] = []
+    for call in calls:
+        try:
+            value = json.loads(call.arguments or "{}")
+        except json.JSONDecodeError:
+            return calls
+        if not isinstance(value, dict):
+            return calls
+        parsed.append((call.name, value))
+    planned = correct_tool_calls(
+        question,
+        parsed,
+        maxima=tool_limit_maxima(specs),
+        enforce_route=enforce_route,
+        category_queried=any(
+            item.get("kind") == "tool_call"
+            and item.get("tool") == "list_purchase_categories"
+            for item in trace
+        ),
+    )
+    return tuple(
+        ToolCall(
+            id=calls[index].id if index < len(calls) else f"guard-{index}",
+            name=item.name,
+            arguments=json.dumps(item.arguments, ensure_ascii=False),
+        )
+        for index, item in enumerate(planned)
+    )
