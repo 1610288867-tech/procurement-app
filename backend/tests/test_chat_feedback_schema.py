@@ -27,6 +27,6 @@ async def test_chat_feedback_foreign_keys_match_orm() -> None:
         ).all()
 
     assert rows == [
-        ("fk_chat_feedback_message_id_chat_messages", "CASCADE", False),
-        ("fk_chat_feedback_user_id_users", "RESTRICT", False),
+        ("fk_chat_feedback_message_id_chat_messages", "CASCADE", True),
+        ("fk_chat_feedback_user_id_users", "RESTRICT", True),
     ]

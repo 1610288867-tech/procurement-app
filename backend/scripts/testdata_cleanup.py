@@ -66,7 +66,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 sys.path.insert(0, ".")
 
-from sqlalchemy import String, cast, delete, func, or_, select  # noqa: E402
+from sqlalchemy import String, and_, cast, delete, func, or_, select, text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 
 from app.config import get_settings  # noqa: E402
@@ -88,9 +88,13 @@ from app.infrastructure.records.catalog import (  # noqa: E402
     BudgetTransactionRecord,
     DepartmentRecord,
     PurchaseCategoryRecord,
+    SupplierRecord,
 )
 from app.infrastructure.records.clause import ClauseRecord  # noqa: E402
+from app.infrastructure.records.fulfillment import PurchaseOrderRecord  # noqa: E402
+from app.infrastructure.records.invoice import InvoiceRecord  # noqa: E402
 from app.infrastructure.records.knowledge import (  # noqa: E402
+    ChatFeedbackRecord,
     ChatMessageRecord,
     ChatSessionRecord,
     KnowledgeChunkRecord,
@@ -101,6 +105,9 @@ from app.infrastructure.records.purchase import (  # noqa: E402
     PurchaseItemRecord,
     PurchaseRequestRecord,
     RequestEventRecord,
+)
+from app.infrastructure.records.sourcing import (  # noqa: E402
+    QuotationRecord,
 )
 
 #: 页面实测（m6-页面实测.mjs）造的数据
@@ -126,6 +133,30 @@ TEST_CATEGORY_PREFIX = "TCAT-%"
 TEST_DEPARTMENT_PREFIXES = ("TDEP-%", "TAGT-%")
 TEST_USERNAME_PREFIX = "t-%"
 
+#: 2026-12-14 用户确认的历史测试主数据口径。这些都是显式前缀；
+#: `CAT-` / `DEMO-` / `ADM-*` / `FIN` / `PUR` 等种子演示对象不会命中。
+HISTORICAL_CATEGORY_PREFIXES = ("t-CAT-", "PERFCAT-")
+HISTORICAL_DEPARTMENT_PREFIXES = (
+    "t-DEPT-",
+    "t-DEPT2-",
+    "PERF-",
+    "t-OWN-",
+)
+
+#: 旧窄口径测试供应商：2026-12-12 验收记录中的 8 个
+#: （7 个同行 + 1 个中标）。`SP-*` 绩效供应商是新宽口径，只列名复核，不清。
+NARROW_SUPPLIER_CODE_PREFIX = "PEER-"
+NARROW_SUPPLIER_NAME_MARKER = "中标供应商"
+
+#: 42 张试点申请是历史验收证据，本轮用户明确要求保留。
+PILOT_REQUEST_TITLE_PREFIX = "试点写操作验证-测试数据%"
+
+#: `chat_feedback` 迁移的 NOT VALID 外键；清完孤立行后立即完成校验。
+CHAT_FEEDBACK_CONSTRAINTS = (
+    "fk_chat_feedback_message_id_chat_messages",
+    "fk_chat_feedback_user_id_users",
+)
+
 #: **演示用的系统管理员账号名**。
 #:
 #: 为什么要单列它：脚本与集成测试大量用 `admin` 提问（M11 的问答要一个登录账号），
@@ -135,6 +166,42 @@ TEST_USERNAME_PREFIX = "t-%"
 #: 而真要有"管理员在用"的场合，这个清理脚本本来就不该在那台机器上跑。
 #: 只清**聊天**（会话 / 消息），不动 admin 账号与它建的其它数据。
 DEMO_ADMIN_USERNAME = "admin"
+
+
+def is_historical_test_category(code: str, _name: str | None = None) -> bool:
+    """只认用户确认的历史品类前缀；种子/演示编码全部不命中。"""
+    return code.startswith(HISTORICAL_CATEGORY_PREFIXES)
+
+
+def is_historical_test_department(code: str, _name: str | None = None) -> bool:
+    """只认历史测试部门前缀；`ADM/DEMO/FIN/PUR` 等种子演示对象不命中。"""
+    return code.startswith(HISTORICAL_DEPARTMENT_PREFIXES)
+
+
+def is_old_narrow_test_supplier(code: str, name: str | None = None) -> bool:
+    """旧窄口径 = `PEER-*` 同行 + 名称里带完整“中标供应商”的测试行。"""
+    return code.startswith(NARROW_SUPPLIER_CODE_PREFIX) or (
+        NARROW_SUPPLIER_NAME_MARKER in (name or "")
+    )
+
+
+async def _historical_category_residual(
+    session: AsyncSession, protected_category_ids: set[object]
+) -> int:
+    """回查历史品类残留；为保留试点而保护的品类不算失败。"""
+    statement = select(func.count()).select_from(PurchaseCategoryRecord).where(
+        or_(
+            *[
+                PurchaseCategoryRecord.code.like(f"{prefix}%")
+                for prefix in HISTORICAL_CATEGORY_PREFIXES
+            ]
+        )
+    )
+    if protected_category_ids:
+        statement = statement.where(
+            PurchaseCategoryRecord.id.not_in(list(protected_category_ids))
+        )
+    return int((await session.execute(statement)).scalar_one())
 
 
 async def _registered_keys(session: AsyncSession) -> set[str]:
@@ -292,6 +359,14 @@ async def _cleanup_test_audit(session: AsyncSession, *, dry_run: bool) -> int:
         AuditLogRecord.after["code"].astext.like("SELFCHECK-%"),
         AuditLogRecord.after["code"].astext.like("TDEP-%"),
         AuditLogRecord.after["code"].astext.like("TSUP-%"),
+        AuditLogRecord.after["code"].astext.like("t-CAT-%"),
+        AuditLogRecord.after["code"].astext.like("PERFCAT-%"),
+        AuditLogRecord.after["code"].astext.like("t-DEPT-%"),
+        AuditLogRecord.after["code"].astext.like("t-DEPT2-%"),
+        AuditLogRecord.after["code"].astext.like("PERF-%"),
+        AuditLogRecord.after["code"].astext.like("t-OWN-%"),
+        AuditLogRecord.after["code"].astext.like("PEER-%"),
+        AuditLogRecord.after["name"].astext.like("%中标供应商%"),
         AuditLogRecord.after["username"].astext.like("t-%"),
         # H-002：知识库上传/重试审计的目标是文档 UUID、没有 code 可认，
         # 用快照里的 `source_key` 认测试语料（与 `KNOWLEDGE_SOURCE_PREFIXES` 同一口径）。
@@ -328,28 +403,42 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
     category_prefixes = [PAGE_CATEGORY_PREFIX]
     if scope == "all":
         category_prefixes += [SELFCHECK_CATEGORY_PREFIX, TEST_CATEGORY_PREFIX]
+    historical_patterns = scope == "all"
 
     async with SessionFactory() as session:
         # ---- 选定要删的对象 ----
-        category_ids = list(
-            (
-                await session.scalars(
-                    select(PurchaseCategoryRecord.id).where(
-                        or_(
-                            *[
-                                PurchaseCategoryRecord.code.like(prefix)
-                                for prefix in category_prefixes
-                            ]
-                        )
+        category_rows = (
+            await session.execute(
+                select(PurchaseCategoryRecord.id, PurchaseCategoryRecord.code)
+                .where(
+                    or_(
+                        *[
+                            PurchaseCategoryRecord.code.like(prefix)
+                            for prefix in category_prefixes
+                        ]
                     )
                 )
+            )
+        ).all()
+        if historical_patterns:
+            extra_categories = (
+                await session.execute(
+                    select(PurchaseCategoryRecord.id, PurchaseCategoryRecord.code)
+                )
             ).all()
-        )
-        department_ids = (
+            category_rows.extend(
+                row
+                for row in extra_categories
+                if is_historical_test_category(str(row.code))
+                and not any(row.id == existing.id for existing in category_rows)
+            )
+        category_ids = [row.id for row in category_rows]
+
+        department_rows = (
             list(
                 (
-                    await session.scalars(
-                        select(DepartmentRecord.id).where(
+                    await session.execute(
+                        select(DepartmentRecord.id, DepartmentRecord.code).where(
                             or_(
                                 *[
                                     DepartmentRecord.code.like(prefix)
@@ -363,6 +452,34 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
             if scope == "all"
             else []
         )
+        if historical_patterns:
+            extra_departments = (
+                await session.execute(select(DepartmentRecord.id, DepartmentRecord.code))
+            ).all()
+            department_rows.extend(
+                row
+                for row in extra_departments
+                if is_historical_test_department(str(row.code))
+                and not any(row.id == existing.id for existing in department_rows)
+            )
+        department_ids = [row.id for row in department_rows]
+
+        supplier_rows = (
+            list(
+                (
+                    await session.execute(
+                        select(SupplierRecord.id, SupplierRecord.code, SupplierRecord.name)
+                    )
+                ).all()
+            )
+            if historical_patterns
+            else []
+        )
+        supplier_ids = [
+            row.id
+            for row in supplier_rows
+            if is_old_narrow_test_supplier(str(row.code), row.name)
+        ]
         username_pattern = TEST_USERNAME_PREFIX if scope == "all" else "t-never-match-%"
 
         request_ids = list(
@@ -372,7 +489,14 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                         or_(
                             PurchaseRequestRecord.title.like(PAGE_TITLE_PREFIX),
                             PurchaseRequestRecord.title.like(SELFCHECK_TITLE_PREFIX),
-                            PurchaseRequestRecord.category_id.in_(category_ids or [None]),
+                            and_(
+                                PurchaseRequestRecord.category_id.in_(
+                                    category_ids or [None]
+                                ),
+                                ~PurchaseRequestRecord.title.like(
+                                    PILOT_REQUEST_TITLE_PREFIX
+                                ),
+                            ),
                         )
                     )
                 )
@@ -436,6 +560,82 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                 )
             ).all()
         )
+        # 试点申请永远优先保留：如果它挂在本轮候选主数据上，就把对应主数据
+        # 从“本轮可删集合”中退出来，宁可留候选，也不删用户要求保留的证据。
+        pilot_rows = (
+            (
+                await session.execute(
+                    select(
+                        PurchaseRequestRecord.category_id,
+                        PurchaseRequestRecord.department_id,
+                    ).where(PurchaseRequestRecord.title.like(PILOT_REQUEST_TITLE_PREFIX))
+                )
+            ).all()
+            if historical_patterns
+            else []
+        )
+        protected_category_ids = {row.category_id for row in pilot_rows if row.category_id}
+        protected_department_ids = {
+            row.department_id for row in pilot_rows if row.department_id
+        }
+        category_ids = [
+            item for item in category_ids if item not in protected_category_ids
+        ]
+        department_ids = [
+            item for item in department_ids if item not in protected_department_ids
+        ]
+        supplier_reference_count = int(
+            (
+                await session.execute(
+                    select(func.count()).select_from(QuotationRecord).where(
+                        QuotationRecord.supplier_id.in_(supplier_ids or [None])
+                    )
+                )
+            ).scalar_one()
+        ) + int(
+            (
+                await session.execute(
+                    select(func.count()).select_from(PurchaseOrderRecord).where(
+                        PurchaseOrderRecord.supplier_id.in_(supplier_ids or [None])
+                    )
+                )
+            ).scalar_one()
+        ) + int(
+            (
+                await session.execute(
+                    select(func.count()).select_from(InvoiceRecord).where(
+                        InvoiceRecord.supplier_id.in_(supplier_ids or [None])
+                    )
+                )
+            ).scalar_one()
+        )
+        orphan_feedback_ids = list(
+                await session.scalars(
+                    select(ChatFeedbackRecord.id)
+                    .outerjoin(
+                        ChatMessageRecord,
+                        ChatMessageRecord.id == ChatFeedbackRecord.message_id,
+                    )
+                    .outerjoin(UserRecord, UserRecord.id == ChatFeedbackRecord.user_id)
+                    .where(
+                        or_(
+                            ChatMessageRecord.id.is_(None),
+                            UserRecord.id.is_(None),
+                        )
+                    )
+            )
+        ) if historical_patterns else []
+        pilot_count = (
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(PurchaseRequestRecord)
+                    .where(PurchaseRequestRecord.title.like(PILOT_REQUEST_TITLE_PREFIX))
+                )
+            ).scalar_one()
+            if historical_patterns
+            else 0
+        )
 
         print(f"范围={scope}{'（空跑）' if dry_run else ''}")
         print(
@@ -443,18 +643,62 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
             f"账号 {len(user_ids)} / 申请 {len(request_ids)} / 制度文档 {len(knowledge_doc_ids)}"
             f" / Agent 运行 {agent_run_count}"
         )
+        if historical_patterns:
+            print(
+                f"  历史扩展：供应商 {len(supplier_ids)}（旧窄口径） / "
+                f"孤立反馈 {len(orphan_feedback_ids)} / "
+                f"试点保留 {pilot_count} 张"
+            )
         if dry_run:
             names = list(
                 (
                     await session.scalars(
                         select(PurchaseCategoryRecord.code).where(
                             PurchaseCategoryRecord.id.in_(category_ids or [None])
-                        )
+                        ).limit(5)
                     )
                 ).all()
             )
             for name in names:
                 print(f"    会删品类：{name}")
+            if len(category_ids) > len(names):
+                print(f"    会删品类：…（共 {len(category_ids)} 个）")
+            category_budget_count = (
+                await session.execute(
+                    select(func.count()).select_from(BudgetRecord).where(
+                        BudgetRecord.category_id.in_(category_ids or [None])
+                    )
+                )
+            ).scalar_one()
+            category_request_count = (
+                await session.execute(
+                    select(func.count()).select_from(PurchaseRequestRecord).where(
+                        PurchaseRequestRecord.category_id.in_(category_ids or [None]),
+                        ~PurchaseRequestRecord.title.like(PILOT_REQUEST_TITLE_PREFIX),
+                    )
+                )
+            ).scalar_one()
+            department_budget_count = (
+                await session.execute(
+                    select(func.count()).select_from(BudgetRecord).where(
+                        BudgetRecord.department_id.in_(department_ids or [None])
+                    )
+                )
+            ).scalar_one()
+            department_user_count = (
+                await session.execute(
+                    select(func.count()).select_from(UserRecord).where(
+                        UserRecord.username.like(TEST_USERNAME_PREFIX),
+                        UserRecord.department_id.in_(department_ids or [None]),
+                    )
+                )
+            ).scalar_one()
+            print(
+                f"    关联核对：品类预算 {category_budget_count} / "
+                f"品类申请 {category_request_count} / "
+                f"部门预算 {department_budget_count} / "
+                f"部门测试账号 {department_user_count}"
+            )
             request_titles = list(
                 (
                     await session.scalars(
@@ -480,6 +724,28 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                 more = "" if len(department_ids) <= 5 else f" …（共 {len(department_ids)} 个）"
                 print(f"    会删部门：{', '.join(doomed_codes)}{more}")
             print(f"    会删 Agent 运行：{agent_run_count} 条")
+            if historical_patterns:
+                supplier_codes = [
+                    row.code
+                    for row in supplier_rows
+                    if row.id in supplier_ids
+                ]
+                print(f"    会删供应商：{', '.join(supplier_codes)}")
+                review_suppliers = [
+                    f"{row.code} / {row.name}"
+                    for row in supplier_rows
+                    if row.id not in supplier_ids
+                ]
+                print(
+                    "    供应商复核（不删）："
+                    + (", ".join(review_suppliers) if review_suppliers else "无")
+                )
+                print(f"    会删孤立反馈：{len(orphan_feedback_ids)} 条")
+                if supplier_reference_count:
+                    print(
+                        f"    ❌ 旧窄口径供应商仍有引用 {supplier_reference_count} 条，"
+                        "本轮不得删除"
+                    )
             audit_removed = await _cleanup_test_audit(session, dry_run=True)
             print(f"    会删测试审计：{audit_removed} 条")
             dry_orphans = _list_orphan_files(await _registered_keys(session))
@@ -487,6 +753,13 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
             return 0
 
         counts: dict[str, int] = {}
+
+        if supplier_reference_count:
+            print(
+                f"  ❌ 中止：旧窄口径供应商仍有 {supplier_reference_count} 条报价/订单/发票引用。"
+                "已回滚计划，未删除任何数据。"
+            )
+            return 1
 
         # ---- ① 申请及其从属数据（先删引用方，避免外键挡住）----
         if request_ids:
@@ -666,6 +939,29 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                 )
             ).rowcount or 0
 
+        # ---- ⑥ 旧窄口径供应商：仅在预检确认 0 引用时到这里 ----
+        if supplier_ids:
+            counts["供应商"] = (
+                await session.execute(
+                    delete(SupplierRecord).where(SupplierRecord.id.in_(supplier_ids))
+                )
+            ).rowcount or 0
+
+        # ---- ⑦ 孤立反馈与外键收口：先删历史坏行，再完成两个 NOT VALID ----
+        if orphan_feedback_ids:
+            counts["孤立反馈"] = (
+                await session.execute(
+                    delete(ChatFeedbackRecord).where(
+                        ChatFeedbackRecord.id.in_(orphan_feedback_ids)
+                    )
+                )
+            ).rowcount or 0
+        for constraint in CHAT_FEEDBACK_CONSTRAINTS:
+            await session.execute(
+                text(f"ALTER TABLE chat_feedback VALIDATE CONSTRAINT {constraint}")
+            )
+            counts[f"外键校验:{constraint.split('_')[-1]}"] = 1
+
         await session.commit()
 
         deleted = {key: value for key, value in counts.items() if value}
@@ -762,6 +1058,62 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                     .where(PurchaseRequestRecord.title.like(PAGE_TITLE_PREFIX))
                 )
             ).scalar_one(),
+            "历史品类": await _historical_category_residual(
+                session, protected_category_ids
+            )
+            if historical_patterns
+            else 0,
+            "历史部门": (
+                await session.execute(
+                    select(func.count())
+                    .select_from(DepartmentRecord)
+                    .where(
+                        or_(
+                            *[
+                                DepartmentRecord.code.like(f"{prefix}%")
+                                for prefix in HISTORICAL_DEPARTMENT_PREFIXES
+                            ]
+                        )
+                    )
+                )
+            ).scalar_one()
+            if historical_patterns
+            else 0,
+            "旧窄口径供应商": (
+                await session.execute(
+                    select(func.count()).select_from(SupplierRecord).where(
+                        or_(
+                            SupplierRecord.code.startswith(
+                                NARROW_SUPPLIER_CODE_PREFIX
+                            ),
+                            SupplierRecord.name.contains(
+                                NARROW_SUPPLIER_NAME_MARKER
+                            ),
+                        )
+                    )
+                )
+            ).scalar_one()
+            if historical_patterns
+            else 0,
+            "孤立反馈": (
+                await session.execute(
+                    select(func.count())
+                    .select_from(ChatFeedbackRecord)
+                    .outerjoin(
+                        ChatMessageRecord,
+                        ChatMessageRecord.id == ChatFeedbackRecord.message_id,
+                    )
+                    .outerjoin(UserRecord, UserRecord.id == ChatFeedbackRecord.user_id)
+                    .where(
+                        or_(
+                            ChatMessageRecord.id.is_(None),
+                            UserRecord.id.is_(None),
+                        )
+                    )
+                )
+            ).scalar_one()
+            if historical_patterns
+            else 0,
             # Agent 运行也要回查：它是**唯一**一条"删不掉也不报错"的链路
             # （`actor_id` 是 RESTRICT），不回查就只会看到"账号残留 0"却不知道为什么。
             # 被拒留痕也要回查：它的 actor_id 没有外键，删账号**不会报错**，

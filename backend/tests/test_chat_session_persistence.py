@@ -33,12 +33,34 @@ pytestmark = pytest.mark.integration
 async def _client_for(user_factory, roles: list[str]) -> AsyncClient:
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     account = await user_factory(roles=roles, department_id=None)
+    client.account = account
     response = await client.post(
         "/api/v1/auth/login",
         json={"username": account.username, "password": account.password},
     )
     assert response.status_code == 200, response.text
     return client
+
+
+async def _drop_sessions_for_account(user_id) -> None:
+    """模型错误路径也可能留下会话；按测试账号收口，不把负担留给 fixture。"""
+    async with SessionFactory() as session:
+        rows = (
+            await session.execute(
+                text("select id from chat_sessions where user_id = cast(:uid as uuid)"),
+                {"uid": str(user_id)},
+            )
+        ).scalars().all()
+        for sid in rows:
+            await session.execute(
+                text("delete from chat_messages where session_id = cast(:sid as uuid)"),
+                {"sid": str(sid)},
+            )
+            await session.execute(
+                text("delete from chat_sessions where id = cast(:sid as uuid)"),
+                {"sid": str(sid)},
+            )
+        await session.commit()
 
 
 async def _ask_frames(client: AsyncClient, payload: dict, *, stop_after_meta: bool = False) -> list[dict]:
@@ -114,6 +136,7 @@ async def test_session_and_question_persist_at_meta(user_factory) -> None:
         assert message_row[0] == "持久化边界验证"
     finally:
         await _drop_session(sid)
+        await _drop_sessions_for_account(client.account.id)
 
 
 async def test_same_session_continue_without_missing(user_factory) -> None:
@@ -135,6 +158,7 @@ async def test_same_session_continue_without_missing(user_factory) -> None:
         assert len(sessions_after) == len(sessions_before)  # 继续会话不重复建
     finally:
         await _drop_session(sid)
+        await _drop_sessions_for_account(client.account.id)
 
 
 async def test_other_users_session_rejected(user_factory) -> None:
