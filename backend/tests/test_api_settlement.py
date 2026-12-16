@@ -62,6 +62,7 @@ from app.infrastructure.records.purchase import (
 from app.infrastructure.records.sourcing import QuotationRecord
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
+from tests.outbox_cleanup import purge_event_outbox
 
 pytestmark = pytest.mark.integration
 
@@ -140,6 +141,11 @@ class World:
     async def purge(self) -> None:
         """按外键顺序清理（发票 → 收货明细 → 收货单 → 订单明细 → 订单 → 报价 → 申请）。"""
         async with SessionFactory() as session:
+            await purge_event_outbox(
+                session,
+                request_ids=self.requests,
+                actor_ids=self.actors,
+            )
             if self.requests:
                 await session.execute(
                     delete(InvoiceRecord).where(

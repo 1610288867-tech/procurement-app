@@ -14,7 +14,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infrastructure.records.purchase import RequestEventRecord
+from app.infrastructure.records.purchase import PurchaseRequestRecord, RequestEventRecord
+from app.infrastructure.repositories.event_outbox_repo import EventOutboxRepository
 
 
 class RequestEventRepository:
@@ -54,6 +55,7 @@ class RequestEventRepository:
         )
         self.session.add(record)
         await self.session.flush()
+        await self._route_outbox(record)
         return record
 
     async def list_for_request(self, request_id: uuid.UUID) -> list[RequestEventRecord]:
@@ -64,3 +66,20 @@ class RequestEventRepository:
             .order_by(RequestEventRecord.seq)
         )
         return list((await self.session.scalars(statement)).all())
+
+    async def _route_outbox(self, record: RequestEventRecord) -> None:
+        """白名单事件在业务事务内生成 Outbox；非白名单不产生投递意图。"""
+        request = await self.session.get(PurchaseRequestRecord, record.request_id)
+        if request is None:  # pragma: no cover - 事件外键保证申请存在
+            return
+        await EventOutboxRepository(self.session).route_request(
+            event_id=record.id,
+            event_type=record.event_type,
+            source_event_seq=int(record.seq),
+            thread_id=record.request_id,
+            owner_id=request.requester_id,
+            payload=dict(record.payload or {}),
+            request_title=request.title,
+            request_code=request.code,
+            actor_id=record.actor_id,
+        )

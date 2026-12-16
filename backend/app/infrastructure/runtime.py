@@ -32,6 +32,10 @@ from typing import Any
 
 from app.application.coordinators.policy_audit import PolicyAuditCoordinator
 from app.database import SessionFactory
+from app.domain.event_routing import (
+    deviation_notification_event_id,
+    route_deviation_event,
+)
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.clause_repo import ClauseRepository
@@ -56,11 +60,37 @@ def new_session() -> Any:
 def approval_deviation_refresher(session: Any) -> Any:
     """在组合根装配审批事件的偏差投影器；HTTP 边界之间不互相导入。"""
 
-    return PolicyAuditCoordinator(
+    coordinator = PolicyAuditCoordinator(
         clauses=ClauseRepository(session),
         catalog=CatalogRepository(session),
         approvals=ApprovalRepository(session),
         decisions=DecisionRepository(session),
         snapshots=PolicyDeviationSnapshotRepository(session),
         uow=session,
-    ).refresh_snapshot
+    )
+
+    async def refresh_and_route(event: Any) -> Any:
+        result = await coordinator.refresh_snapshot(event)
+        if result is not None and getattr(result, "updated", False):
+            record = result.record
+            route = route_deviation_event(
+                dict(record.payload),
+                event_id=record.source_event_id,
+                event_seq=int(record.source_event_seq),
+            )
+            if route is not None:
+                from app.infrastructure.repositories.event_outbox_repo import (
+                    EventOutboxRepository,
+                )
+
+                await EventOutboxRepository(session).route(
+                    route,
+                    event_id=deviation_notification_event_id(record.source_event_id),
+                    source_event_seq=int(record.source_event_seq),
+                    payload=dict(record.payload),
+                    owner_id=None,
+                    actor_id=None,
+                )
+        return result
+
+    return refresh_and_route

@@ -60,6 +60,7 @@ from tests.conftest import (
     create_budget,
     login_as,
 )
+from tests.outbox_cleanup import purge_event_outbox
 
 pytestmark = pytest.mark.integration
 
@@ -108,6 +109,11 @@ class World:
     async def purge(self) -> None:
         """按外键顺序清理（预算必须在品类与部门**之前**删：两处都是 RESTRICT）。"""
         async with SessionFactory() as session:
+            await purge_event_outbox(
+                session,
+                request_ids=self.requests,
+                actor_ids=self.actors,
+            )
             if self.requests:
                 await session.execute(
                     delete(ApprovalTaskRecord).where(

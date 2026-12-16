@@ -25,8 +25,10 @@ from sqlalchemy import delete, select
 
 from app.database import SessionFactory
 from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE, ROLE_REQUESTER
+from app.infrastructure.records.agent_task import AgentTaskEventRecord, AgentTaskRecord
 from app.infrastructure.records.audit import AuditLogRecord
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
+from app.infrastructure.records.outbox import EventDeliveryRecord, EventOutboxRecord
 from app.infrastructure.records.purchase import (
     IdempotencyRecord,
     PurchaseItemRecord,
@@ -109,6 +111,37 @@ async def user_factory() -> AsyncIterator[UserFactory]:
                 # 而这个工厂的清理**总是最后一个跑**；只要有任何一张表引用 users.id，
                 # 删账号就会撞外键，而且报错发生在 teardown 里，看不出是清理顺序的问题。
                 # M5 起 purchase_requests / request_events / idempotency_records 都引用它。
+                linked_outbox_ids = list(
+                    (
+                        await session.scalars(
+                            select(EventOutboxRecord.id)
+                            .join(
+                                EventDeliveryRecord,
+                                EventDeliveryRecord.outbox_id
+                                == EventOutboxRecord.id,
+                            )
+                            .where(EventDeliveryRecord.recipient_id.in_(created))
+                        )
+                    ).all()
+                )
+                await session.execute(
+                    delete(EventDeliveryRecord).where(
+                        (EventDeliveryRecord.recipient_id.in_(created))
+                        | (
+                            EventDeliveryRecord.outbox_id.in_(
+                                select(EventOutboxRecord.id).where(
+                                    EventOutboxRecord.owner_id.in_(created)
+                                )
+                            )
+                        )
+                    )
+                )
+                await session.execute(
+                    delete(EventOutboxRecord).where(
+                        EventOutboxRecord.owner_id.in_(created)
+                        | EventOutboxRecord.id.in_(linked_outbox_ids)
+                    )
+                )
                 await session.execute(
                     delete(RequestEventRecord).where(
                         RequestEventRecord.actor_id.in_(created)
@@ -131,6 +164,20 @@ async def user_factory() -> AsyncIterator[UserFactory]:
                 await session.execute(
                     delete(IdempotencyRecord).where(
                         IdempotencyRecord.actor_id.in_(created)
+                    )
+                )
+                await session.execute(
+                    delete(AgentTaskEventRecord).where(
+                        AgentTaskEventRecord.task_id.in_(
+                            select(AgentTaskRecord.id).where(
+                                AgentTaskRecord.actor_id.in_(created)
+                            )
+                        )
+                    )
+                )
+                await session.execute(
+                    delete(AgentTaskRecord).where(
+                        AgentTaskRecord.actor_id.in_(created)
                     )
                 )
                 # 审计的 actor_id 刻意不建外键（删账号不抹痕迹），所以清理测试账号时

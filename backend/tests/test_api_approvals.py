@@ -44,6 +44,7 @@ from app.infrastructure.records.catalog import (
     DepartmentRecord,
     PurchaseCategoryRecord,
 )
+from app.infrastructure.records.outbox import EventDeliveryRecord, EventOutboxRecord
 from app.infrastructure.records.purchase import (
     IdempotencyRecord,
     PurchaseItemRecord,
@@ -131,6 +132,21 @@ class World:
         """
         async with SessionFactory() as session:
             if self.requests:
+                outbox_ids = select(EventOutboxRecord.id).where(
+                    EventOutboxRecord.thread_id.in_(self.requests)
+                    | EventOutboxRecord.owner_id.in_(self.actors)
+                )
+                await session.execute(
+                    delete(EventDeliveryRecord).where(
+                        EventDeliveryRecord.outbox_id.in_(outbox_ids)
+                        | EventDeliveryRecord.recipient_id.in_(self.actors)
+                    )
+                )
+                await session.execute(
+                    delete(EventOutboxRecord).where(
+                        EventOutboxRecord.id.in_(outbox_ids)
+                    )
+                )
                 await session.execute(
                     delete(ApprovalTaskRecord).where(
                         ApprovalTaskRecord.request_id.in_(self.requests)

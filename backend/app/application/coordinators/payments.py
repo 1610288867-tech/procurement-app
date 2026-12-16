@@ -16,6 +16,7 @@ from app.application.coordinators.settlement_shared import (
 )
 from app.domain.enums import RequestStatus
 from app.domain.events import (
+    INVOICE_MATCH_FAILED,
     PAYMENT_COMPLETED,
     PAYMENT_CREATED,
     PAYMENT_FAILED,
@@ -259,6 +260,21 @@ class PaymentsOpsMixin(SettlementOpsCore):
             department_id=department_id,
         )
         if not precheck["passed"]:
+            # 这个事件必须先和 Outbox 一起提交，再抛 422；否则匹配失败只留在
+            # HTTP 响应里，后续重试/换人时看不到“上次为什么没有付成”。
+            await self._events.append(
+                request_id=payment.request_id,
+                event_type=INVOICE_MATCH_FAILED,
+                actor_id=actor_id,
+                from_status=request.status,
+                to_status=request.status,
+                payload={
+                    "payment_id": str(payment.id),
+                    "attempt_no": payment.attempt_no,
+                    "issues": precheck["issues"],
+                },
+            )
+            await self._uow.commit()
             raise BusinessError(
                 "三单匹配未通过：" + "；".join(issue["message"] for issue in precheck["issues"]),
                 status_code=422,

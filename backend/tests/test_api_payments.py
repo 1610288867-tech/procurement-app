@@ -70,6 +70,7 @@ from app.infrastructure.repositories.idempotency_repo import IdempotencyReposito
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
+from tests.outbox_cleanup import purge_event_outbox
 
 pytestmark = pytest.mark.integration
 
@@ -147,6 +148,11 @@ class World:
 
     async def purge(self) -> None:
         async with SessionFactory() as session:
+            await purge_event_outbox(
+                session,
+                request_ids=self.requests,
+                actor_ids=self.actors,
+            )
             if self.requests:
                 await session.execute(
                     delete(PaymentRecord).where(

@@ -31,12 +31,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.boundaries.http import (
     admin,
     agent_runs,
+    agent_tasks,
+    ai_metrics,
     approvals,
     attachments,
     audit,
     auth,
     catalog,
     control,
+    event_notifications,
     fulfillment,
     knowledge,
     policy,
@@ -412,7 +415,10 @@ app.include_router(fulfillment.router)
 app.include_router(settlement.router)
 app.include_router(tracking_api.router)
 app.include_router(knowledge.router)
+app.include_router(ai_metrics.router)
 app.include_router(admin.router)
 app.include_router(audit.router)
 app.include_router(policy.router)
 app.include_router(agent_runs.router)
+app.include_router(agent_tasks.router)
+app.include_router(event_notifications.router)

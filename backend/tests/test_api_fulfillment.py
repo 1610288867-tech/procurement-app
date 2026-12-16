@@ -61,6 +61,7 @@ from app.infrastructure.records.purchase import (
 from app.infrastructure.records.sourcing import QuotationRecord
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
+from tests.outbox_cleanup import purge_event_outbox
 
 pytestmark = pytest.mark.integration
 
@@ -132,6 +133,11 @@ class World:
         对 `purchase_order_lines` 是 RESTRICT，所以**明细必须比订单先删**）。
         """
         async with SessionFactory() as session:
+            await purge_event_outbox(
+                session,
+                request_ids=self.requests,
+                actor_ids=self.actors,
+            )
             if self.requests:
                 receipt_ids = select(GoodsReceiptRecord.id).where(
                     GoodsReceiptRecord.request_id.in_(self.requests)

@@ -75,6 +75,10 @@ GOODS_RECEIVED = "GOODS_RECEIVED"
 #: 三单匹配比的是"所有发票之和"，只记单张看不出整单的全貌。
 INVOICE_ADDED = "INVOICE_ADDED"
 
+#: 执行付款前的三单匹配失败。业务状态不变，但这是“需要人改票/补收货”
+#: 的显式事实；不落事件就会在 422 响应滚走后变成只有日志才知道的静默失败。
+INVOICE_MATCH_FAILED = "INVOICE_MATCH_FAILED"
+
 #: 作废发票。**不改变主单状态**（主单留在 `INVOICED`：
 #: "这张单子收过票"是历史事实，不会因为票作废而没发生过）。
 #: 作废进时间线而不删行 —— 与 M9 的 `ATTACHMENT_REMOVED` 同一条口径：
@@ -126,6 +130,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         ORDER_PLACED,
         GOODS_RECEIVED,
         INVOICE_ADDED,
+        INVOICE_MATCH_FAILED,
         INVOICE_VOIDED,
         PAYMENT_CREATED,
         PAYMENT_COMPLETED,

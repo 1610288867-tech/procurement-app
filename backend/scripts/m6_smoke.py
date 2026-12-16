@@ -487,6 +487,10 @@ def cleanup(
         DepartmentRecord,
         PurchaseCategoryRecord,
     )
+    from app.infrastructure.records.outbox import (  # noqa: PLC0415
+        EventDeliveryRecord,
+        EventOutboxRecord,
+    )
     from app.infrastructure.records.purchase import (  # noqa: PLC0415
         IdempotencyRecord,
         PurchaseItemRecord,
@@ -526,6 +530,23 @@ def cleanup(
                     PurchaseRequestRecord.requester_id.in_(user_ids or [None]),
                 )
             )
+            outbox_ids = select(EventOutboxRecord.id).where(
+                EventOutboxRecord.thread_id.in_(doomed_requests)
+                | EventOutboxRecord.owner_id.in_(user_ids or [None])
+            )
+            outcome = await session.execute(
+                delete(EventDeliveryRecord).where(
+                    EventDeliveryRecord.outbox_id.in_(outbox_ids)
+                    | EventDeliveryRecord.recipient_id.in_(user_ids or [None])
+                )
+            )
+            result["事件投递"] = outcome.rowcount or 0
+            outcome = await session.execute(
+                delete(EventOutboxRecord).where(
+                    EventOutboxRecord.id.in_(outbox_ids)
+                )
+            )
+            result["事件Outbox"] = outcome.rowcount or 0
             for name, model, column in (
                 ("审批任务", ApprovalTaskRecord, ApprovalTaskRecord.request_id),
                 ("审批流", ApprovalFlowRecord, ApprovalFlowRecord.request_id),

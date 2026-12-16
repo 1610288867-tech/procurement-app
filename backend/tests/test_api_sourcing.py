@@ -62,6 +62,7 @@ from app.infrastructure.records.purchase import (
 from app.infrastructure.records.sourcing import QuotationRecord
 from app.main import app
 from tests.conftest import Account, UserFactory, create_budget, login_as
+from tests.outbox_cleanup import purge_event_outbox
 
 pytestmark = pytest.mark.integration
 
@@ -148,6 +149,11 @@ class World:
         所以报价不删干净就删不掉供应商。
         """
         async with SessionFactory() as session:
+            await purge_event_outbox(
+                session,
+                request_ids=self.requests,
+                actor_ids=self.actors,
+            )
             if self.requests:
                 await session.execute(
                     delete(QuotationRecord).where(
