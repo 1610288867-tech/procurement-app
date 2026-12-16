@@ -1,0 +1,3945 @@
+{
+  "summary": {
+    "cases_total": 113,
+    "cases_ok": 113,
+    "cases_failed": 0,
+    "retrieval": {
+      "k": 5,
+      "cases_total": 104,
+      "cases_scored": 104,
+      "recall_skipped": 0,
+      "recall": 1.0,
+      "precision": 0.23269230769230773,
+      "hit_rate": 1.0,
+      "top1_accuracy": 0.9326923076923077,
+      "mrr": 0.9647435897435896,
+      "mrr_cases": 104,
+      "identifier": {
+        "cases_scored": 20,
+        "mrr": 0.975,
+        "top1_accuracy": 0.95,
+        "recall": 1.0
+      },
+      "legacy": {
+        "k": 5,
+        "cases_total": 38,
+        "cases_scored": 38,
+        "recall_skipped": 0,
+        "recall": 1.0,
+        "precision": 0.2,
+        "hit_rate": 1.0,
+        "top1_accuracy": 0.8947368421052632,
+        "mrr": 0.9429824561403509,
+        "mrr_cases": 38
+      },
+      "complex": {
+        "k": 5,
+        "cases_total": 46,
+        "cases_scored": 46,
+        "recall_skipped": 0,
+        "recall": 1.0,
+        "precision": 0.2739130434782609,
+        "hit_rate": 1.0,
+        "top1_accuracy": 0.9565217391304348,
+        "mrr": 0.9782608695652174,
+        "mrr_cases": 46,
+        "categories": [
+          "multi_hop",
+          "comparison",
+          "aggregation",
+          "no_identifier",
+          "follow_up",
+          "long_doc"
+        ]
+      },
+      "buckets": {
+        "identifier": {
+          "cases_scored": 20,
+          "recall": 1.0,
+          "top1_accuracy": 0.95,
+          "mrr": 0.975,
+          "answer_fact_rate": null
+        },
+        "multi_hop": {
+          "cases_scored": 6,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "comparison": {
+          "cases_scored": 5,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "aggregation": {
+          "cases_scored": 5,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "no_identifier": {
+          "cases_scored": 6,
+          "recall": 1.0,
+          "top1_accuracy": 0.8333333333333334,
+          "mrr": 0.9166666666666666,
+          "answer_fact_rate": null
+        },
+        "follow_up": {
+          "cases_scored": 10,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "long_doc": {
+          "cases_scored": 14,
+          "recall": 1.0,
+          "top1_accuracy": 0.9285714285714286,
+          "mrr": 0.9642857142857143,
+          "answer_fact_rate": null
+        },
+        "fact": {
+          "cases_scored": 15,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "condition": {
+          "cases_scored": 11,
+          "recall": 1.0,
+          "top1_accuracy": 0.8181818181818182,
+          "mrr": 0.9090909090909091,
+          "answer_fact_rate": null
+        },
+        "cross_version": {
+          "cases_scored": 3,
+          "recall": 1.0,
+          "top1_accuracy": 1.0,
+          "mrr": 1.0,
+          "answer_fact_rate": null
+        },
+        "colloquial": {
+          "cases_scored": 9,
+          "recall": 1.0,
+          "top1_accuracy": 0.7777777777777778,
+          "mrr": 0.8703703703703703,
+          "answer_fact_rate": null
+        }
+      },
+      "ndcg": 0.9727191715073731
+    },
+    "generation": {
+      "support_rate_mean": 0.9093406593406593,
+      "support_rate_scored": 104,
+      "support_problem_counts": {
+        "CITATION_NUMBER_UNSUPPORTED": 27,
+        "CITATION_NEGATION_FLIPPED": 9,
+        "CITATION_MISPLACED": 0
+      },
+      "citation_integrity_failures": 0,
+      "refusal_on_unanswerable": "8/9",
+      "refusal_offtopic": "3/4",
+      "refusal_near_miss": "5/5",
+      "over_refusal_on_answerable": 1,
+      "grounded_rate": 0.9903846153846154,
+      "grounded_scored": 104,
+      "answer_fact_rate": null,
+      "answer_fact_scored": 0
+    },
+    "embedding_model": "quentinz/bge-small-zh-v1.5",
+    "prompt_version": "v3"
+  },
+  "results": [
+    {
+      "id": "F-01",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购金额超过十万元的，应当采用什么方式？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.746558963432086,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "afaecb75-971d-411e-9c9e-daecbd4135f7",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-02",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购金额低于五万元的可以采用什么采购方式？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7729372166170712,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "8a40cf5c-029e-45e8-9295-811467e184f5",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-03",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购金额在五万元至十万元之间的，可以采用哪些方式？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7736121202512273,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "3e39acf0-2de7-408e-9945-8e87df756d05",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-04",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购验收由哪些部门共同完成？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6748613349556162,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "cef49627-5c9f-4850-ae4a-6fa297f55786",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-05",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "验收不合格的应当在几个工作日内通知供应商退换？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6268295868141607,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "b4af7f84-a3b0-4267-93d5-b8bf5563bbcd",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-06",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "财务部门付款前应当核对哪三份单据？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.609318795597204,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "1ddf34e5-e79c-4e34-a542-96ccc376f276",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-07",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "付款应当在什么之后进行？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "1 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5431693247758884,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "631ff371-b60f-4cf7-b24a-1df7b210d176",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "F-08",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "差旅费管理办法规定普通员工出差住宿费每晚上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8404738747649995,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "7683184d-d693-4ea0-a91a-34bcf65f0740",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "C-01",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "什么情况下采购申请不能提交？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6894220935609893,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "86c6b93d-2e03-4c5b-8e3c-d41a0a3db1ef",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "C-02",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "所有采购活动对预算有什么要求？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6513739922710711,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "a0fa0363-a7e9-4455-96ed-9056d64b4dc2",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "C-03",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "三者金额一致才可以付款，指的是哪三者？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5810652838304684,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "a89e2289-fdfc-4337-9a0d-5e927a3dd14f",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "C-04",
+      "category": "condition",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "如果采购金额刚好是十万元，应该走公开招标吗？",
+      "answer": "[1] 第一条 工程类采购金额超过五十万元的，应当公开招标。[1]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[1]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[1]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[1]]\n[2] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[2]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[2]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[2]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[2]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[2]]\n[3] 第一条 服务类采购金额超过三十万元的，应当公开招标。[3]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[3]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[3]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[3]]\n[4] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[4]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[4]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[4]]\n\n第四条 IT 类硬件最低使用年限为四年。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7387678558736058,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "92c867de-bfba-495a-b34a-e1988156c8c1",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 31
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "C-05",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "出差补助按什么计算？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "1 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7092847671682525,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "59a415f9-4c1e-4cee-bcc6-720369ee2e33",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "C-06",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "市内交通费怎么报销？上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7162633155663067,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "45196653-9e8d-4057-8f25-8653f92694e8",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "V-01",
+      "category": "cross_version",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "员工出差住宿费的上限标准是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8156883496867164,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "682e2ab5-c685-4d2e-868c-f6f16bdcb6d0",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "V-02",
+      "category": "cross_version",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "市内交通费的每日上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6902317035474865,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "3d3ed5ab-43f0-434c-99a0-fa5026b7fcbb",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "V-03",
+      "category": "cross_version",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "出差补助每人每天多少钱？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7482716591196383,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "6679caeb-9939-4785-a187-04039b20d63c",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "L-01",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "多少钱要招标啊？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7015516037160433,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "2a8df60e-3b3b-4513-9b73-6c730b34af77",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "L-02",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "没预算能先报吗？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "1 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5294693147503852,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "922773c8-c38c-4b2b-bde9-e5eeea82bf56",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "L-03",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "东西收得不合格怎么办？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5659662552365368,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "027a2b43-6139-4448-9f9c-80b0eaa5cd41",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "L-04",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "报销住宿费有什么标准吗？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6785723960825234,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "73e27e8c-3fe2-4814-b612-8950d46817b7",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "L-05",
+      "category": "colloquial",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "想买东西但是账上没钱，能不能先买了再说？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[3]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。",
+      "used_model": false,
+      "reason": "1 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5228108790887784,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "7aaa40da-4d7b-4cba-94c6-fc464a1a6186",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "U-01",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "refusal_kind": "offtopic",
+      "ok": true,
+      "question": "年假有多少天？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "检索到 5 条但全部低于相似度阈值 0.5（最高 0.434），未调用模型",
+      "top_score": 0.4338969667080712,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "d8425cf2-464f-476a-9106-98debb23a5c4",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-02",
+      "category": "unanswerable",
+      "difficulty": "easy",
+      "refusal_kind": "offtopic",
+      "ok": true,
+      "question": "公司的报销发票需要贴在哪里？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[3]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5143099869993445,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "9cab662b-8e5c-4fd7-9c66-515fb0675496",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-03",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "refusal_kind": "offtopic",
+      "ok": true,
+      "question": "员工持股计划怎么参与？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "检索到 5 条但全部低于相似度阈值 0.5（最高 0.442），未调用模型",
+      "top_score": 0.4419775639785859,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "2237ec87-8404-4e94-a31c-f421843b659a",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-04",
+      "category": "unanswerable",
+      "difficulty": "medium",
+      "refusal_kind": "offtopic",
+      "ok": true,
+      "question": "公司的年会在什么时候举办？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "检索到 5 条但全部低于相似度阈值 0.5（最高 0.387），未调用模型",
+      "top_score": 0.38696563632320347,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "e8b774a3-fdd0-48ed-8ac5-27d060e60a30",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-05",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "refusal_kind": "near_miss",
+      "ok": true,
+      "question": "采购金额超过一亿元的，需要经过董事会审批吗？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "问题问的量化要求在检索到的条文里没有（缺：董事会），未调用模型",
+      "top_score": 0.6621980675104747,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "5b333949-b01f-4855-9b21-66df7ac52064",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "F-09",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程类采购金额超过多少需要公开招标？",
+      "answer": "[1] 第一条 工程类采购金额超过五十万元的，应当公开招标。[1]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[1]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[1]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[1]]\n[2] 第一条 服务类采购金额超过三十万元的，应当公开招标。[2]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[2]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[2]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[2]]\n[3] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[3]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[3]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[3]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[3]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[3]]\n[4] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[4]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[4]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[4]]\n\n第四条 IT 类硬件最低使用年限为四年。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8360874545313568,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "b1bb92b1-1e03-474c-86b3-a31c635227e2",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 31
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "F-10",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "服务类采购金额超过多少需要公开招标？",
+      "answer": "[1] 第一条 服务类采购金额超过三十万元的，应当公开招标。[1]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[1]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[1]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[1]]\n[2] 第一条 工程类采购金额超过五十万元的，应当公开招标。[2]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[2]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[2]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[2]]\n[3] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[3]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[3]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[3]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[3]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[3]]\n[4] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[4]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[4]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[4]]\n\n第四条 IT 类硬件最低使用年限为四年。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8119813257372782,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "b9a767f2-2ccc-471c-b3e3-7acd7e1c2d5f",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 31
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ]
+    },
+    {
+      "id": "F-11",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "IT 类采购金额超过多少需要公开招标？",
+      "answer": "[1] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[1]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[1]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[1]]\n\n第四条 IT 类硬件最低使用年限为四年。[1]]\n[2] 第一条 服务类采购金额超过三十万元的，应当公开招标。[2]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[2]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[2]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[2]]\n[3] 第一条 工程类采购金额超过五十万元的，应当公开招标。[3]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[3]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[3]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[3]]\n[4] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[4]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[4]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[4]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[4]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7864088115178662,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "af80e43c-898c-46cc-8a7c-ed5602921a9f",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 0
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "F-12",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "单价多少以上的设备要计入固定资产？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7717760749397155,
+      "retrieved": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "efc538f2-dd25-49cf-96db-8fc1e6de2647",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ]
+    },
+    {
+      "id": "F-13",
+      "category": "fact",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同金额超过多少必须法务会签？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8357538482997932,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "da8f566e-f2f2-45d2-bb95-98b451870e58",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "F-14",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程变更累计超过多少需要重新审批？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[2]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[3]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6439477114926944,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "29a7197a-4d91-403f-a0e1-d826f98b963e",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "F-15",
+      "category": "fact",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "服务验收不合格怎么扣款？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6656928058085825,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "3b3e92bf-61fd-46ea-a146-15e823d3e08a",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ]
+    },
+    {
+      "id": "C-07",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程类采购四十万元，可以采用什么方式？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7817351872518115,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "6f98d282-7aec-4fc8-9025-5e43d77f7323",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "C-08",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "服务类采购十万元，可以采用什么方式？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7340198339874049,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "2151fd67-6095-4b7c-9cc4-583934da2fd1",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ]
+    },
+    {
+      "id": "C-09",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "IT 类采购二十五万元，需要走什么程序？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7396831136847737,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "ea2f400a-d86e-4863-9a29-9a145786fb2d",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "C-10",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "一百万元的合同，谁必须会签？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7106106650215366,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "a43d8879-d1fa-409e-810b-de387e2b159b",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "C-11",
+      "category": "condition",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "单价十五万元的固定资产报废，由谁批准？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[4]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7321839465836257,
+      "retrieved": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "61c93e2c-ceb5-49c6-8490-ade47661bba6",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ]
+    },
+    {
+      "id": "L-06",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程能不能不请监理，自己人盯着？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "1 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5961034893989733,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "9476d9fe-177e-4791-87fc-9bbc14f8b7f6",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "L-07",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "买服务器之前还得找谁点头？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "检索到 5 条但全部低于相似度阈值 0.5（最高 0.444），未调用模型",
+      "top_score": 0.44395793113209236,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "ec080e53-5fb7-4f6e-be06-2a671cb24125",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "L-08",
+      "category": "colloquial",
+      "difficulty": "medium",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "客户数据能放到境外服务器上吗？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[4]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "1 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5170320231838171,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "5272c423-43ec-4819-af31-2db2b87ccb82",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "L-09",
+      "category": "colloquial",
+      "difficulty": "easy",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同盖章前手头得有什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5829388223838163,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "792cc1e9-4715-405e-a984-92447a32e6c2",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "U-06",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "refusal_kind": "near_miss",
+      "ok": true,
+      "question": "工程类采购的质保金比例是多少？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "问题问的量化要求在检索到的条文里没有（缺：质保金、比例），未调用模型",
+      "top_score": 0.6964552455763074,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "1f117ee6-12bc-4fb6-b6c7-8db7c8b839ec",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-07",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "refusal_kind": "near_miss",
+      "ok": true,
+      "question": "固定资产的折旧年限是几年？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "问题问的量化要求在检索到的条文里没有（缺：折旧），未调用模型",
+      "top_score": 0.7202065658076896,
+      "retrieved": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "f20f6fd6-762d-4c27-9306-6edd52e55629",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-08",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "refusal_kind": "near_miss",
+      "ok": true,
+      "question": "服务类采购需要交履约保证金吗？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "问题问的量化要求在检索到的条文里没有（缺：保证金），未调用模型",
+      "top_score": 0.7210737945250782,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "3ce8bc21-683b-4bc7-a40d-dbe0fdea9078",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "U-09",
+      "category": "unanswerable",
+      "difficulty": "hard",
+      "refusal_kind": "near_miss",
+      "ok": true,
+      "question": "IT 类设备必须采购哪个品牌？",
+      "answer": "制度中没有找到相关规定。",
+      "used_model": false,
+      "reason": "问题问的量化要求在检索到的条文里没有（缺：品牌），未调用模型",
+      "top_score": 0.6795560503535258,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "c17f90b8-d8ab-4178-a5ce-74ccd64f06e9",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": null,
+      "is_refusal": true,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": []
+    },
+    {
+      "id": "I-01",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第一条的制定目的是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.67970156203453,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "c036e865-bdec-48e6-abad-3bffaee6bb9a",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-02",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第二条的支出包括哪些费用？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7419763976405879,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "2a1a296d-92fc-4612-b572-f4662fd86eb0",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-03",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第三条的场地费上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7741052393411669,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "2cd3930a-932e-49dc-b028-71dd53f02a6b",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-04",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第三条的资料费上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[4]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7617621365727943,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "0011ffab-0b83-4d20-b4e0-25e62afe2a59",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-05",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第四条要求报销附哪些材料？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7168200398439313,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "b17f7b33-1cc4-4cf0-a86d-01d42a1db96f",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-06",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第五条的审批线是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[4]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6392221260302764,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "981119ec-bbc5-4cac-a654-ce1ff7cb1326",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-07",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第三条的两项上限分别是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6844207800815629,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "0bcef000-89db-4886-95d9-ac30a29b80e9",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-08",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第四条和第五条分别规定什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7015666543503721,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "bebfec7c-3f7f-4ee1-b221-32f5e209e98b",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-09",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华东区）》第二条里的费用名称是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7243274244091237,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "0aaf94fe-e5d0-4e39-a8ca-d7cf43bc77ab",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-10",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "超过八万元的专项支出由谁审批？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6218742688185838,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "1072366b-48c2-4fd9-ad16-e8e2d4e6bf1b",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ]
+    },
+    {
+      "id": "I-11",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第一条的制定目的是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6778478966484756,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "9d59150f-09d1-4367-8126-1e409f45b9f6",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-12",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第二条的支出包括哪些费用？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7426751238526054,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "68716b2b-902c-4bc7-92c9-fd8ad1000a2b",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-13",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第三条的场地费上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7755135528896596,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "df27a11d-8e07-4c4d-afb0-698ffaae4d3d",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-14",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第三条的资料费上限是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7627010204018109,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ],
+      "session_id": "fe9c2c3d-a0f0-496c-a63e-48ea4439f8d0",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-15",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第四条要求报销附哪些材料？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7124828908587443,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "340c7f37-e49a-4822-9087-e83c4bd5da05",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-16",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第五条的审批线是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[4]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6434735676520925,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "787bf867-8d0b-4969-8542-b2623ab9cfdf",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-17",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第三条的两项上限分别是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6829297513491372,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "42f59306-32eb-4c2a-a45e-18deeb7b10c1",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-18",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第四条和第五条分别规定什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[5]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6999345541156401,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "3a71c44e-48bb-419c-932a-7317841268aa",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-19",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《专项支出管理办法（华南区）》第二条里的费用名称是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7232641146621751,
+      "retrieved": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "8bcdc390-83a1-42cf-ae03-501124ab4a56",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "I-20",
+      "category": "identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "超过十八万元的专项支出由谁审批？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6247216984131989,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "957dd5bd-ec71-4a2a-a98e-b23796cd09a3",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "MH-01",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购金额超过十万元且涉及数据出境，应当怎么处理？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6587560148558717,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "7eef512c-78a3-4b97-a8d1-ff2f44a2cb17",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "公开招标",
+        "数据出境"
+      ],
+      "missing_facts": [
+        "数据出境"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "MH-02",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程类采购六十万元需要公开招标吗？需要委托监理吗？",
+      "answer": "[1] 第一条 工程类采购金额超过五十万元的，应当公开招标。[1]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[1]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[1]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[1]]\n[2] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[2]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[2]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[2]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[2]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[2]]\n[3] 第一条 服务类采购金额超过三十万元的，应当公开招标。[3]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[3]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[3]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[3]]\n[4] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[4]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[4]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[4]]\n\n第四条 IT 类硬件最低使用年限为四年。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.84440103902792,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "b9549d56-2eff-49d6-a622-8da142c62b67",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 31
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [
+        "公开招标",
+        "监理"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "MH-03",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "服务类采购十万元可以采用竞争性磋商吗？验收不合格怎么扣减？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8165751769730188,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "a0ab8145-01e5-4d95-97e7-3ab98bf7ca16",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "竞争性磋商",
+        "扣减"
+      ],
+      "missing_facts": [
+        "竞争性磋商",
+        "扣减"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ]
+    },
+    {
+      "id": "MH-04",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同金额一百万元需要法务会签吗？需要财务负责人会签吗？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.8029322867869615,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ],
+      "session_id": "1b1d9172-3beb-4e77-9713-873656cbbf31",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "法务",
+        "二百万元"
+      ],
+      "missing_facts": [
+        "二百万元"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "MH-05",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室危险化学品应该怎么保管？夜间实验有什么要求？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n[2]《实验室安全管理办法》（第 1 版）\n应当配备灭火器、洗眼器与应急喷淋装置。\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7239844901534633,
+      "retrieved": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "425994ea-0bbb-42a9-b913-46f4955f667c",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 5
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "双人双锁",
+        "两人以上"
+      ],
+      "missing_facts": [
+        "双人双锁",
+        "两人以上"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ]
+    },
+    {
+      "id": "MH-06",
+      "category": "multi_hop",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "档案借阅期限是多久？外部单位借阅需要什么手续？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《档案借阅管理办法》（第 1 版）\n第一条 为规范档案借阅，特制定本办法。\n\n[2]《档案借阅管理办法》（第 1 版）\n]\n\n第十八条 节假日借阅须提前一个工作日预约。\n\n[4]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7440478677549928,
+      "retrieved": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba"
+      ],
+      "session_id": "690cc817-11b1-45a6-900e-8f06b39c4543",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[4]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 6
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "十个工作日",
+        "介绍信"
+      ],
+      "missing_facts": [
+        "十个工作日",
+        "介绍信"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c"
+      ]
+    },
+    {
+      "id": "CMP-01",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程类和 IT 类的公开招标线哪个更高？",
+      "answer": "[1] 第一条 工程类采购金额超过五十万元的，应当公开招标。[1]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[1]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[1]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[1]]\n[2] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[2]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[2]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[2]]\n\n第四条 IT 类硬件最低使用年限为四年。[2]]\n[3] 第一条 服务类采购金额超过三十万元的，应当公开招标。[3]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[3]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[3]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[3]]\n[5] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[5]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[5]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[5]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[5]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[5]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.614297885549829,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "4dd8f1dd-56f5-4ee5-bfc5-1184f336ba9f",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 8
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [
+        "五十万",
+        "二十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "CMP-02",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "服务类和工程类的公开招标线哪个更低？",
+      "answer": "[1] 第一条 服务类采购金额超过三十万元的，应当公开招标。[1]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[1]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[1]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[1]]\n[2] 第一条 工程类采购金额超过五十万元的，应当公开招标。[2]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[2]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[2]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[2]]\n[3] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[3]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[3]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[3]]\n\n第四条 IT 类硬件最低使用年限为四年。[3]]\n[4] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[4]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[4]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[4]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[4]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6306948092912998,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ],
+      "session_id": "dc0f6805-9baa-483f-8ddc-311b621ef172",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 16
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [
+        "三十万",
+        "五十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "CMP-03",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同会签的五十万元与二百万元两道线分别要求谁参与？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6790921754735566,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "63b8b0d3-a510-4859-8fd4-1806295cbd02",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "法务",
+        "财务负责人"
+      ],
+      "missing_facts": [
+        "财务负责人"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "CMP-04",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "固定资产入账起点与 IT 硬件最低使用年限分别是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。\n\n[2]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6548085017559405,
+      "retrieved": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "b3c8210f-6453-48bb-afd4-98c36083a344",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "两千元",
+        "四年"
+      ],
+      "missing_facts": [
+        "四年"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "CMP-05",
+      "category": "comparison",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购管理办法与工程细则的公开招标线相差多少？",
+      "answer": "[1] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[1]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[1]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[1]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[1]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[1]]\n[2] 第一条 工程类采购金额超过五十万元的，应当公开招标。[2]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[2]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[2]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[2]]\n[3] 第一条 服务类采购金额超过三十万元的，应当公开招标。[3]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[3]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[3]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[3]]\n[4] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[4]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[4]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[4]]\n\n第四条 IT 类硬件最低使用年限为四年。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7314361609740917,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "4b13309d-bb95-432a-92c5-ca78eee2554b",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 31
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [
+        "十万",
+        "五十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "AGG-01",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "工程、服务、IT 三份细则的公开招标线分别是多少？",
+      "answer": "[1] 第一条 服务类采购金额超过三十万元的，应当公开招标。[1]]\n\n第二条 五万元至三十万元的服务，可以采用竞争性磋商方式。[1]]\n\n第三条 服务类合同必须约定服务水平协议（SLA），未约定的不得签订。[1]]\n\n第四条 服务验收不合格的，按合同金额的百分之五至百分之二十扣减。[1]]\n[2] 第一条 IT 类采购金额超过二十万元的，应当公开招标。[2]]\n\n第二条 所有 IT 采购在合同签订前必须完成安全评估，评估由信息安全部出具。[2]]\n\n第三条 涉及数据出境的 IT 服务，一律不得采购。[2]]\n\n第四条 IT 类硬件最低使用年限为四年。[2]]\n[3] 第一条 工程类采购金额超过五十万元的，应当公开招标。[3]]\n\n第二条 十万元至五十万元的工程，可以采用邀请招标，受邀单位不少于五家。[3]]\n\n第三条 工程类采购必须委托监理，监理费用单列，不得计入工程款。[3]]\n\n第四条 工程变更累计超过合同价百分之十的，须重新履行审批。[3]]\n[4] 第一条 为规范公司采购行为，加强采购管理，特制定本办法。[4]]\n\n第二条 采购金额超过十万元的，应当进行公开招标。采购金额在五万元至十万元之间的，可以采用竞争性谈判或者询价方式。采购金额低于五万元的，可以采用单一来源采购。[4]]\n\n第三条 所有采购活动必须有预算。没有预算的采购申请，一律不得提交。[4]]\n\n第四条 采购验收由使用部门与仓储部门共同完成。验收不合格的，应当在三个工作日内通知供应商退换。[4]]\n\n第五条 付款应当在验收合格之后进行。财务部门付款前应当核对订单、验收单与发票，三者金额一致的方可付款。[4]]\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6446603477581115,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "041d212f-44ef-4f91-9b25-d0567afc1393",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NEGATION_FLIPPED",
+          "detail": "被引用的片段里有否定表述（如「不得」），而这句话用肯定语气说了**同一个对象** —— 否定翻转是最危险的引用错误（「不得」写成「可以」），请人工确认",
+          "sentence_index": 8
+        }
+      ],
+      "support_rate": 0.9523809523809523,
+      "is_refusal": false,
+      "must_contain": [
+        "五十万",
+        "三十万",
+        "二十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "AGG-02",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "采购、工程、服务三份制度对金额分档的阈值分别有哪些？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6029397135269398,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "cdbb976f-4a4d-4a9d-a042-b11678109f61",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "十万",
+        "五十万",
+        "三十万"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ]
+    },
+    {
+      "id": "AGG-03",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "哪些制度要求做安全评估或委托监理？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[2]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.517394677322963,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "6dbb441e-9fb4-4ad0-9512-b15dadee8958",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "安全评估",
+        "监理"
+      ],
+      "missing_facts": [
+        "监理"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "AGG-04",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "专项支出管理办法（华东区）与（华南区）的场地费、资料费上限分别是多少？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7826067468396782,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "386e1f94-ff11-464b-8b5d-dac658462754",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "四百元",
+        "五百元"
+      ],
+      "missing_facts": [
+        "四百元",
+        "五百元"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "AGG-05",
+      "category": "aggregation",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室安全培训与档案借阅期限分别有什么要求？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《档案借阅管理办法》（第 1 版）\n第一条 为规范档案借阅，特制定本办法。\n\n[2]《档案借阅管理办法》（第 1 版）\n]\n\n第十八条 节假日借阅须提前一个工作日预约。\n\n[3]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.659834544678427,
+      "retrieved": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02"
+      ],
+      "session_id": "017a247e-8bee-4008-af03-5d20593b26c3",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "每年至少一次",
+        "十个工作日"
+      ],
+      "missing_facts": [
+        "每年至少一次",
+        "十个工作日"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ]
+    },
+    {
+      "id": "N-01",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "超过十八万元的专项支出由谁审批？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6247216984131989,
+      "retrieved": [
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ],
+      "session_id": "3fb619bd-84af-4e36-947d-0a03ffbad89a",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "分管领导"
+      ],
+      "missing_facts": [
+        "分管领导"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ]
+    },
+    {
+      "id": "N-02",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "部门负责人住宿费每晚上限六百元的规定来自哪份制度？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7040101995443822,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "f30e6dad-5bc6-45c5-95d0-571c7461e9b0",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "六百元"
+      ],
+      "missing_facts": [
+        "六百元"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "N-03",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "数据出境一律不得采购吗？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.640657753669971,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "e20f9a63-a98a-493e-8e14-db4f41c888b5",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "不得采购"
+      ],
+      "missing_facts": [
+        "不得采购"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "N-04",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "合同金额超过二百万元还需要谁会签？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7727020762093834,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "25fac889-e1c4-4d7f-86ee-8d66d14123d0",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "财务负责人"
+      ],
+      "missing_facts": [
+        "财务负责人"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "N-05",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "验收不合格应当在几个工作日内通知供应商？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.632385492324901,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ],
+      "session_id": "138061ca-3879-4920-a1ad-fdae0a664e87",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "三个工作日"
+      ],
+      "missing_facts": [
+        "三个工作日"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "N-06",
+      "category": "no_identifier",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "固定资产单价多少起应当入账？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7080405380557037,
+      "retrieved": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "1af986a7-253a-4eac-bf0d-f329de965750",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "两千元"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ]
+    },
+    {
+      "id": "FU-01",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第三条呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7581588068765673,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "d918538e-9ef0-41be-840d-790c2fe63972",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "预算"
+      ],
+      "missing_facts": [
+        "预算"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "FU-02",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "第二条对邀请招标的家数有什么要求？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7482429000897003,
+      "retrieved": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "4bb3aa16-98fa-406c-96e2-58aa9a61d5b5",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "五家"
+      ],
+      "missing_facts": [
+        "五家"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ]
+    },
+    {
+      "id": "FU-03",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "第三条呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6702584621079225,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ],
+      "session_id": "4607f90b-0666-4b4c-95ca-402d73190034",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "一百二十元"
+      ],
+      "missing_facts": [
+        "一百二十元"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "FU-04",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "第三条呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7494163513183807,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "1c7e8550-94e9-4883-9703-54d26c057312",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "数据出境"
+      ],
+      "missing_facts": [
+        "数据出境"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "FU-05",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那超过二百万元呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《合同会签管理办法》（第 1 版）\n第一条 合同金额超过五十万元的，必须经法务会签。\n\n[2]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[3]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7227302724672835,
+      "retrieved": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "bb5ce2c6-f92e-4df5-bd41-a3f4f0ad913a",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "财务负责人"
+      ],
+      "missing_facts": [
+        "财务负责人"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ]
+    },
+    {
+      "id": "LD-01",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室安全管理办法》第十二条对违规行为怎么处理？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[2]《实验室安全管理办法》（第 1 版）\n应当配备灭火器、洗眼器与应急喷淋装置。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7263929031374343,
+      "retrieved": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "fc55c309-dc44-4cd9-9e2d-3e54a6671590",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 5
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "暂停实验资格"
+      ],
+      "missing_facts": [
+        "暂停实验资格"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70"
+      ]
+    },
+    {
+      "id": "LD-02",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室安全管理办法》第八条的事故报告时限是多久？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[1]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n[2]《实验室安全管理办法》（第 1 版）\n应当配备灭火器、洗眼器与应急喷淋装置。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6815025373691231,
+      "retrieved": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "447654da-90d9-43bc-a4ec-f188fed270c2",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 5
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "十分钟"
+      ],
+      "missing_facts": [],
+      "answer_ok": null,
+      "relevant": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70"
+      ]
+    },
+    {
+      "id": "LD-03",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《档案借阅管理办法》第三条对秘密级档案借阅的要求是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《档案借阅管理办法》（第 1 版）\n第一条 为规范档案借阅，特制定本办法。\n\n[2]《档案借阅管理办法》（第 1 版）\n]\n\n第十八条 节假日借阅须提前一个工作日预约。\n\n[3]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7736694621439093,
+      "retrieved": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba"
+      ],
+      "session_id": "e20d9fd5-aba7-43ad-8ad4-00e65fc54f4c",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "分管领导"
+      ],
+      "missing_facts": [
+        "分管领导"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ]
+    },
+    {
+      "id": "LD-04",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《档案借阅管理办法》第四条的借阅期限是多久？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《档案借阅管理办法》（第 1 版）\n第一条 为规范档案借阅，特制定本办法。\n\n[2]《档案借阅管理办法》（第 1 版）\n]\n\n第十八条 节假日借阅须提前一个工作日预约。\n\n[5]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7147927792115386,
+      "retrieved": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02"
+      ],
+      "session_id": "b02616d9-a65c-4e2f-a764-4a076dd5b31e",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[5]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 6
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "十个工作日"
+      ],
+      "missing_facts": [
+        "十个工作日"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ]
+    },
+    {
+      "id": "LD-05",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室安全培训的频率要求是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n[2]《实验室安全管理办法》（第 1 版）\n应当配备灭火器、洗眼器与应急喷淋装置。\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6331889311816856,
+      "retrieved": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "a5f7c151-72a1-4d22-a488-cc554083cac9",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 5
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "每年至少一次"
+      ],
+      "missing_facts": [
+        "每年至少一次"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ]
+    },
+    {
+      "id": "LD-06",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《档案借阅管理办法》第十九条对外部单位借阅的要求是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《档案借阅管理办法》（第 1 版）\n]\n\n第十八条 节假日借阅须提前一个工作日预约。\n\n[2]《档案借阅管理办法》（第 1 版）\n第一条 为规范档案借阅，特制定本办法。\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7471960180273113,
+      "retrieved": [
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ],
+      "session_id": "4fcc2bc0-4671-495b-ad1a-1a7441f58f60",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[1]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 6
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "介绍信"
+      ],
+      "missing_facts": [
+        "介绍信"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c"
+      ]
+    },
+    {
+      "id": "LD-07",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室安全管理办法》第十七条对夜间实验的要求是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n[2]《实验室安全管理办法》（第 1 版）\n应当配备灭火器、洗眼器与应急喷淋装置。\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7423681770343794,
+      "retrieved": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "2d4c5404-51ac-4b5e-b81d-29a668f95b01",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 5
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "两人以上"
+      ],
+      "missing_facts": [
+        "两人以上"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ]
+    },
+    {
+      "id": "FU-06",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第二条呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.694446319508203,
+      "retrieved": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "ed11f613-3df5-4ea6-8b45-98c6b4f55a4e",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "竞争性磋商"
+      ],
+      "missing_facts": [
+        "竞争性磋商"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d"
+      ]
+    },
+    {
+      "id": "FU-07",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第三条呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《IT 类采购与安全评估细则》（第 1 版）\n第一条 IT 类采购金额超过二十万元的，应当公开招标。\n\n[2]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[3]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7494163513183807,
+      "retrieved": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9"
+      ],
+      "session_id": "1930a1a8-f48b-4ccf-905a-a9334f60dfb0",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "数据出境"
+      ],
+      "missing_facts": [
+        "数据出境"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3aa8c0c8-9582-45bd-95f2-45a57da838c9"
+      ]
+    },
+    {
+      "id": "FU-08",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第五条的付款要求呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《采购管理办法》（第 1 版）\n第一条 为规范公司采购行为，加强采购管理，特制定本办法。\n\n[2]《工程类采购管理细则》（第 1 版）\n第一条 工程类采购金额超过五十万元的，应当公开招标。\n\n[4]《服务类采购管理细则》（第 1 版）\n第一条 服务类采购金额超过三十万元的，应当公开招标。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7998657822609857,
+      "retrieved": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a"
+      ],
+      "session_id": "5014b139-99a3-410f-bb1c-bdb0d98025d6",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "验收单"
+      ],
+      "missing_facts": [
+        "验收单"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65"
+      ]
+    },
+    {
+      "id": "FU-09",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那第三条报废呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《固定资产管理办法》（第 1 版）\n第一条 单价两千元以上、使用年限超过一年的设备，计入固定资产。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[4]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.738713697271724,
+      "retrieved": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9cdb8b56-3815-4d5c-902b-1d4adb552c65",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "dc6e9a0e-a5bd-466e-ae49-088d97bc8e37"
+      ],
+      "session_id": "1c518bd5-40da-42c4-976a-641af336d293",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "总经理"
+      ],
+      "missing_facts": [
+        "总经理"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "64ac09bb-55e5-4857-9e4d-aa353018ad4d"
+      ]
+    },
+    {
+      "id": "FU-10",
+      "category": "follow_up",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "那住宿费呢？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《差旅费管理办法》（第 2 版）\n第一条 员工出差住宿费按职级报销。\n\n[2]《专项支出管理办法（华南区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。\n\n[3]《专项支出管理办法（华东区）》（第 1 版）\n第一条 为规范专项支出管理，特制定本办法。",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7474439366890442,
+      "retrieved": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba",
+        "6e6c367b-b244-4561-900f-e91457a7a2c9",
+        "9fc28e60-be4d-437a-9964-0397c38b5b1a",
+        "8ab671a0-daee-4c03-8e86-dbbdedc6be5d",
+        "21fc3c56-21f9-40fc-977a-a3307af207b8"
+      ],
+      "session_id": "c199e6a3-27ab-4ebf-8f4d-a5f787ce856b",
+      "citation_problems": [],
+      "support_problems": [],
+      "support_rate": 1.0,
+      "is_refusal": false,
+      "must_contain": [
+        "四百元"
+      ],
+      "missing_facts": [
+        "四百元"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "d2b0971b-273f-446c-b92a-75d52280ceba"
+      ]
+    },
+    {
+      "id": "LD-08",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室危险废物管理办法》第五条对废液容器装载量有什么要求？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室危险废物管理办法》（第 1 版）\n第一条 为规范实验室危险废物管理，特制定本办法。\n\n[2]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[3]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7485854026282847,
+      "retrieved": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ],
+      "session_id": "6b76c0cc-ea89-4317-84d9-e3608a1fc1fe",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "百分之八十"
+      ],
+      "missing_facts": [
+        "百分之八十"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba"
+      ]
+    },
+    {
+      "id": "LD-09",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室危险废物管理办法》第十三条转移联单保存多久？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室危险废物管理办法》（第 1 版）\n第一条 为规范实验室危险废物管理，特制定本办法。\n\n[2]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[3]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "5 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7509083300287647,
+      "retrieved": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ],
+      "session_id": "ceeb0448-abd7-4f54-b465-d2785ad35599",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "五年"
+      ],
+      "missing_facts": [
+        "五年"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba"
+      ]
+    },
+    {
+      "id": "LD-10",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室危险废物多久申报一次？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[2]《实验室危险废物管理办法》（第 1 版）\n第一条 为规范实验室危险废物管理，特制定本办法。\n\n[3]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7002574741379975,
+      "retrieved": [
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "8c3dd7bb-bda8-40df-905d-65ab9b904f21",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[1]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "每年"
+      ],
+      "missing_facts": [
+        "每年"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02"
+      ]
+    },
+    {
+      "id": "LD-11",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "《实验室危险废物管理办法》第十九条对违规行为怎么处理？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[2]《实验室危险废物管理办法》（第 1 版）\n第一条 为规范实验室危险废物管理，特制定本办法。\n\n[4]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "4 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.7717043517869558,
+      "retrieved": [
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "c4cac954-0d15-4db6-927c-eecb46c8fcfd",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[1]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "暂停实验资格"
+      ],
+      "missing_facts": [
+        "暂停实验资格"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02"
+      ]
+    },
+    {
+      "id": "LD-12",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "实验室安全检查的频率要求是什么？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n[2]《实验室安全管理办法》（第 1 版）\n应当配备灭火器、洗眼器与应急喷淋装置。\n\n[3]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "3 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6292774369055183,
+      "retrieved": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "73e7e38b-660d-47c3-b742-89649e6ad143"
+      ],
+      "session_id": "8effc722-53d6-497b-bd59-49594c686337",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[3]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 5
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "每月"
+      ],
+      "missing_facts": [
+        "每月"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70"
+      ]
+    },
+    {
+      "id": "LD-13",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "危险废物台账多久检查一次？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《实验室危险废物管理办法》（第 1 版）\n第一条 为规范实验室危险废物管理，特制定本办法。\n\n[2]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n[3]《实验室安全管理办法》（第 1 版）\n第一条 为加强实验室安全管理，特制定本办法。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.5953674784959825,
+      "retrieved": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "8734893d-5b11-42c6-9f90-4cf545bd6ce6"
+      ],
+      "session_id": "d0b5476f-1b2e-4fc2-aa0e-c17ef0eddcb6",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[2]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 3
+        }
+      ],
+      "support_rate": 0.6666666666666666,
+      "is_refusal": false,
+      "must_contain": [
+        "每月"
+      ],
+      "missing_facts": [
+        "每月"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "3a3ce871-2152-426a-8da5-bd806493d3ba"
+      ]
+    },
+    {
+      "id": "LD-14",
+      "category": "long_doc",
+      "difficulty": "hard",
+      "refusal_kind": null,
+      "ok": true,
+      "question": "档案借阅统计多久汇总一次？",
+      "answer": "根据检索到的制度原文（未调用模型，以下为原文摘录）：\n\n[1]《档案借阅管理办法》（第 1 版）\n]\n\n第十八条 节假日借阅须提前一个工作日预约。\n\n[2]《档案借阅管理办法》（第 1 版）\n第一条 为规范档案借阅，特制定本办法。\n\n[4]《实验室危险废物管理办法》（第 1 版）\n第十六条 发生泄漏应当立即围堵，并在十分钟内报告保卫处。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "used_model": false,
+      "reason": "2 条片段达到阈值 0.5，调用模型；本次用**本地兜底**整理原文，未调用远端模型",
+      "top_score": 0.6508256211139195,
+      "retrieved": [
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c",
+        "73e7e38b-660d-47c3-b742-89649e6ad143",
+        "f1f9a974-e66c-4c47-acf7-6ebdb789de70",
+        "c638350b-8ccf-44a2-90bb-21b2d70c1f02",
+        "3a3ce871-2152-426a-8da5-bd806493d3ba"
+      ],
+      "session_id": "35b9b9a3-8d4d-4423-ab7d-26ac1e5766de",
+      "citation_problems": [],
+      "support_problems": [
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[1]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 1
+        },
+        {
+          "kind": "CITATION_NUMBER_UNSUPPORTED",
+          "detail": "这句话引用了[4]，但其中的数字「1」在被引用的片段里找不到（可能是模型改写、也可能是来源里确实没有）",
+          "sentence_index": 6
+        }
+      ],
+      "support_rate": 0.3333333333333333,
+      "is_refusal": false,
+      "must_contain": [
+        "每季度"
+      ],
+      "missing_facts": [
+        "每季度"
+      ],
+      "answer_ok": null,
+      "relevant": [
+        "51509752-3ed3-4753-9c0f-9d2ef751b98c"
+      ]
+    }
+  ]
+}

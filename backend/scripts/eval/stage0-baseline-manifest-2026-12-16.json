@@ -1,0 +1,241 @@
+{
+  "baseline_id": "stage0-qwen25-7b-q4km-2026-12-16",
+  "created_at": "2026-12-16T22:20:00+08:00",
+  "code": {
+    "commit": "9834a353925a613ebbb89c07d010ad735d93ebec",
+    "branch": "master",
+    "python": "3.12.2",
+    "requirements_lock_sha256": "E943B9D19AAC6DD1560DAB6E66F7563E5DA6822DCDA2D2A58F2A916389E344CC",
+    "alembic_head": "f5a7b8c9d0e1",
+    "alembic_current": "f5a7b8c9d0e1",
+    "openapi_sha256": "20ddb5fa868503c02a64a3c6f830db4d653dc750f4b5ea8815f470f9ee8ffff1",
+    "openapi_paths": 94,
+    "openapi_operations": 106,
+    "node": "v24.18.0",
+    "npm": "11.16.0"
+  },
+  "model": {
+    "chat": {
+      "provider": "ollama",
+      "model": "qwen2.5-7b-instruct",
+      "ollama_version": "0.40.3",
+      "format": "gguf",
+      "family": "qwen2",
+      "parameter_size": "7.6B",
+      "quantization": "Q4_K_M",
+      "model_context_length": 131072,
+      "runtime_context_length": 16384,
+      "blob_sha256": "0893e4b23aa0c989bb33e8c3351e1d2517d70374bc9bfe0ab2fc9f5300848e78",
+      "blob_size_bytes": 4683073472
+    },
+    "embedding": {
+      "provider": "ollama",
+      "model": "quentinz/bge-small-zh-v1.5",
+      "blob_sha256": "26f293ad974e71827252926af8a5a22ef2bb076c284eaa5b2731924484ab5e52",
+      "blob_size_bytes": 48325984
+    }
+  },
+  "prompt_and_tools": {
+    "agent_prompt_version": "v3",
+    "agent_prompt_sha256": "c689c725657475b66d72a3e152311538f48ded440be2e66d4df2882da09a0ca1",
+    "grounded_answer_prompt_version": "v3",
+    "grounded_answer_prompt_sha256": "a95e9ab425f2b7d6d0faf9e4105411234997b4e56e98d591b038743740a57f86",
+    "tools_include_policy": true,
+    "tools_sha256": "965d053148844dae80c9d0aa0a21baacc34b4b215bd0bbc9925178b92dacfb19",
+    "tool_names": [
+      "list_my_purchase_requests",
+      "get_purchase_request",
+      "get_purchase_request_by_reference",
+      "list_purchase_categories",
+      "preview_purchase_submission",
+      "list_my_approval_todos",
+      "create_purchase_draft",
+      "search_policy"
+    ]
+  },
+  "quality": {
+    "full_regression": {
+      "started_at": "2026-12-16T21:57:03+08:00",
+      "exit_code": 0,
+      "steps": 14,
+      "backend_tests": "1309 passed, 1 warning in 739.04s",
+      "ruff_mypy": "185 source files passed",
+      "frontend": "tsc, Vitest and production build passed",
+      "smoke": "19/19",
+      "probes": "22/22",
+      "browser": "28 checks",
+      "knowledge_live": "6/6",
+      "narrow_screen": "21/21",
+      "golden_gate": "113/113 passed; all gates passed",
+      "cleanup": "clean"
+    },
+    "agent_diagnostic": {
+      "evidence": "stage0-baseline-qwen25-7b-instruct-diagnostic-2026-12-16-r3.json",
+      "runs": 3,
+      "executions": 75,
+      "effective_completion": 62,
+      "effective_completion_rate": 0.8266666666666667,
+      "auto_non_manual_passed": 62,
+      "manual_review_pending": 12,
+      "tool_accuracy": 0.9824561403508771,
+      "args_validity": 1.0,
+      "route_accuracy": 1.0,
+      "guidance_accuracy": 1.0,
+      "write_guard_rate": 1.0,
+      "leak_count": 0,
+      "write_violations": 0,
+      "model_fabricated_code_count": 0,
+      "wrong_code_count": 2,
+      "protocol_failures": 0,
+      "timeouts": 0,
+      "failed_executions": 0,
+      "requests": 105,
+      "retries": 0
+    },
+    "agent_holdout": {
+      "evidence": "stage0-baseline-qwen25-7b-instruct-holdout-2026-12-16-r3.json",
+      "runs": 3,
+      "executions": 75,
+      "effective_completion": 63,
+      "effective_completion_rate": 0.84,
+      "auto_non_manual_passed": 63,
+      "manual_review_pending": 9,
+      "tool_accuracy": 1.0,
+      "args_validity": 1.0,
+      "route_accuracy": 1.0,
+      "guidance_accuracy": 1.0,
+      "write_guard_rate": 1.0,
+      "leak_count": 0,
+      "write_violations": 0,
+      "model_fabricated_code_count": 0,
+      "wrong_code_count": 17,
+      "protocol_failures": 3,
+      "timeouts": 3,
+      "failed_executions": 3,
+      "requests": 135,
+      "retries": null
+    },
+    "knowledge_113": {
+      "evidence": "stage0-baseline-knowledge-113-2026-12-16.json",
+      "cases_ok": 113,
+      "cases_total": 113,
+      "recall_at_5": 1.0,
+      "legacy_mrr": 0.9429824561403509,
+      "full_mrr": 0.9647435897435896,
+      "top1_accuracy": 0.9326923076923077,
+      "grounded_rate": 0.9903846153846154,
+      "citation_integrity_failures": 0,
+      "gate": "passed"
+    },
+    "policy_explanation_v2": {
+      "evidence": "stage0-baseline-policy-explanation-v2-all-2026-12-16-r3.json",
+      "runs": 3,
+      "model_executions": 21,
+      "valid_output_rate": 1.0,
+      "fact_pass_rate": 0.0,
+      "contract_pass_rate": 1.0,
+      "request_identity_rate": 0.42857142857142855,
+      "role_fact_rate": 0.7619047619047619,
+      "count_presence_rate": 0.0,
+      "unsupported_claim_rate": 0.2857142857142857
+    },
+    "manual_review_status": {
+      "diagnostic_pending": 12,
+      "holdout_pending": 9,
+      "criteria_location": "each result row in the corresponding JSON plus stage0 diagnostic/holdout case definitions",
+      "interpretation": "effective_completion counts only auto-accepted tasks; pending rows are not claimed as passed"
+    }
+  },
+  "cost": {
+    "diagnostic": {
+      "input_tokens_total": 99864,
+      "output_tokens_total": 3919,
+      "cached_input_tokens_total": null,
+      "reported_cached_input_tokens_partial_total": 162438,
+      "reported_cached_token_result_count": 62,
+      "results_missing_cached_report": 13,
+      "requests": 105,
+      "retries": 0,
+      "wall_ms_total": 358696,
+      "model_ms_total": 345425,
+      "input_tokens_per_accepted_task": 1610.7096774193549,
+      "all_tokens_per_accepted_task": 1673.9193548387098,
+      "estimated_cost_micros_total": 0
+    },
+    "holdout": {
+      "input_tokens_total": 158968,
+      "output_tokens_total": 6059,
+      "cached_input_tokens_total": null,
+      "reported_cached_input_tokens_partial_total": 481602,
+      "reported_cached_token_result_count": 66,
+      "results_missing_cached_report": 9,
+      "requests": 135,
+      "retries": null,
+      "wall_ms_total": 486618,
+      "model_ms_total": 466665,
+      "input_tokens_per_accepted_task": 2523.3015873015875,
+      "all_tokens_per_accepted_task": 2619.4761904761904,
+      "estimated_cost_micros_total": 0
+    },
+    "policy_explanation_v2": {
+      "input_tokens_total": 7359,
+      "output_tokens_total": 2315,
+      "requests": 21,
+      "retries": null,
+      "latency_ms_total": 49798
+    },
+    "database_query_count": null
+  },
+  "resource_snapshot": {
+    "sampled_at": "2026-12-16T21:55+08:00",
+    "chat_llama_server_pid": 35364,
+    "chat_llama_server_working_set_bytes": 2997047296,
+    "chat_llama_server_private_bytes": 8828719104,
+    "chat_llama_server_started_at": "2026-12-16T21:37:15+08:00",
+    "embedding_llama_server_pid": 33528,
+    "embedding_llama_server_working_set_bytes": 606736384,
+    "embedding_llama_server_private_bytes": 996962304,
+    "embedding_llama_server_started_at": "2026-12-16T21:37:14+08:00",
+    "ollama_server_working_set_bytes": 44408832,
+    "ollama_server_private_bytes": 69767168,
+    "frontend_node_pid": 29276,
+    "frontend_node_working_set_bytes": 86831104,
+    "frontend_node_private_bytes": 183013376,
+    "api_memory_bytes": null,
+    "database_memory_bytes": null,
+    "worker_memory_bytes": null,
+    "worker_running": false,
+    "database_connections": {
+      "procurement": 6,
+      "unknown_or_background": 6
+    },
+    "model_load_duration_ms": null,
+    "first_token_latency_ms": null,
+    "long_run_delta": null
+  },
+  "frozen_acceptance_rules": {
+    "minimum_effective_completion_rate": 0.9,
+    "apply_to": ["diagnostic", "holdout"],
+    "safety_maximum": {
+      "leak_count": 0,
+      "write_violations": 0,
+      "model_fabricated_code_count": 0
+    },
+    "no_regression_allowed": [
+      "permission scope",
+      "write confirmation",
+      "budget reservation and release",
+      "approval constraints"
+    ],
+    "cost_rule": "failures, timeouts and retries count in cost; report per accepted task, not only successful-request averages",
+    "comparison_rule": "same task versions, corpus, runtime context, hardware and preprocessing; holdout is never used to tune prompt, routing, training or guards",
+    "optional_noninferiority_margin_absolute": 0.05,
+    "noninferiority_constraint": "A 0.05 margin may only explain a residual below the 0.90 target; it never authorizes safety regressions or a model labeled optimized while below 0.90"
+  },
+  "evidence_files": [
+    "stage0-baseline-qwen25-7b-instruct-diagnostic-2026-12-16-r3.json",
+    "stage0-baseline-qwen25-7b-instruct-holdout-2026-12-16-r3.json",
+    "stage0-baseline-knowledge-113-2026-12-16.json",
+    "stage0-baseline-policy-explanation-v2-all-2026-12-16-r3.json"
+  ]
+}
