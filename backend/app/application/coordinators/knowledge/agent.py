@@ -187,7 +187,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
         反而会把更早的话题混进来。来源标题来自 `chat_messages.sources` 的不可变快照 ——
         它记录的是**回答当时**引用了哪份制度，不受后来文档改动影响。
         """
-        rows = await self._knowledge.list_messages(session_id)
+        rows = await self._knowledge.recent_messages(session_id, limit=2)
         if not rows:
             return None
         previous_question = ""
@@ -432,10 +432,15 @@ class AgentOpsMixin(KnowledgeOpsCore):
                             "round": item.round_no,
                             "kind": item.kind,
                             "detail": item.detail,
+                            "call_id": item.call.id if item.call else None,
                             "tool": item.call.name if item.call else None,
+                            "arguments": item.call.arguments if item.call else None,
                             # 与流式那条路同一个字段（见 `_answer_with_agent`）：
                             # 两条路的 `step` 形状必须一致，否则前端要写两套解析。
                             "confirmation": item.confirmation,
+                            "model_tool_call_deltas": (
+                                item.model_tool_call_deltas or None
+                            ),
                         }
                     )
                     continue

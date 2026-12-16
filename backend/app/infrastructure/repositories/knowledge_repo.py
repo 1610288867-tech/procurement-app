@@ -629,6 +629,26 @@ class KnowledgeRepository:
         )
         return list((await self.session.scalars(statement)).all())
 
+    async def recent_messages(
+        self, session_id: uuid.UUID, *, limit: int
+    ) -> list[ChatMessageRecord]:
+        """只从数据库取最近 N 条，再恢复正序；长会话不再全量回传。"""
+
+        bounded_limit = max(1, min(limit, 100))
+        latest_ids = (
+            select(ChatMessageRecord.id)
+            .where(ChatMessageRecord.session_id == session_id)
+            .order_by(ChatMessageRecord.seq.desc())
+            .limit(bounded_limit)
+            .subquery()
+        )
+        statement = (
+            select(ChatMessageRecord)
+            .join(latest_ids, ChatMessageRecord.id == latest_ids.c.id)
+            .order_by(ChatMessageRecord.seq)
+        )
+        return list((await self.session.scalars(statement)).all())
+
     async def visible_assistant_message(
         self, *, message_id: uuid.UUID, user_id: uuid.UUID
     ) -> ChatMessageRecord | None:

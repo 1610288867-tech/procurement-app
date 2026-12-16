@@ -65,6 +65,7 @@ class AgentTasksCoordinator:
         idempotency_key: str,
     ) -> dict[str, Any]:
         async def work() -> dict[str, Any]:
+            await self._tasks.acquire_actor_quota_lock(actor_id=actor_id)
             if await self._tasks.active_count(actor_id=actor_id) >= (
                 MAX_ACTIVE_TASKS_PER_USER
             ):

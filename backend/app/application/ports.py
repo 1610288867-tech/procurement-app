@@ -393,6 +393,9 @@ class TurnResult:
 
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    #: 上游原始 `tool_calls` delta（按到达顺序保留）。它只含协议分片本身，
+    #: 用于评测复盘“原始 SSE 合法、归一化是否错误”；没有调用时为空。
+    model_tool_call_deltas: tuple[dict[str, Any], ...] = ()
 
 
 class BreakerPort(Protocol):
@@ -448,6 +451,10 @@ class ChatModelPort(Protocol):
     #: 而它们都会表现为"没有 tool_calls"。用异常去区分的话，
     #: 那个异常同时也会被网络错误触发 —— 两种情况要给的提示完全不一样。
     supports_tools: bool
+
+    #: 执行位置由实现显式声明，不靠类名推断。
+    #: `"local"` 表示进程内/本机推理，不套远端重试与熔断；未知实现按 `"remote"` 处理。
+    execution_location: str
 
     def stream(
         self,

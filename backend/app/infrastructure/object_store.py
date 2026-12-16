@@ -83,6 +83,11 @@ class LocalObjectStore:
         target.unlink()
         return True
 
+    def path_for(self, key: str) -> Path:
+        """把 storage key 还原成落盘路径；保留给运维工具与测试使用。"""
+
+        return self._path_of(key)
+
     def _path_of(self, key: str) -> Path:
         """`storage_key` → 真实路径。
 

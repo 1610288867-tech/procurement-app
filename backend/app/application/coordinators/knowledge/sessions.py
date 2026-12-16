@@ -31,7 +31,7 @@ class SessionsOpsMixin(KnowledgeOpsCore):
         所以重建不出完整的工具上下文；但"上一句问了什么、答了什么"
         已经足够让追问接上，也不会误导模型以为工具结果还在。
         """
-        rows = await self._knowledge.list_messages(session_id)
+        rows = await self._knowledge.recent_messages(session_id, limit=limit)
         history: list[ChatMessage] = []
         for record in rows[-limit:]:
             role = "assistant" if record.role == "ASSISTANT" else "user"

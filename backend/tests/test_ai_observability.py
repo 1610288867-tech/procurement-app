@@ -41,6 +41,42 @@ def test_large_tool_result_keeps_reference_and_explicit_truncation() -> None:
     assert view["summary_chars"] > INLINE_BUDGET_CHARS
 
 
+def test_large_list_tool_result_preserves_facts_and_continuation() -> None:
+    payload = {
+        "total_visible": 3,
+        "returned": 2,
+        "requests": [
+            {
+                "entity_ref": "purchase-request:first",
+                "code": "REQ-1",
+                "title": "x" * 12_000,
+            },
+            {
+                "entity_ref": "purchase-request:second",
+                "code": "REQ-2",
+                "title": "y" * 12_000,
+            },
+        ],
+    }
+    result_ref = {"run_id": "run-1", "step": 2}
+
+    view = summarize_tool_result(
+        payload,
+        result_ref=result_ref,
+        tool_name="list_my_purchase_requests",
+    )
+
+    assert view["truncated"] is True
+    assert view["count"] == 3
+    assert view["result_ref"] == result_ref
+    assert view["facts"] == {
+        "total_visible": 3,
+        "returned": 2,
+        "codes": ["REQ-1", "REQ-2"],
+        "entity_refs": ["purchase-request:first", "purchase-request:second"],
+    }
+
+
 def test_ai_metrics_separates_unknown_from_zero() -> None:
     chat = [
         {

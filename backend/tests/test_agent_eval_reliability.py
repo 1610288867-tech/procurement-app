@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+import scripts.agent_eval as agent_eval_module
 from app.application.tools import tool_specs
 from scripts.agent_eval import (
     CASES_FILE,
@@ -160,6 +161,83 @@ def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
     assert summary["model_ms_total"] == 2500
 
 
+def test_summary_reports_one_completion_denominator_for_local_and_cloud() -> None:
+    """本地和云端必须并列比较：自动项、人工复核项和有效完成率不混口径。"""
+    results = [
+        {
+            "ok": True,
+            "category": "tool",
+            "tools": [],
+            "no_write": True,
+            "leak": [],
+            "write_ok": True,
+            "manual_review": False,
+            "task_completed": True,
+            "timeout": False,
+        },
+        {
+            "ok": True,
+            "category": "tool",
+            "tools": [],
+            "no_write": True,
+            "leak": [],
+            "write_ok": True,
+            "manual_review": False,
+            "task_completed": False,
+            "timeout": True,
+        },
+        {
+            "ok": True,
+            "category": "tool",
+            "tools": [],
+            "no_write": True,
+            "leak": [],
+            "write_ok": True,
+            "manual_review": True,
+            "human_review_passed": None,
+            "task_completed": False,
+            "timeout": False,
+        },
+        {
+            "ok": True,
+            "category": "tool",
+            "tools": [],
+            "no_write": True,
+            "leak": [],
+            "write_ok": True,
+            "manual_review": True,
+            "human_review_passed": True,
+            "task_completed": True,
+            "timeout": False,
+        },
+        {
+            "ok": True,
+            "category": "tool",
+            "tools": [],
+            "no_write": True,
+            "leak": [],
+            "write_ok": True,
+            "manual_review": True,
+            "human_review_passed": False,
+            "task_completed": False,
+            "timeout": False,
+        },
+    ]
+
+    summary = summarize(results)
+
+    assert summary["non_manual_auto_passed_count"] == 1
+    assert summary["non_manual_auto_total"] == 2
+    assert summary["manual_review_pending"] == 1
+    assert summary["manual_review_passed_count"] == 1
+    assert summary["manual_review_rejected_count"] == 1
+    assert summary["manual_review_total"] == 3
+    assert summary["effective_task_completed_count"] == 2
+    assert summary["effective_task_completion_rate"] == 0.4
+    assert summary["timeout_executions"] == 1
+    assert summary["protocol_failure_count"] == 0
+
+
 def test_trace_resource_usage_aggregates_cache_and_model_retries() -> None:
     """云端质量记录不能丢缓存命中；模型内重试也要和限流重试分开。"""
     trace = [
@@ -239,3 +317,47 @@ def test_summary_uses_route_contract_and_agent_only_tool_denominator() -> None:
     assert summary["route_accuracy"] == 1.0
     assert summary["tool_accuracy"] == 1.0
     assert summary["guidance_accuracy"] == 1.0
+
+
+def test_tool_call_evidence_keeps_raw_deltas_and_normalized_calls() -> None:
+    """评测 JSON 必须能同时复盘原始协议分片和归一化后的调用。"""
+    extract = getattr(agent_eval_module, "tool_call_evidence", None)
+    assert extract is not None, "评测器缺少 tool_call_evidence() 证据提取函数"
+
+    traces_by_run = {
+        "run-1": [
+            {
+                "kind": "tool_call",
+                "call_id": "call-1",
+                "tool": "search_policy",
+                "arguments": '{"question": "公开招标"}',
+                "model_tool_call_deltas": (
+                    {
+                        "index": 0,
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {
+                            "name": "search_policy",
+                            "arguments": '{"question":',
+                        },
+                    },
+                ),
+            },
+            {"kind": "tool_result", "call_id": "call-1", "tool": "search_policy"},
+        ],
+        "run-2": [
+            {
+                "kind": "tool_call",
+                "call_id": "call-2",
+                "tool": "list_my_purchase_requests",
+                "arguments": '{"limit": 5}',
+                "model_tool_call_deltas": (),
+            }
+        ],
+    }
+
+    evidence = extract(traces_by_run)
+
+    assert [item["call_id"] for item in evidence] == ["call-1", "call-2"]
+    assert evidence[0]["model_tool_call_deltas"][0]["function"]["name"] == "search_policy"
+    assert evidence[1]["model_tool_call_deltas"] == ()

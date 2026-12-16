@@ -95,3 +95,18 @@ class AttachmentRepository:
         )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none() is not None
+
+    async def expired_soft_deleted_keys(
+        self, *, deleted_before: datetime, limit: int = 500
+    ) -> list[str]:
+        """只列显式软删除且超过保留期的物理文件键；有效附件永远不是候选。"""
+
+        statement = (
+            select(AttachmentRecord.storage_key)
+            .where(
+                AttachmentRecord.deleted_at <= deleted_before,
+            )
+            .order_by(AttachmentRecord.deleted_at, AttachmentRecord.id)
+            .limit(max(1, min(limit, 5000)))
+        )
+        return list((await self.session.scalars(statement)).all())

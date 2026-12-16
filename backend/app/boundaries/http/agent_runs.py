@@ -55,8 +55,10 @@ class AgentRunStepOut(BaseModel):
     round: int
     kind: str
     detail: str
+    call_id: str | None = None
     tool: str | None = None
     arguments: str | None = None
+    model_tool_call_deltas: list[dict[str, Any]] | None = None
     duration_ms: float | None = None
     total_tokens: int | None = None
 
@@ -90,8 +92,14 @@ def _step_out(step: AgentRunStep) -> AgentRunStepOut:
         round=step.round_no,
         kind=step.kind,
         detail=step.detail,
+        call_id=step.call_id,
         tool=step.tool,
         arguments=step.arguments,
+        model_tool_call_deltas=(
+            list(step.model_tool_call_deltas)
+            if step.model_tool_call_deltas is not None
+            else None
+        ),
         duration_ms=step.duration_ms,
         total_tokens=step.total_tokens,
     )

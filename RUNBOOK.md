@@ -259,6 +259,8 @@ cd backend
 | 实验 B · Coordinator/Worker | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_worker.py --runs 3 --set all --save scripts/eval/policy-explanation-bounded-worker-<日期>-r3.json`；串行 Worker，不并发占模型 |
 | 优雅停机 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/shutdown_probe.py`；独立使用 8021，Windows 优雅退出码可能为 3 |
 | MCP 只读面 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/mcp_probe.py` |
+| 附件保留期治理 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.attachment_retention --retention-days <天数>`；默认 dry-run，加 `--execute` 才物理删除已软删且超过保留期的文件。数据库审计记录保留 |
+| WAL 归档盘点 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/wal_archive_inventory.py`（可加 `--json`）；只读清单，不做删除 |
 
 ### 2.5 清理与迁移
 
@@ -306,6 +308,7 @@ cd D:\procurement-app
 - 普通恢复演练恢复进临时数据库、核对表和行数，结束后清理临时库。
 - PITR 演练验证指定时间点恢复，使用临时 5433 实例；源库会留下两行标记的 `pitr_probe` 证据表。
 - 备份与 WAL 当前同盘，生产必须改为异盘或对象存储。
+- WAL 归档回收必须先核对最新基础备份、PITR 窗口和归档器状态；不要按文件年龄自动删除。`wal_archive_inventory.py` 只生成清单。
 - 改迁移、备份或恢复实现后，应重新执行相应演练；不得使用 `docker compose down -v`。
 
 ## 四、常见故障

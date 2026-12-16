@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import httpx
 
@@ -33,6 +33,7 @@ from app.domain.embedding import (
     embed_text,
     resolve_dim,
 )
+from app.infrastructure.http_client import shared_http_client
 
 #: 一次请求最多送多少段文本。
 #: 取 32：段均 600 字，32 段约 2 万字，在模型上下文之内；
@@ -87,6 +88,7 @@ class OllamaEmbedding:
         model: str,
         timeout: float = 120.0,
         batch_size: int = DEFAULT_BATCH_SIZE,
+        client_factory: Callable[[], httpx.AsyncClient] | None = None,
     ) -> None:
         #: `base_url` 传的是 OpenAI 兼容根（`http://127.0.0.1:11434/v1`），
         #: 而这里要用的是 `/api/embed` —— 所以把结尾的 `/v1` 去掉再拼。
@@ -98,6 +100,7 @@ class OllamaEmbedding:
         self._model = model
         self._timeout = timeout
         self._batch_size = batch_size
+        self._client_factory = client_factory or shared_http_client
         #: 向量空间标识：用模型名本身。
         #: **不带维度**也可以，因为模型名已经唯一确定了一个向量空间；
         #: 但换模型时旧向量必须被视为失效 —— 这一点由按名过滤保证。
@@ -114,10 +117,10 @@ class OllamaEmbedding:
             return []
 
         vectors: list[list[float]] = []
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            for start in range(0, len(texts), self._batch_size):
-                batch = list(texts[start : start + self._batch_size])
-                vectors.extend(await self._embed_batch(client, batch))
+        client = self._client_factory()
+        for start in range(0, len(texts), self._batch_size):
+            batch = list(texts[start : start + self._batch_size])
+            vectors.extend(await self._embed_batch(client, batch))
         return vectors
 
     async def _embed_batch(

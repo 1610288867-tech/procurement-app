@@ -37,6 +37,21 @@ def _trace() -> list[dict[str, object]]:
             "tool": "search_policy",
             "arguments": '{"question": "公开招标"}',
             "duration_ms": 3.5,
+            "model_tool_call_deltas": [
+                {
+                    "index": 0,
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                        "name": "search_policy",
+                        "arguments": '{"question":',
+                    },
+                },
+                {
+                    "index": 0,
+                    "function": {"arguments": ' "公开招标"}'},
+                },
+            ],
         },
         {
             "round": 1,
@@ -138,7 +153,23 @@ async def test_list_and_detail_expose_the_trace(
     steps = payload["steps_detail"]
     assert [step["round"] for step in steps] == [1, 1, 2]
     assert [step["kind"] for step in steps] == ["tool_call", "tool_result", "answer"]
+    assert steps[0]["call_id"] == "call-1"
     assert steps[0]["tool"] == "search_policy"
+    assert steps[0]["model_tool_call_deltas"] == [
+        {
+            "index": 0,
+            "id": "call-1",
+            "type": "function",
+            "function": {
+                "name": "search_policy",
+                "arguments": '{"question":',
+            },
+        },
+        {
+            "index": 0,
+            "function": {"arguments": ' "公开招标"}'},
+        },
+    ]
     assert steps[0]["duration_ms"] == pytest.approx(3.5)
     assert steps[2]["total_tokens"] == 355
     # 工具步没有 token：给 None 而不是 0 —— 0 会被读成"这次没花 token"

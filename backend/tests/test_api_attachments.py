@@ -50,6 +50,7 @@ from app.infrastructure.records.purchase import (
     PurchaseRequestRecord,
     RequestEventRecord,
 )
+from app.infrastructure.repositories.attachment_repo import AttachmentRepository
 from app.main import app
 from tests.conftest import (
     Account,
@@ -345,6 +346,42 @@ async def test_upload_pdf_returns_id_and_is_listed(world: World, upload_dir: Pat
     listed = await world.requester.get(f"/api/v1/requests/{request['id']}/attachments")
     assert listed.status_code == 200, listed.text
     assert [row["id"] for row in listed.json()] == [body["id"]]
+
+
+async def test_retention_only_selects_soft_deleted_attachments_after_cutoff(
+    world: World,
+) -> None:
+    """物理回收候选必须来自显式软删除，且不能把保留期内附件选进来。"""
+
+    from datetime import UTC, datetime, timedelta
+
+    request = await _draft(world.requester, world)
+    uploaded = await _upload(
+        world.requester,
+        request["id"],
+        filename="保留期附件.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+        kind=ATTACH_QUOTATION,
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    attachment_id = uuid.UUID(uploaded.json()["id"])
+
+    async with SessionFactory() as session:
+        assert await AttachmentRepository(session).soft_delete(attachment_id)
+        record = await session.get(AttachmentRecord, attachment_id)
+        assert record is not None
+        record.deleted_at = datetime.now(UTC) - timedelta(days=91)
+        await session.commit()
+
+    async with SessionFactory() as session:
+        repo = AttachmentRepository(session)
+        assert await repo.expired_soft_deleted_keys(
+            deleted_before=datetime.now(UTC) - timedelta(days=90)
+        ) == [record.storage_key]
+        assert await repo.expired_soft_deleted_keys(
+            deleted_before=datetime.now(UTC) - timedelta(days=92)
+        ) == []
 
 
 async def test_uploaded_bytes_land_under_a_uuid_name(world: World, upload_dir: Path) -> None:

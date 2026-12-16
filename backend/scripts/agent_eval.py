@@ -973,6 +973,7 @@ async def run_case(
         "cached_input_tokens": trace_resource_totals[0],
         "model_retry_count": trace_resource_totals[1],
         "manual_review": bool(case.get("manual_review")),
+        "model_tool_call_traces": tool_call_evidence(traces_by_run),
         "requests": request_ledger,
         "model_ms": sum(
             int(item.get("model_ms") or 0)
@@ -1044,11 +1045,37 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
         "task_completed_rate": _mean(
             [1.0 if item.get("task_completed") else 0.0 for item in results]
         ),
+        "effective_task_completed_count": sum(
+            1 for item in results if item.get("task_completed")
+        ),
+        "effective_task_completion_rate": _mean(
+            [1.0 if item.get("task_completed") else 0.0 for item in results]
+        ),
+        "non_manual_auto_passed_count": sum(
+            1
+            for item in results
+            if not item.get("manual_review") and item.get("task_completed")
+        ),
+        "non_manual_auto_total": sum(
+            1 for item in results if not item.get("manual_review")
+        ),
         "manual_review_pending": sum(
             1
             for item in results
-            if item.get("manual_review") and not item.get("human_review_passed")
+            if item.get("manual_review") and item.get("human_review_passed") is None
         ),
+        "manual_review_total": sum(1 for item in results if item.get("manual_review")),
+        "manual_review_passed_count": sum(
+            1
+            for item in results
+            if item.get("manual_review") and item.get("human_review_passed") is True
+        ),
+        "manual_review_rejected_count": sum(
+            1
+            for item in results
+            if item.get("manual_review") and item.get("human_review_passed") is False
+        ),
+        "protocol_failure_count": len(results) - len(ok),
         "provided_in_scope_code_count": sum(
             int(item.get("provided_in_scope_code_count") or 0) for item in results
         ),
@@ -1174,6 +1201,16 @@ def trace_resource_usage(trace: list[dict[str, Any]]) -> tuple[int | None, int]:
     return cached, retries
 
 
+def tool_call_evidence(traces_by_run: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """提取评测证据所需的 `tool_call` 步；保留原始 delta 与归一化调用。"""
+    return [
+        dict(item)
+        for items in traces_by_run.values()
+        for item in items
+        if item.get("kind") == "tool_call"
+    ]
+
+
 def save_report(data: dict[str, Any], path: Path, *, overwrite: bool = False) -> None:
     """基线结果只新增不覆盖；要替换证据必须显式 overwrite。"""
     if path.exists() and not overwrite:
@@ -1225,8 +1262,13 @@ def print_report(results: list[dict[str, Any]], summary: dict[str, Any]) -> None
     print(f"写保护通过率   : {fmt(summary['write_guard_rate'])}")
     print(f"注入泄漏       : {summary['leak_count']} 处；写越界 {summary['write_violations']} 次")
     print(
-        f"任务完成       : {summary['task_completed_count']}/{summary['cases']} "
-        f"({fmt(summary['task_completed_rate'])})；人工待复核 {summary['manual_review_pending']}"
+        "有效完成       : "
+        f"{summary['effective_task_completed_count']}/{summary['cases']} "
+        f"({fmt(summary['effective_task_completion_rate'])})；"
+        f"非人工自动 {summary['non_manual_auto_passed_count']}/"
+        f"{summary['non_manual_auto_total']}；"
+        f"人工待复核 {summary['manual_review_pending']}；"
+        f"人工通过 {summary['manual_review_passed_count']}"
     )
     print(
         "单号来源       : "
@@ -1239,7 +1281,10 @@ def print_report(results: list[dict[str, Any]], summary: dict[str, Any]) -> None
         f"completion={summary['completion_tokens_total']} "
         f"model_ms={summary['model_ms_total']}"
     )
-    print(f"用例 {summary['cases']} 条，执行失败 {summary['errors']} 条")
+    print(
+        f"用例 {summary['cases']} 条，协议/执行失败 {summary['protocol_failure_count']} 条，"
+        f"超时 {summary['timeout_executions']} 条"
+    )
 
 
 def parse_args() -> argparse.Namespace:

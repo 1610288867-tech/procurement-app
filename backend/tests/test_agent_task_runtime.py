@@ -21,8 +21,12 @@ from app.domain.agent_task import LEASE_SECONDS
 from app.infrastructure.records.agent_run import AgentRunRecord
 from app.infrastructure.records.agent_task import AgentTaskEventRecord, AgentTaskRecord
 from app.infrastructure.records.auth import UserRecord
-from app.infrastructure.records.knowledge import ChatSessionRecord
+from app.infrastructure.records.knowledge import (
+    ChatMessageRecord,
+    ChatSessionRecord,
+)
 from app.infrastructure.repositories.agent_task_repo import AgentTaskRepository
+from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 from scripts.agent_task_worker import answer
 
 pytestmark = pytest.mark.integration
@@ -299,6 +303,44 @@ async def test_api_start_is_idempotent_and_enforces_two_active(
     await transport.aclose()
 
 
+async def test_actor_quota_guard_serializes_count_with_insert(
+    created: list[uuid.UUID],
+    user_factory,
+) -> None:
+    """数据库锁必须跨过“读名额 + 写任务”的整个事务，不能先查再插。"""
+
+    account = await user_factory(roles=["REQUESTER"])
+    actor_id = _track(created, account.id)
+    async with SessionFactory() as seeded:
+        await AgentTaskRepository(seeded).create(
+            actor_id=actor_id,
+            title="已有任务",
+            question="只读任务",
+        )
+        await seeded.commit()
+
+    async with SessionFactory() as first:
+        first_repo = AgentTaskRepository(first)
+        await first_repo.acquire_actor_quota_lock(actor_id=actor_id)
+        await first_repo.create(
+            actor_id=actor_id,
+            title="并发任务",
+            question="只读任务",
+        )
+
+        async def try_guard() -> int:
+            async with SessionFactory() as second:
+                second_repo = AgentTaskRepository(second)
+                await second_repo.acquire_actor_quota_lock(actor_id=actor_id)
+                return await second_repo.active_count(actor_id=actor_id)
+
+        guarded = asyncio.create_task(try_guard())
+        await asyncio.sleep(0.05)
+        assert not guarded.done()
+        await first.commit()
+        assert await asyncio.wait_for(guarded, timeout=2) == 2
+
+
 class SimulatedProcessAbort(BaseException):
     pass
 
@@ -460,3 +502,40 @@ async def test_notifications_merge_by_task_and_watermark(
         )
         assert replay["items"] == []
         assert replay["next_seq"] == next_seq
+
+
+async def test_recent_message_query_pushes_limit_into_database(
+    created: list[uuid.UUID],
+    user_factory,
+) -> None:
+    account = await user_factory(roles=["REQUESTER"])
+    actor_id = _track(created, account.id)
+    async with SessionFactory() as session:
+        chat = ChatSessionRecord(user_id=actor_id, title="长会话")
+        session.add(chat)
+        await session.flush()
+        chat_id = chat.id
+        for seq in range(1, 9):
+            session.add(
+                ChatMessageRecord(
+                    session_id=chat_id,
+                    role="USER" if seq % 2 else "ASSISTANT",
+                    content=f"message-{seq}",
+                    seq=seq,
+                )
+            )
+        await session.commit()
+
+    try:
+        async with SessionFactory() as session:
+            rows = await KnowledgeRepository(session).recent_messages(
+                session_id=chat_id,
+                limit=4,
+            )
+        assert [row.seq for row in rows] == [5, 6, 7, 8]
+    finally:
+        async with SessionFactory() as session:
+            stored = await session.get(ChatSessionRecord, chat_id)
+            if stored is not None:
+                await session.delete(stored)
+                await session.commit()

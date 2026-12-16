@@ -281,6 +281,17 @@ class ToolCallingChat:
                 tool_calls=(
                     ToolCall(id="c1", name=self._tool_name, arguments=self._arguments),
                 ),
+                model_tool_call_deltas=(
+                    {
+                        "index": 0,
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": self._tool_name,
+                            "arguments": self._arguments,
+                        },
+                    },
+                ),
             )
         else:
             yield TurnResult(text="我查到了一些采购申请。")
@@ -633,7 +644,20 @@ async def test_agent_path_uses_caller_identity_and_records_usage() -> None:
     assert "制度原文" not in body["answer"], "不该给数据型回答贴制度免责声明"
     # ④ Agent 轨迹要落下来（`_finish` 已经把它并进 support_details）
     assert body["agent_steps"], "非流式也要给出 Agent 轨迹"
-    assert any(step["kind"] == "tool_call" for step in body["agent_steps"])
+    call_step = next(step for step in body["agent_steps"] if step["kind"] == "tool_call")
+    assert call_step["call_id"] == "c1"
+    assert call_step["arguments"] == '{"limit": 3}'
+    assert call_step["model_tool_call_deltas"] == (
+        {
+            "index": 0,
+            "id": "c1",
+            "type": "function",
+            "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": '{"limit": 3}',
+            },
+        },
+    )
 
 
 async def test_prompt_exfiltration_is_refused_on_both_chat_paths() -> None:

@@ -121,6 +121,9 @@ class AgentStep:
     #: 拿不到就是 `None`，**不估算**（与 `ModelUsage` 同一条纪律）。
     duration_ms: float | None = None
     total_tokens: int | None = None
+    #: 只在第一个 `tool_call` 步上保存的原始协议分片；用于评测复盘，
+    #: 不参与续跑重建。没有 delta 或非首个调用步时保持空。
+    model_tool_call_deltas: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass
@@ -148,6 +151,7 @@ def rebuild_messages(
     history: list[ChatMessage] | None,
     question: str,
     system_prompt: str | None = None,
+    run_id: str | None = None,
 ) -> list[ChatMessage]:
     """把**已记录的轨迹**还原成模型能接着跑的消息序列。
 
@@ -192,7 +196,7 @@ def rebuild_messages(
         detail = results[index].get("detail") if index < len(results) else ""
         # 查制度那一步的**片段原文**要一起回灌：模型续跑时要能接着引用它的 `[编号]`，
         # 只给一句"查到 2 片"它就只能凭记忆重说，而那正是引用校验要防的事。
-        replayed: dict[str, Any] = {"replayed": True, "tool": tool, "result": detail}
+        replayed: dict[str, Any] = {"replayed": True, "tool": tool}
         if index < len(results):
             passages = results[index].get("sources")
             if isinstance(passages, list) and passages:
@@ -205,6 +209,17 @@ def rebuild_messages(
                     for item in passages
                     if isinstance(item, dict)
                 ]
+            payload = results[index].get("payload")
+            if isinstance(payload, dict):
+                replayed["result"] = summarize_tool_result(
+                    payload,
+                    result_ref={"run_id": run_id, "step": index + 1},
+                    tool_name=tool,
+                )
+            else:
+                replayed["result"] = detail
+        else:
+            replayed["result"] = detail
         messages.append(
             ChatMessage(
                 role="tool",
@@ -287,6 +302,7 @@ async def run_agent(
         history=history,
         question=question,
         system_prompt=system_prompt,
+        run_id=run_id,
     )
 
     started = time.perf_counter()
@@ -331,7 +347,7 @@ async def run_agent(
         `sources` 也必须进 trace（`search_policy` 才有）：续跑时它是
         **引用编号的唯一载体**，丢了就会让已查过的制度片段在最终回答里失去出处。
         """
-        return {
+        item = {
             "round": step.round_no,
             "kind": step.kind,
             "detail": step.detail,
@@ -346,6 +362,9 @@ async def run_agent(
             "model_retry_count": model_retry_count,
             "cached_input_tokens": model_cached_tokens,
         }
+        if step.model_tool_call_deltas:
+            item["model_tool_call_deltas"] = step.model_tool_call_deltas
+        return item
 
     async def persist() -> None:
         """把轨迹交给调用方落盘。**没有回调就什么都不做**（可选特性）。"""
@@ -389,6 +408,7 @@ async def run_agent(
 
         turn_text = ""
         calls: tuple[ToolCall, ...] = ()
+        raw_tool_call_deltas: tuple[dict[str, Any], ...] = ()
         #: 本轮的模型耗时 / token 增量（4.3）：记在这一轮产出的第一个 `tool_call` 上。
         #: 一轮多调用只记一次；直接回答的轮次没有工具步，因此不记
         #: （不为它新增 step kind —— 那会改轨迹形状，续跑与界面都要跟着动）。
@@ -406,6 +426,9 @@ async def run_agent(
                 ):
                     turn_text += turn.text
                     calls = calls + turn.tool_calls
+                    raw_tool_call_deltas = (
+                        raw_tool_call_deltas + turn.model_tool_call_deltas
+                    )
         except TimeoutError:
             # 已经吐出的半截内容**保留**（用户看到的就是这些），
             # 但必须有一条明确的"没答完"，不能把半截答案伪装成完整答案。
@@ -456,6 +479,9 @@ async def run_agent(
                 # 一轮多调用时只记在第一个上，避免把同一轮的成本算 N 遍
                 duration_ms=round_ms if call_index == 0 else None,
                 total_tokens=round_tokens if call_index == 0 else None,
+                model_tool_call_deltas=(
+                    raw_tool_call_deltas if call_index == 0 else ()
+                ),
             )
             trace.append(record(step))
             yield step

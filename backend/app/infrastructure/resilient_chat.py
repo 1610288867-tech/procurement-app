@@ -102,7 +102,7 @@ class ResilientChatModel:
         self._sleep = sleep
         self.name = getattr(inner, "name", "unknown")
         self.supports_tools = bool(getattr(inner, "supports_tools", False))
-        self._current_attempt = 0
+        self.execution_location = getattr(inner, "execution_location", "remote")
 
     # ---------------------------------------------------------------- 公开协议
 
@@ -114,10 +114,12 @@ class ResilientChatModel:
         sources: Sequence[Source],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[str]:
+        attempt_state = {"attempt": 0}
+
         def ledger_usage(value: ModelUsage) -> None:
             if on_usage is not None:
                 on_usage(
-                    replace(value, retry_count=max(0, self._current_attempt - 1))
+                    replace(value, retry_count=max(0, attempt_state["attempt"] - 1))
                 )
 
         async for piece in self._guarded(
@@ -128,6 +130,7 @@ class ResilientChatModel:
                 on_usage=ledger_usage if on_usage is not None else None,
             ),
             operation="stream",
+            attempt_state=attempt_state,
         ):
             yield piece
 
@@ -138,10 +141,12 @@ class ResilientChatModel:
         tools: Sequence[dict[str, Any]],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[TurnResult]:
+        attempt_state = {"attempt": 0}
+
         def ledger_usage(value: ModelUsage) -> None:
             if on_usage is not None:
                 on_usage(
-                    replace(value, retry_count=max(0, self._current_attempt - 1))
+                    replace(value, retry_count=max(0, attempt_state["attempt"] - 1))
                 )
 
         async for event in self._guarded(
@@ -151,6 +156,7 @@ class ResilientChatModel:
                 on_usage=ledger_usage if on_usage is not None else None,
             ),
             operation="stream_turn",
+            attempt_state=attempt_state,
         ):
             yield event
 
@@ -170,6 +176,7 @@ class ResilientChatModel:
         factory: Callable[[], AsyncIterator[Any]],
         *,
         operation: str,
+        attempt_state: dict[str, int],
     ) -> AsyncIterator[Any]:
         """跑一次"可能重试"的流式调用。
 
@@ -180,7 +187,7 @@ class ResilientChatModel:
         attempt = 0
         while True:
             attempt += 1
-            self._current_attempt = attempt
+            attempt_state["attempt"] = attempt
             await self._breaker.before_call()
             yielded = False
             started = time.perf_counter()
@@ -265,14 +272,9 @@ def wrap_if_remote(
     """
     if isinstance(model, ResilientChatModel):
         return model
-    if _is_local(model):
+    if getattr(model, "execution_location", "remote") == "local":
         return model
     return ResilientChatModel(model, breaker=breaker)
-
-
-def _is_local(model: ChatModelPort) -> bool:
-    """本地实现判定：按模块名而不是 isinstance —— 避免 infrastructure 反向依赖具体类。"""
-    return type(model).__module__.endswith("chat_models") and type(model).__name__ == "LocalExtractiveChat"
 
 
 async def describe(model: ChatModelPort) -> dict[str, object]:

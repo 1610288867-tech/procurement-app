@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.agent_task import (
@@ -28,6 +28,14 @@ from app.infrastructure.repositories.event_outbox_repo import EventOutboxReposit
 class AgentTaskRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def acquire_actor_quota_lock(self, *, actor_id: uuid.UUID) -> None:
+        """事务级用户锁：把活跃数检查和插入串行化，消除先查再写竞争。"""
+
+        await self.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:actor_key, 0))"),
+            {"actor_key": str(actor_id)},
+        )
 
     async def create(
         self,

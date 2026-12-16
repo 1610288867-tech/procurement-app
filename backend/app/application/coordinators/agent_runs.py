@@ -39,10 +39,13 @@ class AgentRunStep:
     round_no: int
     kind: str
     detail: str
+    call_id: str | None
     tool: str | None
     arguments: str | None
     #: 这一步花了多久（毫秒）。旧轨迹没有这个字段 → None（**不是 0**）。
     duration_ms: float | None
+    #: 只在 `tool_call` 步保留的原始协议分片；旧轨迹为 None，不补造。
+    model_tool_call_deltas: tuple[dict[str, Any], ...] | None
     #: 只有模型步有（工具步为 None）。
     total_tokens: int | None
 
@@ -86,14 +89,19 @@ def to_step(item: Any) -> AgentRunStep | None:
     tool = item.get("tool")
     arguments = item.get("arguments")
     detail = item.get("detail")
+    raw_deltas = item.get("model_tool_call_deltas")
     return AgentRunStep(
         round_no=int(_number(item.get("round"), cast=int) or 0),
         kind=kind,
         detail=str(detail) if detail is not None else "",
+        call_id=str(item.get("call_id")) if item.get("call_id") is not None else None,
         tool=str(tool) if tool is not None else None,
         arguments=str(arguments) if arguments is not None else None,
         duration_ms=_number(item.get("duration_ms"), cast=float),
         total_tokens=_number(item.get("total_tokens"), cast=int),
+        model_tool_call_deltas=(
+            tuple(raw_deltas) if isinstance(raw_deltas, list) else None
+        ),
     )
 
 

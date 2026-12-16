@@ -35,6 +35,7 @@ from app.application.ports import (
     TurnResult,
 )
 from app.domain.grounded_answer import NO_GROUNDING_ANSWER, Source
+from app.infrastructure.http_client import shared_http_client
 
 #: 远端调用的默认超时（秒）。分两段：连上要快，读流可以慢。
 _CONNECT_TIMEOUT = 10.0
@@ -64,6 +65,7 @@ class LocalExtractiveChat:
     #: **不支持工具调用**：它是抽取式兜底，不会推理、也不会决定调工具。
     #: 边界层据此把 Agent 路径关掉（走它就是走错了路，见 stream_turn）。
     supports_tools = False
+    execution_location = "local"
 
     async def stream_turn(
         self,
@@ -165,6 +167,7 @@ class OpenAiCompatibleChat:
         self._timeout = httpx.Timeout(timeout, connect=_CONNECT_TIMEOUT)
         #: 工具回合用**更长的读超时**（见 `_TOOL_READ_TIMEOUT` 的说明）
         self._tool_timeout = httpx.Timeout(_TOOL_READ_TIMEOUT, connect=_CONNECT_TIMEOUT)
+        self.execution_location = "remote"
 
     async def stream_turn(
         self,
@@ -198,16 +201,21 @@ class OpenAiCompatibleChat:
         }
 
         text_parts: list[str] = []
+        raw_tool_call_deltas: list[dict[str, Any]] = []
         #: `index` → 已聚合的片段。**按 index 归并而不是"只取第一个"**：
         #: 协议允许多帧分开送同一个调用（第一帧给名字、后续帧给参数），
         #: "只取第一个"在那种情况下会拿到**空参数**，而它不报错 ——
         #: 只会让工具收到空参数、然后校验失败，看起来像"模型不会用工具"。
         pending: dict[int, dict[str, Any]] = {}
 
-        async with (
-            httpx.AsyncClient(timeout=self._tool_timeout) as client,
-            client.stream("POST", self._url, json=payload, headers=headers) as response,
-        ):
+        client = shared_http_client()
+        async with client.stream(
+            "POST",
+            self._url,
+            json=payload,
+            headers=headers,
+            timeout=self._tool_timeout,
+        ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 frame = _parse_sse_frame(line)
@@ -220,7 +228,12 @@ class OpenAiCompatibleChat:
                     piece = delta.get("content")
                     if isinstance(piece, str) and piece:
                         text_parts.append(piece)
-                    _merge_tool_calls(pending, delta.get("tool_calls"))
+                    raw_tool_calls = delta.get("tool_calls")
+                    if isinstance(raw_tool_calls, list):
+                        raw_tool_call_deltas.extend(
+                            item for item in raw_tool_calls if isinstance(item, dict)
+                        )
+                    _merge_tool_calls(pending, raw_tool_calls)
                 if on_usage is not None and isinstance(frame.get("usage"), dict):
                     on_usage(_usage_from_openai(frame))
 
@@ -234,6 +247,7 @@ class OpenAiCompatibleChat:
                 )
                 for index, item in sorted(pending.items())
             ),
+            model_tool_call_deltas=tuple(raw_tool_call_deltas),
         )
 
     async def stream(
@@ -263,10 +277,14 @@ class OpenAiCompatibleChat:
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
         }
-        async with (
-            httpx.AsyncClient(timeout=self._timeout) as client,
-            client.stream("POST", self._url, json=payload, headers=headers) as response,
-        ):
+        client = shared_http_client()
+        async with client.stream(
+            "POST",
+            self._url,
+            json=payload,
+            headers=headers,
+            timeout=self._timeout,
+        ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 usage = _parse_usage_line(line)
@@ -373,7 +391,7 @@ def _merge_tool_calls(pending: dict[int, dict[str, Any]], raw: Any) -> None:
             continue
         function = item.get("function")
         function = function if isinstance(function, dict) else {}
-        index = function.get("index")
+        index = item.get("index")
         key = index if isinstance(index, int) else position
         slot = pending.setdefault(key, {"id": "", "name": "", "arguments": ""})
 

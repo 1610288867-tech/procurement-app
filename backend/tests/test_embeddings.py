@@ -138,10 +138,9 @@ class FakeClient:
 def make_embedder(monkeypatch: pytest.MonkeyPatch, client: FakeClient) -> OllamaEmbedding:
     """造一个"用假客户端"的 OllamaEmbedding，**不打真网络**。"""
     embedder = OllamaEmbedding(
-        base_url="http://127.0.0.1:11434/v1", model="quentinz/bge-small-zh-v1.5"
-    )
-    monkeypatch.setattr(
-        "app.infrastructure.embeddings.httpx.AsyncClient", lambda **_: client
+        base_url="http://127.0.0.1:11434/v1",
+        model="quentinz/bge-small-zh-v1.5",
+        client_factory=lambda: client,
     )
     return embedder
 
@@ -184,10 +183,10 @@ async def test_batching_splits_large_inputs(monkeypatch: pytest.MonkeyPatch) -> 
     # 这条测试会以"形状不对"失败，而那是假客户端的错、不是被测代码的错。
     client.echo_batch = True
     embedder = OllamaEmbedding(
-        base_url="http://127.0.0.1:11434", model="quentinz/bge-small-zh-v1.5", batch_size=2
-    )
-    monkeypatch.setattr(
-        "app.infrastructure.embeddings.httpx.AsyncClient", lambda **_: client
+        base_url="http://127.0.0.1:11434",
+        model="quentinz/bge-small-zh-v1.5",
+        batch_size=2,
+        client_factory=lambda: client,
     )
     vectors = await embedder.embed(["1", "2", "3"])
     assert len(client.requests) == 2, "3 条文本、batch=2 → 应当分两次请求"

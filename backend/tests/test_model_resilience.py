@@ -14,10 +14,14 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import AsyncIterator, Callable, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
+import httpx
 import pytest
 
+from app.application.ports import ModelUsage, TurnResult
 from app.domain.model_resilience import (
     DECISION_ALLOW,
     DECISION_DENY,
@@ -34,8 +38,8 @@ from app.domain.model_resilience import (
     decide_after_claim,
     should_retry,
 )
-from app.infrastructure.chat_models import OpenAiCompatibleChat
-from app.infrastructure.resilient_chat import ResilientChatModel
+from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
+from app.infrastructure.resilient_chat import ResilientChatModel, wrap_if_remote
 
 pytestmark = pytest.mark.unit
 
@@ -75,6 +79,61 @@ def test_unknown_exception_is_not_retried() -> None:
 def test_transport_errors_are_retried() -> None:
     for kind in ("ConnectError", "ReadTimeout", "RemoteProtocolError"):
         assert _retry(error_kind=kind) is True, kind
+
+
+async def test_concurrent_stream_attempts_keep_retry_ledger_isolated() -> None:
+    """并发请求不能共享包装器里的“当前第几次尝试”状态。"""
+
+    class InterleavedModel:
+        name = "interleaved"
+        supports_tools = False
+        attempts = 0
+
+        async def stream(
+            self,
+            *,
+            system_prompt: str,
+            user_prompt: str,
+            sources: Sequence[Any],
+            on_usage: Callable[[Any], None] | None = None,
+        ) -> AsyncIterator[str]:
+            _ = system_prompt, sources
+            if user_prompt == "first":
+                self.attempts += 1
+                if on_usage is not None:
+                    on_usage(ModelUsage(prompt_tokens=1))
+                if self.attempts < 2:
+                    raise httpx.ConnectError("first failed")
+                yield "first"
+                return
+            if on_usage is not None:
+                on_usage(ModelUsage(prompt_tokens=2))
+            yield "second"
+
+    model = ResilientChatModel(InterleavedModel(), sleep=_no_sleep)
+    first_usage: list[Any] = []
+    second_usage: list[Any] = []
+
+    async def collect(user_prompt: str, usage: list[Any]) -> str:
+        return "".join(
+            [
+                piece
+                async for piece in model.stream(
+                    system_prompt="s",
+                    user_prompt=user_prompt,
+                    sources=[],
+                    on_usage=usage.append,
+                )
+            ]
+        )
+
+    await asyncio.gather(
+        collect("first", first_usage),
+        collect("second", second_usage),
+    )
+
+    assert [item.retry_count for item in first_usage] == [0, 1]
+    assert [item.retry_count for item in second_usage] == [0]
 
 
 def test_no_retry_after_first_chunk_was_yielded() -> None:
@@ -247,6 +306,27 @@ async def test_wrapper_retries_through_real_http_errors() -> None:
     assert "".join(pieces) == "好", "重试之后应当拿到第三那次的内容"
     assert handler.attempts == 3, f"应当重试到第 3 次（实际 {handler.attempts} 次）"
     assert await model.state() == STATE_CLOSED, "成功之后熔断要回到关闭"
+
+
+def test_local_execution_capability_is_declared_not_inferred_by_name() -> None:
+    class NewLocalChat:
+        name = "embedded-local"
+        supports_tools = True
+        execution_location = "local"
+
+        async def stream(self, **_: Any) -> AsyncIterator[str]:
+            yield ""
+
+        async def stream_turn(self, **_: Any) -> AsyncIterator[Any]:
+            yield TurnResult()
+
+    assert isinstance(wrap_if_remote(NewLocalChat()), NewLocalChat)
+    assert LocalExtractiveChat().execution_location == "local"
+    assert OpenAiCompatibleChat(
+        base_url="http://127.0.0.1:1/v1",
+        api_key="unused",
+        model="remote",
+    ).execution_location == "remote"
 
 
 # ---------------------------------------------------------------- P0：共享状态判据

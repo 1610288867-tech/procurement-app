@@ -13,6 +13,7 @@ def summarize_tool_result(
     payload: Any,
     *,
     result_ref: dict[str, Any],
+    tool_name: str | None = None,
 ) -> dict[str, Any]:
     """小结果原样内联；大结果给摘要、预览与 trace 引用。"""
     try:
@@ -32,14 +33,49 @@ def summarize_tool_result(
                 break
     elif isinstance(payload, list):
         count = len(payload)
+    facts = _structured_facts(payload, tool_name)
     return {
         "truncated": True,
         "result_ref": result_ref,
         "count": count,
+        "facts": facts,
         "summary_chars": len(encoded),
         "preview": preview,
         "notice": "完整工具结果保存在运行轨迹中；可用结果引用续读。",
     }
+
+
+def _structured_facts(payload: Any, tool_name: str | None) -> dict[str, Any]:
+    """按工具类型保留续跑必需的小字段，不让预览截断恰好丢掉关键事实。"""
+
+    if not isinstance(payload, dict):
+        return {}
+    facts: dict[str, Any] = {}
+    for key in ("total_visible", "returned", "count", "code", "entity_ref", "can_submit"):
+        if key in payload:
+            facts[key] = payload[key]
+
+    if tool_name == "list_my_purchase_requests" and isinstance(
+        payload.get("requests"), list
+    ):
+        facts["codes"] = [
+            item.get("code") for item in payload["requests"] if isinstance(item, dict)
+        ]
+        facts["entity_refs"] = [
+            item.get("entity_ref")
+            for item in payload["requests"]
+            if isinstance(item, dict)
+        ]
+    if tool_name == "list_my_approval_todos" and isinstance(payload.get("todos"), list):
+        facts["request_codes"] = [
+            item.get("request_code")
+            for item in payload["todos"]
+            if isinstance(item, dict)
+        ]
+    if isinstance(payload.get("budget"), dict):
+        facts["available_fen"] = payload["budget"].get("available_fen")
+        facts["required_fen"] = payload["budget"].get("required_fen")
+    return {key: value for key, value in facts.items() if value is not None}
 
 
 __all__ = ["INLINE_BUDGET_CHARS", "summarize_tool_result"]

@@ -31,3 +31,20 @@ def test_recent_context_tolerates_empty_and_invalid_limits() -> None:
     assert select_recent_messages([], max_messages=4) == []
     history = [_message("user", "最近")]
     assert select_recent_messages(history, max_messages=0) == []
+
+
+def test_context_budget_keeps_complete_recent_turns() -> None:
+    history = [
+        _message("user", "0123456789"),
+        _message("assistant", "abcdefghij"),
+        _message("user", "K" * 12),
+        _message("assistant", "L" * 12),
+    ]
+
+    selected = select_recent_messages(
+        history,
+        max_messages=10,
+        max_chars=25,
+    )
+
+    assert selected == history[-2:]

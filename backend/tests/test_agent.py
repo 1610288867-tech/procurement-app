@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -27,6 +28,7 @@ from app.application.agent import (
     MAX_ROUNDS,
     AgentResult,
     AgentStep,
+    rebuild_messages,
     run_agent,
 )
 from app.application.coordinators.auth import Principal
@@ -75,6 +77,43 @@ class ScriptedChat:
         yield ""
 
 
+def test_rebuild_messages_replays_saved_structured_payload() -> None:
+    payload = {
+        "total_visible": 1,
+        "returned": 1,
+        "requests": [
+            {
+                "entity_ref": "purchase-request:00000000-0000-0000-0000-000000000000",
+                "code": "REQ-1",
+                "title": "打印机",
+                "status": "DRAFT",
+            }
+        ],
+    }
+    recorded = [
+        {
+            "kind": "tool_call",
+            "call_id": "call-1",
+            "tool": "list_my_purchase_requests",
+            "arguments": "{}",
+        },
+        {
+            "kind": "tool_result",
+            "tool": "list_my_purchase_requests",
+            "detail": "列出申请 1/1 条",
+            "payload": payload,
+        },
+    ]
+
+    messages = rebuild_messages(recorded=recorded, history=[], question="第一张是什么")
+    tool_message = messages[-1]
+    replayed = json.loads(tool_message.content)
+
+    assert tool_message.role == "tool"
+    assert replayed["replayed"] is True
+    assert replayed["result"] == payload
+
+
 class UsageChat(ScriptedChat):
     """按剧本回答，并且**每轮上报一次累计用量**（模拟真实网关的分轮上报）。
 
@@ -112,6 +151,57 @@ class UsageChat(ScriptedChat):
                         completion_tokens=completion * self._rounds_reported,
                     )
                 )
+            yield turn
+
+
+@dataclass(frozen=True)
+class RawDeltaTurnResult(TurnResult):
+    """测试替身：模拟即将加入协议层的原始 tool-call delta 证据。"""
+
+    model_tool_call_deltas: tuple[dict[str, Any], ...] = ()
+
+
+class RawDeltaChat(ScriptedChat):
+    """第一轮交出一个跨帧调用；后续轮次沿用普通剧本回答。"""
+
+    def __init__(self, script: list[tuple[str, list[tuple[str, dict[str, Any]]]]]) -> None:
+        super().__init__(script)
+        self._deltas = (
+            {
+                "index": 0,
+                "id": "call-raw",
+                "type": "function",
+                "function": {
+                    "name": "list_my_purchase_requests",
+                    "arguments": '{"limit":',
+                },
+            },
+            {"index": 0, "function": {"arguments": "5}"}},
+        )
+
+    async def stream_turn(
+        self,
+        *,
+        messages: list[ChatMessage],
+        tools: list[dict[str, Any]],
+        on_usage: Any = None,
+    ) -> AsyncIterator[TurnResult]:
+        if not self.calls:
+            self.calls.append(list(messages))
+            yield RawDeltaTurnResult(
+                tool_calls=(
+                    ToolCall(
+                        id="call-raw",
+                        name="list_my_purchase_requests",
+                        arguments='{"limit":5}',
+                    ),
+                ),
+                model_tool_call_deltas=self._deltas,
+            )
+            return
+        async for turn in super().stream_turn(
+            messages=messages, tools=tools, on_usage=on_usage
+        ):
             yield turn
 
 
@@ -271,6 +361,42 @@ async def test_steps_carry_their_own_duration_and_tokens() -> None:
     assert call_step.total_tokens == 55, "prompt 40 + completion 15"
     assert result_step.duration_ms is not None and result_step.duration_ms >= 0
     assert result_step.total_tokens is None, "工具步不产生 token"
+
+
+async def test_tool_call_trace_keeps_raw_deltas_and_normalized_calls() -> None:
+    """评测证据必须能逐帧复盘原始 SSE，也能看到归一化后的调用。"""
+    events: list[list[dict[str, Any]]] = []
+    async def record_events(event: list[dict[str, Any]]) -> None:
+        events.append(event)
+
+    steps, _ = await collect(
+        [("你提过 1 张单。", [])],
+        chat_model=RawDeltaChat(
+            [("", [("list_my_purchase_requests", {"limit": 5})])]
+        ),
+        purchase=FakePurchase([{"code": "REQ-2026-0009", "title": "买打印机"}]),
+        on_step=record_events,
+    )
+    expected_deltas = (
+        {
+            "index": 0,
+            "id": "call-raw",
+            "type": "function",
+            "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": '{"limit":',
+            },
+        },
+        {"index": 0, "function": {"arguments": "5}"}},
+    )
+
+    call_step = next(step for step in steps if step.kind == "tool_call")
+    assert getattr(call_step, "model_tool_call_deltas", ()) == expected_deltas
+    records = [record for event in events for record in event]
+    call_record = next(record for record in records if record["kind"] == "tool_call")
+    assert call_record.get("model_tool_call_deltas") == expected_deltas
+    assert call_record["tool"] == "list_my_purchase_requests"
+    assert call_record["arguments"] == '{"limit": 5}'
 
 
 async def test_tool_identity_comes_from_the_caller_not_from_arguments() -> None:
