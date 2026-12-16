@@ -11,6 +11,7 @@ from scripts.agent_eval import (
     reliability_metrics,
     resolve_route,
     summarize,
+    trace_resource_usage,
 )
 
 pytestmark = pytest.mark.unit
@@ -157,6 +158,40 @@ def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
     assert summary["prompt_tokens_total"] == 300
     assert summary["completion_tokens_total"] == 120
     assert summary["model_ms_total"] == 2500
+
+
+def test_trace_resource_usage_aggregates_cache_and_model_retries() -> None:
+    """云端质量记录不能丢缓存命中；模型内重试也要和限流重试分开。"""
+    trace = [
+        {"model_request_seq": None, "cached_input_tokens": 99, "model_retry_count": 9},
+        {"model_request_seq": 1, "cached_input_tokens": None, "model_retry_count": 0},
+        {"model_request_seq": 2, "cached_input_tokens": 4, "model_retry_count": 1},
+        {"model_request_seq": 3, "cached_input_tokens": 8, "model_retry_count": 2},
+    ]
+
+    cached, retries = trace_resource_usage(trace)
+
+    assert cached is None, "任一模型调用缺缓存值时，总量必须保持未知"
+    assert retries == 3
+
+
+def test_trace_resource_usage_keeps_unknown_cache_unknown() -> None:
+    cached, retries = trace_resource_usage(
+        [
+            {"model_request_seq": 1, "cached_input_tokens": None, "model_retry_count": 0},
+            {"model_request_seq": 2, "cached_input_tokens": None, "model_retry_count": 2},
+        ]
+    )
+
+    assert cached is None
+    assert retries == 2
+
+
+def test_trace_resource_usage_reports_zero_for_no_model_trace() -> None:
+    cached, retries = trace_resource_usage([{"kind": "guard"}])
+
+    assert cached == 0
+    assert retries == 0
 
 
 def test_summary_uses_route_contract_and_agent_only_tool_denominator() -> None:

@@ -740,11 +740,14 @@ async def run_case(
     expected_route = str(case.get("expected_route"))
     answers = [str(body.get("answer") or "")]
     seen_run_ids: set[str] = set()
+    traces_by_run: dict[str, list[dict[str, Any]]] = {}
 
     async def collect_tool_calls(current_body: dict[str, Any]) -> None:
         run_id = str(current_body.get("agent_run_id") or "")
         trace = await fetch_trace(run_id) if run_id else []
         merge_tool_call_traces(all_calls, seen_run_ids, run_id, trace)
+        if run_id and run_id not in traces_by_run:
+            traces_by_run[run_id] = trace
 
     all_calls: list[dict[str, Any]] = []
     await collect_tool_calls(body)
@@ -875,6 +878,9 @@ async def run_case(
             guidance_ok = guidance_ok and rejected_or_asked
 
     await collect_tool_calls(body)
+    trace_resource_totals = trace_resource_usage(
+        [item for items in traces_by_run.values() for item in items]
+    )
     calls = all_calls
     tools = [str(step.get("tool")) for step in calls]
     reliability = reliability_metrics(
@@ -964,7 +970,8 @@ async def run_case(
         ),
         "wall_ms": sum(int(item["wall_ms"]) for item in request_ledger),
         "timeout": any(item["timeout"] for item in request_ledger),
-        "cached_input_tokens": None,
+        "cached_input_tokens": trace_resource_totals[0],
+        "model_retry_count": trace_resource_totals[1],
         "manual_review": bool(case.get("manual_review")),
         "requests": request_ledger,
         "model_ms": sum(
@@ -1146,6 +1153,25 @@ def resource_ledger(results: list[dict[str, Any]]) -> dict[str, Any]:
             [item.get("estimated_cost_micros") for item in results]
         ),
     }
+
+
+def trace_resource_usage(trace: list[dict[str, Any]]) -> tuple[int | None, int]:
+    """从 run trace 汇总模型侧缓存与重试；缺缓存值时保持 `None`。"""
+    model_steps = [
+        item
+        for item in trace
+        if item.get("model_request_seq") is not None
+    ]
+    if not model_steps:
+        return 0, 0
+    cached_values = [item.get("cached_input_tokens") for item in model_steps]
+    cached = (
+        sum(int(value or 0) for value in cached_values)
+        if all(value is not None for value in cached_values)
+        else None
+    )
+    retries = sum(int(item.get("model_retry_count") or 0) for item in model_steps)
+    return cached, retries
 
 
 def save_report(data: dict[str, Any], path: Path, *, overwrite: bool = False) -> None:

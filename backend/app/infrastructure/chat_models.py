@@ -154,12 +154,12 @@ class OpenAiCompatibleChat:
         self.name = model
         root = base_url.rstrip("/")
         self._url = root + "/chat/completions"
-        #: 原生 `/api/chat`（**工具调用走它** —— 见 `stream_turn` 的说明）。
-        #: 从 OpenAI 兼容根推出来（`http://host:11434/v1` → `http://host:11434/api/chat`）。
+        #: 本地 Ollama 专用协议分支保留给 `_to_ollama_message` 的既有测试；
+        #: 真实 `stream_turn()` 现在与 `stream()` 一样统一走 OpenAI 兼容端点。
         self._chat_url = (root[: -len("/v1")] if root.endswith("/v1") else root) + "/api/chat"
         self._api_key = api_key
         self._model = model
-        #: 支持工具调用（走原生 /api/chat，见 stream_turn）。
+        #: 支持工具调用（走 OpenAI 兼容 /chat/completions，见 stream_turn）。
         #: 注意这**不代表**它这次会调工具 —— 那由模型自己决定。
         self.supports_tools = True
         self._timeout = httpx.Timeout(timeout, connect=_CONNECT_TIMEOUT)
@@ -173,18 +173,11 @@ class OpenAiCompatibleChat:
         tools: Sequence[dict[str, Any]],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[TurnResult]:
-        """走 Ollama 原生 `/api/chat` 跑一个回合（**唯一支持工具调用的路径**）。
+        """走 OpenAI 兼容 `/chat/completions` 跑一个带工具的回合。
 
-        ============================ 为什么这里用原生端点而不是 OpenAI 兼容端点 ============================
-        `stream()` 走的是 `/v1/chat/completions`（OpenAI 兼容）。
-        但工具调用的**分片格式**各家差异很大：OpenAI 的 SSE 把 `tool_calls`
-        按 `index` 拆到多个 delta 里、`arguments` 是**分片拼接的 JSON 字符串**；
-        而 Ollama 原生 `/api/chat` 是 NDJSON、实测**一帧就给出完整调用**、
-        `arguments` 是**对象**。
-
-        走原生让聚合逻辑简单得多（不必拼接 JSON 片段），代价是"只支持 Ollama"——
-        而这是本项目已经接受的取舍（本地模型就是 Ollama）。
-        真接云端时应当为它写**另一个实现**，而不是把这里改成"猜格式"。
+        工具回合与纯文本一样使用同一端点和鉴权；差异只在 SSE delta 里
+        可能携带按 `index` 分片的 `tool_calls`。云端服务（如智谱）没有
+        Ollama 的 `/api/chat`，不能为了本地实现方便继续猜另一个协议。
 
         ⚠️ **两种 `arguments` 形状都接受**：实测 Ollama 给对象，
         而文档与其它实现按约定给字符串。这里统一成"原始 JSON 字符串"，
@@ -193,11 +186,16 @@ class OpenAiCompatibleChat:
         payload: dict[str, Any] = {
             "model": self._model,
             "stream": True,
-            "messages": [_to_ollama_message(message) for message in messages],
-            "options": {"temperature": 0.2},
+            "messages": [_to_openai_message(message) for message in messages],
+            "temperature": 0.2,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             payload["tools"] = tools
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
 
         text_parts: list[str] = []
         #: `index` → 已聚合的片段。**按 index 归并而不是"只取第一个"**：
@@ -208,21 +206,23 @@ class OpenAiCompatibleChat:
 
         async with (
             httpx.AsyncClient(timeout=self._tool_timeout) as client,
-            client.stream("POST", self._chat_url, json=payload) as response,
+            client.stream("POST", self._url, json=payload, headers=headers) as response,
         ):
             response.raise_for_status()
             async for line in response.aiter_lines():
-                frame = _parse_ndjson(line)
+                frame = _parse_sse_frame(line)
                 if frame is None:
                     continue
-                message = frame.get("message")
-                if isinstance(message, dict):
-                    piece = message.get("content")
+                choices = frame.get("choices") or []
+                if isinstance(choices, list) and choices:
+                    delta = choices[0].get("delta") if isinstance(choices[0], dict) else None
+                    delta = delta if isinstance(delta, dict) else {}
+                    piece = delta.get("content")
                     if isinstance(piece, str) and piece:
                         text_parts.append(piece)
-                    _merge_tool_calls(pending, message.get("tool_calls"))
+                    _merge_tool_calls(pending, delta.get("tool_calls"))
                 if on_usage is not None and isinstance(frame.get("usage"), dict):
-                    on_usage(_usage_from_ollama(frame))
+                    on_usage(_usage_from_openai(frame))
 
         yield TurnResult(
             text="".join(text_parts),
@@ -244,7 +244,7 @@ class OpenAiCompatibleChat:
         sources: Sequence[Source],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[str]:
-        payload = {
+        payload: dict[str, Any] = {
             "model": self._model,
             "stream": True,
             "messages": [
@@ -339,6 +339,20 @@ def _parse_ndjson(line: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _parse_sse_frame(line: str) -> dict[str, Any] | None:
+    """一行 SSE 数据帧 → 字典；注释、结束标记和坏 JSON 都返回 `None`。"""
+    if not line or line.startswith(":") or not line.startswith("data:"):
+        return None
+    data = line[len("data:") :].strip()
+    if not data or data == "[DONE]":
+        return None
+    try:
+        parsed = json.loads(data)
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _merge_tool_calls(pending: dict[int, dict[str, Any]], raw: Any) -> None:
     """把一帧里的 `tool_calls` 并进 `index → 片段` 的累积表。
 
@@ -421,6 +435,32 @@ def _to_ollama_message(message: ChatMessage) -> dict[str, Any]:
     return payload
 
 
+def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
+    """把协议消息翻成 OpenAI 兼容端点要求的形状。
+
+    工具结果用 `tool_call_id` 关联；`tool_name` 是 Ollama 专用扩展，
+    严格的云端兼容实现可能把它当未知字段拒绝。回灌 assistant 调用时，
+    `arguments` 必须保持 JSON 字符串，这是 OpenAI 工具协议的约定。
+    """
+    if message.role == "tool":
+        return {
+            "role": "tool",
+            "content": message.content,
+            "tool_call_id": message.tool_call_id or "",
+        }
+    payload: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        payload["tool_calls"] = [
+            {
+                "id": call.id,
+                "type": "function",
+                "function": {"name": call.name, "arguments": call.arguments},
+            }
+            for call in message.tool_calls
+        ]
+    return payload
+
+
 def _arguments_as_object(raw: str) -> Any:
     """回灌时把参数字符串还原成对象（Ollama 期望对象）。
 
@@ -443,6 +483,24 @@ def _usage_from_ollama(frame: dict[str, Any]) -> ModelUsage:
     return ModelUsage(
         prompt_tokens=as_int(frame.get("prompt_eval_count")),
         completion_tokens=as_int(frame.get("eval_count")),
+        model=frame.get("model") if isinstance(frame.get("model"), str) else None,
+    )
+
+
+def _usage_from_openai(frame: dict[str, Any]) -> ModelUsage:
+    """从 OpenAI 流式用量帧取数；缺失字段保持 `None`，不估算。"""
+
+    def as_int(value: Any) -> int | None:
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    usage = frame.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    details = usage.get("prompt_tokens_details")
+    cached = as_int(details.get("cached_tokens")) if isinstance(details, dict) else None
+    return ModelUsage(
+        prompt_tokens=as_int(usage.get("prompt_tokens")),
+        completion_tokens=as_int(usage.get("completion_tokens")),
+        cached_input_tokens=cached,
         model=frame.get("model") if isinstance(frame.get("model"), str) else None,
     )
 

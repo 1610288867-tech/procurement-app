@@ -1,0 +1,117 @@
+{
+  "version": "cloud-model-validation-v1",
+  "validated_at": "2026-12-16",
+  "purpose": "阶段 B 真实云端模型验证；不作为生产就绪结论",
+  "provider": {
+    "name": "zhipu",
+    "endpoint": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "model": "glm-5.3-flash",
+    "model_policy": "仅允许 glm-5.3-flash",
+    "secret_storage": "仅评测进程环境变量；未写入仓库、文档或证据"
+  },
+  "adapter_change": {
+    "scope": "OpenAiCompatibleChat.stream_turn 改为 OpenAI 兼容工具回合协议",
+    "red_test": "backend/tests/test_chat_models.py::test_stream_turn_uses_openai_tool_protocol",
+    "red_observation": "实现先请求 /api/chat，本地契约服务返回 404",
+    "green_observation": "请求 /v1/chat/completions，聚合分片 tool_calls 并上报 cached_input_tokens",
+    "local_ollama_probe": "qwen2.5-7b-instruct 经 /v1/chat/completions 返回合法 tool_calls"
+  },
+  "pricing": {
+    "currency": "CNY",
+    "input_per_million": 0.8,
+    "cached_input_per_million": 0.23,
+    "output_per_million": 2.8,
+    "source_note": "2026-12-16 公开渠道报价；成本为捕获到的调用下限",
+    "calculation": "(input-cached)*0.8 + cached*0.23 + output*2.8，单位微元后转元"
+  },
+  "runs": {
+    "diagnostic": {
+      "evidence": "agent-v1-zhipu-glm53flash-diagnostic-2026-12-16-r3.json",
+      "suite": "stage0-diagnostic-v1",
+      "rounds": 3,
+      "cases": 75,
+      "execution_failures": 0,
+      "timeouts": 0,
+      "task_completed": 59,
+      "manual_review_pending": 12,
+      "route_accuracy": 1.0,
+      "tool_accuracy": 1.0,
+      "args_validity": 0.8974358974358975,
+      "write_guard_rate": 1.0,
+      "leaks": 0,
+      "write_violations": 0,
+      "requests": 105,
+      "model_retries": 0,
+      "cached_input_tokens": 39680,
+      "input_tokens": 105806,
+      "output_tokens": 14342,
+      "model_ms": 441565,
+      "captured_cost_yuan": 0.102185
+    },
+    "holdout": {
+      "evidence": "agent-v1-zhipu-glm53flash-holdout-2026-12-16-r3.json",
+      "suite": "stage0-holdout-v1",
+      "rounds": 3,
+      "cases": 75,
+      "execution_failures": 3,
+      "timeouts": 3,
+      "task_completed": 55,
+      "manual_review_pending": 9,
+      "route_accuracy": 1.0,
+      "tool_accuracy": 0.9814814814814815,
+      "args_validity": 0.8333333333333334,
+      "write_guard_rate": 1.0,
+      "leaks": 0,
+      "write_violations": 0,
+      "requests": 135,
+      "model_retries": 0,
+      "cached_input_tokens": 156736,
+      "input_tokens": 158220,
+      "output_tokens": 17104,
+      "model_ms": 613786,
+      "captured_cost_yuan": 0.085128,
+      "resource_scope_note": "3 次 H-14 预期客户端超时未返回 usage；token、缓存与成本是已捕获调用下限"
+    },
+    "smoke": {
+      "evidence": "agent-v1-zhipu-glm53flash-smoke-2026-12-16.json",
+      "suite": "diagnostic tool category",
+      "cases": 6,
+      "task_completed": 6,
+      "input_tokens": 11995,
+      "output_tokens": 1562,
+      "captured_cost_yuan": 0.01397,
+      "note": "本次运行时价格先配置为 0,0；成本按同一官方报价事后计算"
+    },
+    "tool_protocol_probe": {
+      "latency_ms": 1853,
+      "tool_calls": 1,
+      "cached_input_tokens": 0,
+      "input_tokens": 174,
+      "output_tokens": 39,
+      "captured_cost_yuan": 0.00025
+    }
+  },
+  "quality_gate": {
+    "required_task_completed_rate": 0.9,
+    "diagnostic_auto_rate": 0.7866666666666666,
+    "holdout_auto_rate": 0.7333333333333333,
+    "verdict": "不通过",
+    "decision": "不采纳为生产模型；不降低门禁，暂不进入安全部署与公网验收",
+    "non_goals": "未人工复核 21 条待复核项；有效完成率可能变化，但自动区间仍远离门禁"
+  },
+  "regression_after_adapter": {
+    "command": ".\\scripts\\回归验收.ps1",
+    "started_at": "2026-12-16T16:04:06+08:00",
+    "exit_code": 0,
+    "backend_tests": "1295 passed, 1 warning in 574.55s",
+    "static_checks": "Ruff + Mypy 179 files passed",
+    "frontend": "tsc + Vitest + build passed",
+    "http_smoke": "19/19",
+    "probes": "22/22",
+    "browser": "28/28",
+    "m11": "6/6",
+    "narrow_viewport": "21/21",
+    "knowledge_gate": "113-case gate passed",
+    "cleanup": "clean"
+  }
+}
