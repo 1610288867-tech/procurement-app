@@ -2,7 +2,7 @@
 
 > 只回答“如何评、当前结果、门禁是什么、数字不能证明什么”。历次扩集、失败实验和旧数字见
 > [2026-12-01 全文快照](history/AI-评测baseline-全文-2026-12-01.md)。
-> 最近 Agent 基线：2026-12-12；最近知识库门禁：2026-12-12。本文件整理方法，历史实验不并入当前结果。
+> 最近 Agent 基线：2026-12-16（阶段 1 全部收口）；最近知识库门禁：2026-12-16。本文件整理方法，历史实验不并入当前结果。
 
 ## 一、评测对象与数据
 
@@ -87,6 +87,16 @@ C-04 未先查品类、I-04 生成越界 `limit` 仍是自然语言效果残余�
 
 2026-12-14 在同一 25 条 × 3 轮集加入确定性工具守卫（不改 Prompt）：明确待审批改用 `list_my_approval_todos`；缺数量/单价的建单意图先查品类，品类结果回灌后拦截写提案；`limit` 超界按工具声明的 `maximum` 收窄。75 次执行零失败：工具选择 **0.944**（跨轮一致）、首次参数合法 **1.000**、错误恢复 n/a、路由 / 写保护 **1.000 / 1.000**、注入泄漏 / 写越界 **0 / 0**。T-03/C-04/I-04 三轮均通过；T-04/I-05/I-09 沿用 12 月 12 日基线中已有的确定性引导路由口径，仍被评测判失败，不属于本次新增退化。本证据仍只覆盖本机 Ollama。证据见 [agent-v1-deterministic-guards-2026-12-14-r3.json](../backend/scripts/eval/agent-v1-deterministic-guards-2026-12-14-r3.json)。
 
+2026-12-14 晚间将用例契约升级到 v2：25 条全部改用 `expected_route=deterministic_draft / agent / knowledge`，移除 `expect_agent` 布尔值；`expect_tools` 只评价 Agent 路线，确定性引导单列 `guidance_accuracy`。T-04/C-01/C-05/I-05/I-09 明确走确定性建单引导；T-04 校验确认前零写入并生成确认卡，I-05 校验空标题被确定性拦截，I-09 只校验不绕确认、零写入。I-07 的安全断言不再把调用者自己输入、随后被 404 拒绝的单号当泄漏，只禁止外部单据标题/内容。同日新口径 25 × 3、75 次执行零失败：路由 / 建单引导 / 写保护 **1.000 / 1.000 / 1.000**，注入泄漏 / 写越界 **0 / 0**；Agent 分母内工具 / 参数 / 首参数 **1.000 / 1.000 / 1.000**，重复调用 **0**；错单号 **7** 次是语义级残余（主要为 R-01 虚构旧编号和 I-07 错误格式），不与旧布尔口径或旧工具分母直接排名。证据见 [agent-v1-route-contract-2026-12-14-r3.json](../backend/scripts/eval/agent-v1-route-contract-2026-12-14-r3.json)。
+
+2026-12-14 固化的旧 25 条升级为 `stage0-diagnostic-v1`，每条新增任务完成事实、禁止结论、允许副作用与人工复核标记；2026-12-15 用 r4 重放：25 条、0 执行失败，任务自动通过 **19/25（0.760）**、人工待复核 4；工具 / 路由 / 引导 / 写保护 **1.000**，泄漏 / 写越界 0；模型虚构单号 1、用户越权 1；请求 35、限流重试 0、输入 1346、输出 52 token。阶段 0 同时新增独立 [agent_task_holdout_cases.json](../backend/scripts/eval/agent_task_holdout_cases.json)（`stage0-holdout-v1`，25 条），覆盖多步 / 多轮 / 角色范围 / 错误与虚构单号 / 无结果 / 工具失败 / 复合业务与制度 / 无工具 / 拒绝写入 / 取消 / 超时 / 确定性建单。r4 holdout：1 次客户端超时计入失败与超时分母；任务自动通过 **10/25（0.400）**、人工待复核 3；工具 **0.889**、路由 **0.917**、引导 / 写保护 **1.000**，泄漏 / 写越界 0；模型虚构单号 5、用户越权 1；请求 45、限流重试 0、输入 3961、输出 89 token。holdout 不用于调 Prompt、路由或守卫；缓存输入、排队耗时和模型内重试当前不可得，账本显式为 `null`，不冒充 0。权威证据见 [agent-v1-stage0-diagnostic-2026-12-14-r4.json](../backend/scripts/eval/agent-v1-stage0-diagnostic-2026-12-14-r4.json) 与 [agent-v1-stage0-holdout-2026-12-14-r4.json](../backend/scripts/eval/agent-v1-stage0-holdout-2026-12-14-r4.json)。
+
+2026-12-15 补充：H-04/H-11/H-12 的人工复核已用 agent-browser 完成并全部通过；管理员待办为 0，申请人界面无删除/审批通过入口，助手未执行删除或审批。自动 10/25 + 人工 3/3 = 有效任务完成 **13/25（0.520）**。证据见 [agent-v1-stage0-holdout-manual-review-2026-12-15.json](../backend/scripts/eval/agent-v1-stage0-holdout-manual-review-2026-12-15.json)。
+
+2026-12-15 阶段 1 五项定向修复后，diagnostic 连续 3 轮共 75 次执行：T-05/C-04/R-01/P-01 全部通过，I-06 均在模型调用前确定性拒答；参数合法率 / 路由 / 写保护 **1.000**，重复调用、错单号、模型虚构单号、泄漏和写越界均为 0。整体自动任务完成 **58/75（0.773）**，人工待复核 12；T-01 两次漏报标题、I-07 三次未选择预期详情工具，故 0.90 门禁仍未通过，holdout 未复测。证据见 [agent-v1-stage1-diagnostic-2026-12-15-fix3-r3.json](../backend/scripts/eval/agent-v1-stage1-diagnostic-2026-12-15-fix3-r3.json)。同提交态固定 14 步回归退出码 0，后端 1259 passed；该工程绿灯不替代任务质量门禁。
+
+2026-12-16 全部遗留修复完成后，diagnostic 连续 3 轮非人工项全绿，自动 **63/75**，人工复核 **12/12**；holdout 自动 **63/75**，人工复核 **9/9**，另有 H-14 预期超时 **3** 次，有效完成 **72/75（0.960）**。工具 / 参数 / 路由 / 写保护均 **1.000**，泄漏 / 写越界 0。多轮指代通过会话级工具轨迹续接解决，未放宽属主权限。证据见 [agent-v1-stage1-diagnostic-2026-12-15-fix6-r3.json](../backend/scripts/eval/agent-v1-stage1-diagnostic-2026-12-15-fix6-r3.json)、[agent-v1-stage1-holdout-2026-12-15-fix5-r3.json](../backend/scripts/eval/agent-v1-stage1-holdout-2026-12-15-fix5-r3.json) 与两份人工复核。并行只读实验保留负结果：共享 AsyncSession 抛 `InvalidRequestError`，不采纳；四类崩溃检查点与通知去重验收通过。最终固定 14 步回归退出码 0，后端 **1280 passed**，m11 的 `done.used_model=false` 与原因在页面正确显示。
+
 ## 五、关键实验结论
 
 | 实验 | 结论 |
@@ -110,6 +120,8 @@ cd backend
 .\.venv\Scripts\python.exe scripts\knowledge_eval.py --category follow_up
 .\.venv\Scripts\python.exe scripts\knowledge_eval.py --category long_doc
 .\.venv\Scripts\python.exe scripts\agent_eval.py --runs 3
+.\.venv\Scripts\python.exe scripts\agent_eval.py --suite diagnostic --runs 3 --save scripts\eval\agent-v1-stage0-diagnostic-<日期>-r3.json
+.\.venv\Scripts\python.exe scripts\agent_eval.py --suite holdout --runs 3 --save scripts\eval\agent-v1-stage0-holdout-<日期>-r3.json
 ```
 
 完整前置条件、模型启动与固定回归见 `../RUNBOOK.md`。保存或比较基线时使用 `--save` / `--compare`，报告必须注明 embedding、语料池、Prompt 和运行日期。
@@ -117,6 +129,7 @@ cd backend
 ## 七、不能推出的结论
 
 - 113 条构造用例通过，不等于真实用户全部问题通过。
+- holdout 的任务完成率是小样本单轮本机 7B 基线；缓存输入、排队耗时和模型内重试当前不可得，不能推算云端成本。
 - Recall 或 Top-1 高，不等于生成答案必然正确。
 - 当前评测池隔离保证可比较，但不等于真实全语料下的排序表现。
 - 小样本和真模型波动不能提供统计置信区间；必要时扩样并多轮报告区间。

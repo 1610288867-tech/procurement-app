@@ -41,7 +41,7 @@
 | 项目学习路径、模块地图与固定演示 | [docs/项目导览.md](docs/项目导览.md) |
 | 业务规则、金额审批基准与内控口径 | [docs/业务规则.md](docs/业务规则.md) |
 | 权限、数据范围与演示账号 | [docs/domain/权限矩阵.md](docs/domain/权限矩阵.md) |
-| 当前 33 张业务表、关系与不变量 | [docs/ER-图.md](docs/ER-图.md) |
+| 当前 40 张业务表、关系与不变量 | [docs/ER-图.md](docs/ER-图.md) |
 | 字段、索引和约束的实现事实 | `backend/app/infrastructure/records/` 与 `backend/migrations/versions/` |
 | 接口清单与认证摘要 | [docs/api/README.md](docs/api/README.md)；实际契约可由 OpenAPI 复核 |
 | 契约生成、漂移门禁与关键接口样例 | [docs/api/契约样例.md](docs/api/契约样例.md)；命令在 RUNBOOK 2.6 |

@@ -1,9 +1,9 @@
 # ER 图与当前数据模型
 
-> 当前共 **34 张业务表**。本文维护表清单、关系和关键不变量；字段类型、默认值、索引和约束的实现事实以
+> 当前共 **40 张业务表**。本文维护表清单、关系和关键不变量；字段类型、默认值、索引和约束的实现事实以
 > `backend/app/infrastructure/records/` 与 `backend/migrations/versions/` 为准。
 > 22 表规划及早期实现进度见 [历史快照](history/ER-图-全文-2026-12-01.md)。
-> 最后更新：2026-12-01
+> 最后更新：2026-12-16
 
 ## 一、表清单
 
@@ -37,14 +37,20 @@
 |  | `knowledge_chunks` | 切片正文、向量、序号和定位信息 |
 |  | `chat_sessions` | 用户自己的会话 |
 |  | `chat_messages` | 问题、回答、引用快照、评测与用量信息 |
+|  | `chat_feedback` | 一人一票的回答反馈与坏例草稿池 |
 |  | `agent_runs` | Agent 状态、轨迹、回答、停止原因和单调版本 |
+|  | `agent_tasks` | 持久长任务目标、租约、版本和结果 |
+|  | `agent_task_events` | 只追加任务状态事实 |
 | 内控与运行时 | `audit_logs` | 成功管理动作的白名单 before/after |
 |  | `denied_attempts` | 被拒绝请求的独立安全留痕 |
 |  | `rate_limit_events` | 共享限流与配额事件 |
 |  | `rate_limit_leases` | 原子限流租约 |
 |  | `circuit_breaker_state` | 按模型共享的熔断与半开状态 |
+|  | `policy_deviation_snapshots` | 审批事件驱动的单行确定性偏差证据卡 |
+|  | `event_outbox` | 白名单事件的 Outbox 与跨来源去重键 |
+|  | `event_deliveries` | 按收件人展开的只追加通知投递事实 |
 
-数据库中的 `alembic_version` 是迁移元数据，恢复演练留下的 `pitr_probe` 是验证证据，均不计入 33 张业务表。
+数据库中的 `alembic_version` 是迁移元数据，恢复演练留下的 `pitr_probe` 是验证证据，均不计入 40 张业务表。
 
 ## 二、主业务关系
 
@@ -124,7 +130,11 @@ knowledge_docs ──< knowledge_chunks
       │
 chat_sessions ──< chat_messages.sources（JSONB 引用快照）
       │                  │
-      └──< agent_runs     └── GIN 支持按精确 doc_id 反查
+      ├──< chat_feedback
+      ├──< agent_runs     └── GIN 支持按精确 doc_id 反查
+      └──< agent_tasks ──< agent_task_events
+
+policy_deviation_snapshots ←─ 审批事件确定性刷新
 
 agent_runs.version + status 防止旧 Worker 覆盖新 Worker
 ```
@@ -133,6 +143,21 @@ agent_runs.version + status 防止旧 Worker 覆盖新 Worker
 - 引用来源随回答保存不可变快照，不单独建 `chat_sources` 表。
 - 条款必须保留来源并经人工确认后才参与核查；不可机械核查不能冒充已覆盖。
 - Agent 轨迹只追加事实证据，续跑和收尾使用状态与版本条件。
+- 长任务只执行只读问答；任务完成/失败才生成投递事件。
+
+## 5.1 白名单事件投递
+
+```text
+request_events / policy_deviation_snapshots / agent_task_events
+                  │ 白名单路由
+                  ▼
+event_outbox 1 ──< event_deliveries >── users
+```
+
+- `event_outbox.event_id` 去重审批完成/驳回、发票匹配失败、可行动偏差投影和任务完成/失败。
+- `request_id` 或 `task_id` 是首批线程键；偏差投影用源事件 ID 派生稳定通知 ID。
+- 收件人只按固定受众展开：业务事件给申请所有者，偏差告警给活跃管理员，任务结果给任务所有者。
+- 投递记录只追加；API 按 `recipient_id + seq` 增量读取，不提供外部信道或自动业务动作。
 
 ## 六、审计与运行时表的分工
 
@@ -143,6 +168,7 @@ agent_runs.version + status 防止旧 Worker 覆盖新 Worker
 | `denied_attempts` | 谁在哪个接口被拒绝，原因和 request_id 是什么 |
 | `rate_limit_events` / `rate_limit_leases` | 共享限流与配额如何判定 |
 | `circuit_breaker_state` | 模型连续失败、熔断和半开状态如何跨请求共享 |
+| `event_outbox` / `event_deliveries` | 哪个白名单事件需要通知谁，客户端如何按水位重放 |
 
 ## 七、主单状态机
 

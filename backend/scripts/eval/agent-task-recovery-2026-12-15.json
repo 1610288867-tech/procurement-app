@@ -1,0 +1,29 @@
+{
+  "created_at": "2026-12-15",
+  "scope": "plan3 stage 3 crash recovery and notification acceptance",
+  "crash_checkpoints": [
+    "after_model",
+    "after_tool",
+    "after_checkpoint_commit",
+    "before_notification"
+  ],
+  "results": {
+    "process_abort_tests": "4/4 passed",
+    "duplicate_side_effects": 0,
+    "recovery_event": "TASK_RECOVERED",
+    "attempts_after_recovery": 2,
+    "finished_result_reexecution": false,
+    "notification_merge": "one latest notification per task",
+    "notification_watermark": "after_seq replay returns no duplicate items",
+    "client_dedupe": "mergeTaskNotifications deduplicates notification_id"
+  },
+  "verification": [
+    "backend/tests/test_agent_task_runtime.py::test_process_abort_at_checkpoint_recovers_without_duplicate_side_effect",
+    "backend/tests/test_agent_task_runtime.py::test_finished_agent_result_is_delivered_without_reexecution",
+    "backend/tests/test_agent_task_runtime.py::test_notifications_merge_by_task_and_watermark",
+    "frontend/src/pages/agentTaskNotifications.test.ts"
+  ],
+  "worker_resume_contract": "Only an AgentRun created at or after the task creation time can be resumed. RUNNING is first marked INTERRUPTED with a version fence; FINISHED results are returned without re-execution.",
+  "notification_api": "GET /api/v1/agent-tasks/notifications?after_seq=<watermark>",
+  "limitations": "Only read-only QA handlers are enabled; approval, payment, sourcing and other business-write handlers remain disabled."
+}

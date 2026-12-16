@@ -166,6 +166,25 @@ cd backend
 - 浏览器脚本不得同时占用 9222；m11 使用 9333。
 - 最近一次完整通过记录见 `NOW.md`，不能当作当前自动证据。
 
+### 2.1.1 Agent 任务 Worker
+
+Worker 是独立进程，只执行 `agent_tasks` 里的只读问答 handler；不要把它当作业务写 Worker 使用。
+
+```powershell
+# 先启动 db/api，再在 backend 目录启动 Worker
+cd D:\procurement-app
+.\scripts\dev-up.ps1 -WithApi -WithFrontend
+cd backend
+.\.venv\Scripts\python.exe scripts\agent_task_worker.py
+```
+
+- 每个 Worker 随机命名；同一任务由 `FOR UPDATE SKIP LOCKED` + 版本栅栏保证只被一个 Worker 执行。
+- 过期 `RUNNING` 只能被显式恢复事件接管；不要手工把 RUNNING 改成 QUEUED。
+- 每用户同时最多 2 个活跃任务；当前最多尝试 2 次。
+- 四类崩溃检查点、通知合并与客户端去重已于 2026-12-16 专项验收通过；仍不得接审批、付款、定标等业务写任务。恢复只续接任务创建后的 Agent run，`FINISHED` 结果直接交付，不重复执行。
+- 阶段 4 的业务事件通知走 `event_outbox` / `event_deliveries`；客户端从 `GET /api/v1/event-notifications` 按收件人 `seq` 水位增量读取。该接口只读、只投应用内通知，不接外部信道。
+- 并行只读实验见 `backend/scripts/agent_parallel_read_experiment.py`：独立会话结果一致，但共享 AsyncSession 抛 `InvalidRequestError`，因此当前不采纳并行；证据在 `backend/scripts/eval/agent-parallel-read-experiment-2026-12-15.json`。
+
 ### 2.2 手工分层验证
 
 ```powershell
@@ -234,7 +253,7 @@ cd backend
 | 接缝探针 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/regression_probes.py` |
 | 并发压测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/concurrent_stress.py`；会占连接池，不与回归并行 |
 | AI 门禁 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/knowledge_eval.py --gate` |
-| Agent 独立评测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/agent_eval.py --runs 3`；真模型有波动，不属于固定门禁 |
+| Agent 独立评测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/agent_eval.py --runs 3`；默认 diagnostic，真模型有波动，不属于固定门禁。阶段 0 任务级 holdout 用 `--suite holdout --runs 3 --save scripts/eval/<结果>.json`；`--save` 默认拒绝覆盖，只有明确替换证据才加 `--overwrite` |
 | 偏差解释 verifier v2 | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_v2.py --runs 3 --set all --save scripts/eval/policy-explanation-v2-baseline-<日期>-r3.json`；只评测，不改业务数据 |
 | 实验 A · 强类型契约 | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_contract.py --runs 3 --set all --save scripts/eval/policy-explanation-typed-contract-<日期>-r3.json`；负结果也保留 |
 | 实验 B · Coordinator/Worker | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_worker.py --runs 3 --set all --save scripts/eval/policy-explanation-bounded-worker-<日期>-r3.json`；串行 Worker，不并发占模型 |
