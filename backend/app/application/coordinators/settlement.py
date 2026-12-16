@@ -40,6 +40,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
+from app.application.coordinators.corrections import CorrectionsOpsMixin
 from app.application.coordinators.invoices import InvoicesOpsMixin
 from app.application.coordinators.payments import PaymentsOpsMixin
 from app.application.coordinators.refunds import RefundsOpsMixin
@@ -101,7 +102,9 @@ def build_settlement_coordinator(
     )
 
 
-class SettlementCoordinator(InvoicesOpsMixin, PaymentsOpsMixin, RefundsOpsMixin):
+class SettlementCoordinator(
+    InvoicesOpsMixin, PaymentsOpsMixin, RefundsOpsMixin, CorrectionsOpsMixin
+):
     def __init__(
         self,
         *,

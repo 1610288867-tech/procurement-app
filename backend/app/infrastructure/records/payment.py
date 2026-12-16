@@ -83,12 +83,13 @@ class PaymentRecord(Base):
             name="ck_payment_status_known",
         ),
         #: ⚠️ **至多一张有效付款单**（`PENDING` / `PAID`）；
-        #: `FAILED` 的不占位 —— 这样"失败后重新发起"才走得通。
+        #: `FAILED` / `REFUNDED` 不占位 —— 这样"失败后重新发起"和
+        #: "错票全额退款后重登新票再付"都走得通。
         Index(
             "uq_payment_active",
             "request_id",
             unique=True,
-            postgresql_where=text("status <> 'FAILED'"),
+            postgresql_where=text("status IN ('PENDING', 'PAID')"),
         ),
         UniqueConstraint("request_id", "attempt_no", name="uq_payment_attempt"),
         Index("ix_payments_request_created", "request_id", "created_at"),

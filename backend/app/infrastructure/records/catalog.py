@@ -179,14 +179,15 @@ class BudgetTransactionRecord(Base):
 
     __tablename__ = "budget_transactions"
     __table_args__ = (
-        #: `REFUND` 不在唯一约束里：部分退款可以发生多次（付 1000、退 300、再退 700），
-        #: 而账本只追加 —— 改第一行会让"当时退了多少"消失。其余三类仍然唯一。
+        #: `REFUND` / `SPEND` 不在唯一约束里：部分退款和错票纠错的补差
+        #: 都可以合法发生多次，而账本只追加 —— 改第一行会让"当时退了多少"消失。
+        #: `RESERVE` / `RELEASE` 仍唯一，挡住重试造成的重复预留/释放。
         Index(
             "uq_budget_tx_request_kind",
             "request_id",
             "kind",
             unique=True,
-            postgresql_where=text("kind <> 'REFUND'"),
+            postgresql_where=text("kind IN ('RESERVE', 'RELEASE')"),
         ),
         CheckConstraint(
             "kind IN (" + ", ".join(f"'{kind}'" for kind in BUDGET_TX_KINDS) + ")",

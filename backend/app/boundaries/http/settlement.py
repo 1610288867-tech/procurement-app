@@ -303,6 +303,30 @@ class RefundOut(BaseModel):
     request_version: int
 
 
+class PaidInvoiceCorrectionIn(BaseModel):
+    """一张已付款错票的替换票与当前主单版本。"""
+
+    supplier_id: uuid.UUID
+    invoice_no: str = Field(min_length=1, max_length=64)
+    amount_fen: int
+    tax_amount_fen: int = 0
+    issued_on: date | None = None
+    attachment_id: uuid.UUID | None = None
+    version: int
+
+
+class PaidInvoiceCorrectionOut(BaseModel):
+    old_payment: PaymentOut
+    new_payment: PaymentOut
+    refund_amount_fen: int
+    voided_invoice_ids: list[uuid.UUID]
+    replacement_invoice_id: uuid.UUID
+    second_payment_amount_fen: int
+    request_id: uuid.UUID
+    request_status: RequestStatus
+    request_version: int
+
+
 class CloseOut(BaseModel):
     request_id: uuid.UUID
     status: RequestStatus
@@ -627,6 +651,42 @@ async def refund_payment(
         idempotency_key=key,
     )
     return RefundOut.model_validate(body)
+
+
+@router.post(
+    "/api/v1/payments/{payment_id}/invoice-corrections",
+    response_model=PaidInvoiceCorrectionOut,
+    status_code=201,
+    summary="已付款错票完整纠错（全额退款→回INVOICED→作废旧票→重登新票→再付款）",
+    dependencies=[Depends(require_roles(ROLE_FINANCE))],
+    responses={
+        409: {"description": "已部分/全额冲正、已归档、版本过期或并发冲突"},
+        422: {"description": "新票非法或三单匹配未通过"},
+    },
+)
+async def correct_paid_invoice(
+    payment_id: uuid.UUID,
+    payload: PaidInvoiceCorrectionIn,
+    user: CurrentUser,
+    session: SessionDep,
+    key: Annotated[str, Depends(idempotency_key)],
+) -> PaidInvoiceCorrectionOut:
+    """错票纠错是一条原子资金链；任一步失败都不会留下中间状态。"""
+    body = await settlement_coordinator(session).paid_invoice_correction_atomic(
+        payment_id=payment_id,
+        actor_id=user.id,
+        roles=user.roles,
+        department_id=user.department_id,
+        expected_request_version=payload.version,
+        supplier_id=payload.supplier_id,
+        invoice_no=payload.invoice_no,
+        amount_fen=payload.amount_fen,
+        tax_amount_fen=payload.tax_amount_fen,
+        issued_on=payload.issued_on,
+        attachment_id=payload.attachment_id,
+        idempotency_key=key,
+    )
+    return PaidInvoiceCorrectionOut.model_validate(body)
 
 
 @router.get(

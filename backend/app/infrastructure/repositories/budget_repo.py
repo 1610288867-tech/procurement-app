@@ -288,6 +288,37 @@ class BudgetRepository:
         )
         return True
 
+    async def corrected_spend(
+        self, *, budget_id: uuid.UUID, request_id: uuid.UUID, amount_fen: int
+    ) -> bool:
+        """错票纠错补差：无预留可结转时，按可用额度直接增加已花。
+
+        正常付款必须走 `reserve()/settle()`；这里只服务全额退款后的第二张票。
+        条件更新守卫保证可用额度 = 总额 − 预留 − 已花足够，再追加一条 SPEND 流水。
+        """
+        if amount_fen <= 0:
+            return True
+        guard = (
+            BudgetRecord.amount_total
+            - (BudgetRecord.amount_reserved + BudgetRecord.amount_spent)
+        ) >= amount_fen
+        applied = await self._apply(
+            budget_id=budget_id,
+            guard=guard,
+            values={
+                "amount_spent": BudgetRecord.amount_spent + amount_fen,
+            },
+        )
+        if not applied:
+            return False
+        await self._append(
+            budget_id=budget_id,
+            request_id=request_id,
+            kind=TX_SPEND,
+            amount_fen=amount_fen,
+        )
+        return True
+
     async def settle(
         self, *, budget_id: uuid.UUID, request_id: uuid.UUID, actual_fen: int
     ) -> BudgetSettlement:

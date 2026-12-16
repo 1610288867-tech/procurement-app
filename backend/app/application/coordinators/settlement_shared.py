@@ -15,6 +15,7 @@ SCOPE_ADD_INVOICE = "POST:/api/v1/requests/{id}/invoices"
 SCOPE_CREATE_PAYMENT = "POST:/api/v1/requests/{id}/payments"
 SCOPE_PAY = "POST:/api/v1/payments/{id}/pay"
 SCOPE_REFUND = "POST:/api/v1/payments/{id}/refunds"
+SCOPE_PAID_INVOICE_CORRECTION = "POST:/api/v1/payments/{id}/invoice-corrections"
 
 
 def invoice_payload(record: Any) -> dict[str, Any]:

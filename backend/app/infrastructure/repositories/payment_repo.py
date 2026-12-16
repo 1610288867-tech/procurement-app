@@ -81,12 +81,12 @@ class PaymentRepository:
     ) -> PaymentRecord | None:
         """这张申请**有效**的付款单（`PENDING` / `PAID`），没有就 None。
 
-        与 `uq_payment_active` 的部分索引条件是同一句 ——
-        写成两处的话，索引挡得住重复、查询却可能查到 `FAILED` 那行。
+        与 `uq_payment_active` 的部分索引条件是同一句。
+        `FAILED` 是失败尝试，`REFUNDED` 是已冲正的历史事实；两者都不占有效付款槽。
         """
         statement = select(PaymentRecord).where(
             PaymentRecord.request_id == request_id,
-            PaymentRecord.status != PAYMENT_FAILED,
+            PaymentRecord.status.in_((PAYMENT_PENDING, PAYMENT_PAID)),
         )
         if populate_existing:
             statement = statement.execution_options(populate_existing=True)
