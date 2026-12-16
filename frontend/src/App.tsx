@@ -173,6 +173,7 @@ function Sidebar() {
       "/admin/policy-coverage",
       "/admin/decision-workbench",
       "/admin/agent-runs",
+      "/agent-tasks",
       "/admin/audit",
       "/admin/supplier-performance",
     ];
@@ -278,6 +279,9 @@ function Sidebar() {
                 <NavItem to="/admin/decision-workbench" icon="pulse">
                   内控决策
                 </NavItem>
+            <NavItem to="/agent-tasks" icon="pulse">
+              Agent 任务
+            </NavItem>
                 <NavItem to="/admin/agent-runs" icon="pulse">
                   Agent 轨迹
                 </NavItem>
@@ -376,6 +380,7 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
     label: "内控决策",
     parent: { label: "系统管理", to: "/" },
   },
+  { match: /^\/agent-tasks$/, label: "Agent 任务" },
   {
     match: /^\/admin\/agent-runs$/,
     label: "Agent 轨迹",

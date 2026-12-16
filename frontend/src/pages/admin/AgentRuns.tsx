@@ -142,6 +142,120 @@ function useRunDetail(id: string | null) {
   });
 }
 
+type AiMetrics = {
+  scope: { chat_messages: number; agent_runs: number };
+  chat: {
+    answers: number;
+    model_answers: number;
+    refusals: number;
+    failures: number;
+    citation_problem_messages: number;
+    retrieval_ms: { average: number | null; unknown_count: number };
+    model_ms: { average: number | null; unknown_count: number };
+    prompt_tokens: { total: number | null; unknown_count: number };
+    completion_tokens: { total: number | null; unknown_count: number };
+    estimated_cost_micros: { total: number | null; unknown_count: number };
+  };
+  agent: {
+    runs: number;
+    model_retries: number;
+    cached_input_tokens: { total: number | null; unknown_count: number };
+    tools: Array<{ name: string; calls: number; failures: number }>;
+    stop_reasons: Array<{ key: string; count: number }>;
+  };
+};
+
+function useAiMetrics() {
+  return useQuery({
+    queryKey: ["admin", "ai-metrics"],
+    queryFn: () => request<AiMetrics>("/api/v1/admin/ai-metrics"),
+  });
+}
+
+function MetricsPanel() {
+  const metrics = useAiMetrics();
+  if (metrics.isPending) return <Loading label="正在读取 AI 指标…" />;
+  if (metrics.error) return <ErrorNote error={metrics.error} />;
+  if (!metrics.data) return null;
+  const body = metrics.data;
+  return (
+    <Card
+      title="AI 观测（最近 1000）"
+      description="回答质量、延迟、token、成本与工具失败的一页口径。"
+    >
+      <dl
+        data-testid="ai-metrics"
+        className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-4"
+      >
+        <div>
+          <dt className="text-xs text-muted">回答 / 模型回答</dt>
+          <dd className="tabular-nums text-ink">
+            {body.chat.answers} / {body.chat.model_answers}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">拒答 / 失败</dt>
+          <dd className="tabular-nums text-ink">
+            {body.chat.refusals} / {body.chat.failures}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">平均检索 / 模型延迟</dt>
+          <dd className="tabular-nums text-ink">
+            {body.chat.retrieval_ms.average === null
+              ? "未上报"
+              : `${Math.round(body.chat.retrieval_ms.average)} ms`}{" "}
+            /{" "}
+            {body.chat.model_ms.average === null
+              ? "未上报"
+              : `${Math.round(body.chat.model_ms.average)} ms`}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Prompt / Completion token</dt>
+          <dd className="tabular-nums text-ink">
+            {body.chat.prompt_tokens.total === null
+              ? "未上报"
+              : body.chat.prompt_tokens.total.toLocaleString("zh-CN")}{" "}
+            /{" "}
+            {body.chat.completion_tokens.total === null
+              ? "未上报"
+              : body.chat.completion_tokens.total.toLocaleString("zh-CN")}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">模型重试</dt>
+          <dd className="tabular-nums text-ink">{body.agent.model_retries}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">缓存输入 token</dt>
+          <dd className="tabular-nums text-ink">
+            {body.agent.cached_input_tokens.total === null
+              ? "未上报"
+              : body.agent.cached_input_tokens.total.toLocaleString("zh-CN")}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">工具失败</dt>
+          <dd className="tabular-nums text-ink">
+            {body.agent.tools.reduce((sum, item) => sum + item.failures, 0)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">引用问题回答</dt>
+          <dd className="tabular-nums text-ink">
+            {body.chat.citation_problem_messages}
+          </dd>
+        </div>
+      </dl>
+      <p className="mt-3 text-xs text-faint">
+        未上报表示上游没有返回该项数据；面板不用 0 冒充未知。范围：最近{" "}
+        {body.scope.chat_messages} 条回答、{body.scope.agent_runs} 次 Agent 运行。
+      </p>
+    </Card>
+  );
+}
+
 // ================================================================ 时间线
 
 /** 步骤种类 → 时间线节点样式。RUNNING 中只有最后一个节点在呼吸。 */
@@ -347,6 +461,10 @@ export default function AdminAgentRuns() {
       />
 
       <div className="grid gap-5 lg:grid-cols-[minmax(320px,1fr)_minmax(0,1.25fr)]">
+        <div className="lg:col-span-2">
+          <MetricsPanel />
+        </div>
+
         {/* ---- 左列：运行列表 ---- */}
         <div className="min-w-0">
           <Card title="最近运行" description={runs.data ? "共 " + runs.data.total + " 次。" : undefined}>

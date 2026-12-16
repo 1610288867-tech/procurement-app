@@ -340,6 +340,527 @@
         "title": "AgentStopReason",
         "type": "string"
       },
+      "AgentTaskDetailOut": {
+        "properties": {
+          "actor_id": {
+            "format": "uuid",
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "claimed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTaskEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "actor_id",
+          "title",
+          "question",
+          "status",
+          "attempts",
+          "max_attempts",
+          "version",
+          "lease_until",
+          "heartbeat_at",
+          "claimed_by",
+          "started_at",
+          "finished_at",
+          "result",
+          "failure_reason",
+          "created_at",
+          "updated_at",
+          "events"
+        ],
+        "title": "AgentTaskDetailOut",
+        "type": "object"
+      },
+      "AgentTaskEventOut": {
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "to_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Status"
+          }
+        },
+        "required": [
+          "id",
+          "task_id",
+          "seq",
+          "event_type",
+          "from_status",
+          "to_status",
+          "actor_id",
+          "payload",
+          "created_at"
+        ],
+        "title": "AgentTaskEventOut",
+        "type": "object"
+      },
+      "AgentTaskListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTaskOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AgentTaskListOut",
+        "type": "object"
+      },
+      "AgentTaskNotificationListOut": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTaskNotificationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_seq": {
+            "title": "Next Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_seq",
+          "has_more"
+        ],
+        "title": "AgentTaskNotificationListOut",
+        "type": "object"
+      },
+      "AgentTaskNotificationOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "notification_id": {
+            "title": "Notification Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "notification_id",
+          "task_id",
+          "title",
+          "event_type",
+          "status",
+          "created_at"
+        ],
+        "title": "AgentTaskNotificationOut",
+        "type": "object"
+      },
+      "AgentTaskOut": {
+        "properties": {
+          "actor_id": {
+            "format": "uuid",
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "claimed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Reason"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "max_attempts": {
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "actor_id",
+          "title",
+          "question",
+          "status",
+          "attempts",
+          "max_attempts",
+          "version",
+          "lease_until",
+          "heartbeat_at",
+          "claimed_by",
+          "started_at",
+          "finished_at",
+          "result",
+          "failure_reason",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AgentTaskOut",
+        "type": "object"
+      },
+      "AiMetricsOut": {
+        "properties": {
+          "agent": {
+            "additionalProperties": true,
+            "title": "Agent",
+            "type": "object"
+          },
+          "chat": {
+            "additionalProperties": true,
+            "title": "Chat",
+            "type": "object"
+          },
+          "scope": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Scope",
+            "type": "object"
+          }
+        },
+        "required": [
+          "scope",
+          "chat",
+          "agent"
+        ],
+        "title": "AiMetricsOut",
+        "type": "object"
+      },
       "ApprovalPolicyIn": {
         "properties": {
           "skip_when_framework_contract": {
@@ -2917,6 +3438,84 @@
         "title": "DocReferencesOut",
         "type": "object"
       },
+      "EventNotificationListOut": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EventNotificationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_seq": {
+            "title": "Next Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_seq",
+          "has_more"
+        ],
+        "title": "EventNotificationListOut",
+        "type": "object"
+      },
+      "EventNotificationOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "notification_id": {
+            "title": "Notification Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "format": "uuid",
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notification_id",
+          "event_id",
+          "event_type",
+          "thread_id",
+          "title",
+          "status",
+          "payload",
+          "created_at"
+        ],
+        "title": "EventNotificationOut",
+        "type": "object"
+      },
       "EventOut": {
         "properties": {
           "actor_id": {
@@ -3976,6 +4575,123 @@
         ],
         "title": "OrderStatus",
         "type": "string"
+      },
+      "PaidInvoiceCorrectionIn": {
+        "description": "一张已付款错票的替换票与当前主单版本。",
+        "properties": {
+          "amount_fen": {
+            "title": "Amount Fen",
+            "type": "integer"
+          },
+          "attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Id"
+          },
+          "invoice_no": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Invoice No",
+            "type": "string"
+          },
+          "issued_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued On"
+          },
+          "supplier_id": {
+            "format": "uuid",
+            "title": "Supplier Id",
+            "type": "string"
+          },
+          "tax_amount_fen": {
+            "default": 0,
+            "title": "Tax Amount Fen",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "supplier_id",
+          "invoice_no",
+          "amount_fen",
+          "version"
+        ],
+        "title": "PaidInvoiceCorrectionIn",
+        "type": "object"
+      },
+      "PaidInvoiceCorrectionOut": {
+        "properties": {
+          "new_payment": {
+            "$ref": "#/components/schemas/PaymentOut"
+          },
+          "old_payment": {
+            "$ref": "#/components/schemas/PaymentOut"
+          },
+          "refund_amount_fen": {
+            "title": "Refund Amount Fen",
+            "type": "integer"
+          },
+          "replacement_invoice_id": {
+            "format": "uuid",
+            "title": "Replacement Invoice Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "request_status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "request_version": {
+            "title": "Request Version",
+            "type": "integer"
+          },
+          "second_payment_amount_fen": {
+            "title": "Second Payment Amount Fen",
+            "type": "integer"
+          },
+          "voided_invoice_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Voided Invoice Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "old_payment",
+          "new_payment",
+          "refund_amount_fen",
+          "voided_invoice_ids",
+          "replacement_invoice_id",
+          "second_payment_amount_fen",
+          "request_id",
+          "request_status",
+          "request_version"
+        ],
+        "title": "PaidInvoiceCorrectionOut",
+        "type": "object"
       },
       "PayIn": {
         "description": "执行付款。只收一个 `version`（乐观锁）—— 金额不接受客户端传值。",
@@ -5660,6 +6376,28 @@
         "title": "SourceOut",
         "type": "object"
       },
+      "StartTaskIn": {
+        "properties": {
+          "question": {
+            "maxLength": 4000,
+            "minLength": 2,
+            "title": "Question",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "question"
+        ],
+        "title": "StartTaskIn",
+        "type": "object"
+      },
       "SubmissionIssueOut": {
         "properties": {
           "area": {
@@ -6177,6 +6915,19 @@
           "created_at"
         ],
         "title": "TaskOut",
+        "type": "object"
+      },
+      "TaskVersionIn": {
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "TaskVersionIn",
         "type": "object"
       },
       "TimelineOut": {
@@ -6934,6 +7685,52 @@
         "summary": "Get Agent Run",
         "tags": [
           "管理员·Agent 轨迹"
+        ]
+      }
+    },
+    "/api/v1/admin/ai-metrics": {
+      "get": {
+        "description": "最近回答与 Agent 运行的只读面板；`unknown_count` 不用 0 冒充未知。",
+        "operationId": "ai_metrics_panel_api_v1_admin_ai_metrics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiMetricsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ai Metrics Panel",
+        "tags": [
+          "管理员·AI 指标"
         ]
       }
     },
@@ -7924,8 +8721,24 @@
     },
     "/api/v1/admin/policy/deviations/explain": {
       "post": {
-        "description": "用配置的 LLM 归纳 5A 证据卡；失败时不伪装成确定性结论。",
+        "description": "默认只复述确定性事实；`expression=llm` 保留为可配置模型表达实验。",
         "operationId": "explain_policy_deviations_api_v1_admin_policy_deviations_explain_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expression",
+            "required": false,
+            "schema": {
+              "default": "deterministic",
+              "enum": [
+                "deterministic",
+                "llm"
+              ],
+              "title": "Expression",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7936,6 +8749,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Explain Policy Deviations",
@@ -8133,6 +8956,357 @@
         "summary": "建号（管理员）：授权角色 + 口令走与登录同一套哈希",
         "tags": [
           "管理员·主数据"
+        ]
+      }
+    },
+    "/api/v1/agent-tasks": {
+      "get": {
+        "operationId": "list_tasks_api_v1_agent_tasks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTaskListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Tasks",
+        "tags": [
+          "Agent 任务中心"
+        ]
+      },
+      "post": {
+        "operationId": "start_task_api_v1_agent_tasks_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTaskIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Task",
+        "tags": [
+          "Agent 任务中心"
+        ]
+      }
+    },
+    "/api/v1/agent-tasks/notifications": {
+      "get": {
+        "operationId": "list_notifications_api_v1_agent_tasks_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTaskNotificationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Notifications",
+        "tags": [
+          "Agent 任务中心"
+        ]
+      }
+    },
+    "/api/v1/agent-tasks/{task_id}": {
+      "get": {
+        "operationId": "get_task_api_v1_agent_tasks__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTaskDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Task",
+        "tags": [
+          "Agent 任务中心"
+        ]
+      }
+    },
+    "/api/v1/agent-tasks/{task_id}/cancel": {
+      "post": {
+        "operationId": "cancel_task_api_v1_agent_tasks__task_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Task",
+        "tags": [
+          "Agent 任务中心"
+        ]
+      }
+    },
+    "/api/v1/agent-tasks/{task_id}/resume": {
+      "post": {
+        "operationId": "resume_task_api_v1_agent_tasks__task_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Task",
+        "tags": [
+          "Agent 任务中心"
         ]
       }
     },
@@ -9180,6 +10354,63 @@
         ]
       }
     },
+    "/api/v1/event-notifications": {
+      "get": {
+        "description": "只返回投递给自己的通知；水位由客户端持久化，重放不会重复展示。",
+        "operationId": "list_event_notifications_api_v1_event_notifications_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after_seq",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "After Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventNotificationListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Event Notifications",
+        "tags": [
+          "事件通知"
+        ]
+      }
+    },
     "/api/v1/invoices/{invoice_id}/void": {
       "post": {
         "description": "作废一张发票。\n\n**作废而不是删除**：删行会丢掉\"这张票曾经登记过、后来作废了、谁作废的\"，\n而那是审计要看的事实。作废之后这张票**不再参与三单匹配的金额求和**，\n它的发票号也**可以重新登记**（按正确的号重录是最常见的纠错路径）。\n\n⚠️ 付过款的单子**不能**作废发票：钱已经按它付过了，作废会让\n\"已付金额 vs 有效发票合计\"在账上对不上，而系统没有退款流程。",
@@ -9500,6 +10731,72 @@
           }
         },
         "summary": "标记付款失败（保留痕迹、允许重新发起）",
+        "tags": [
+          "发票与三单匹配"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}/invoice-corrections": {
+      "post": {
+        "description": "错票纠错是一条原子资金链；任一步失败都不会留下中间状态。",
+        "operationId": "correct_paid_invoice_api_v1_payments__payment_id__invoice_corrections_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaidInvoiceCorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaidInvoiceCorrectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "已部分/全额冲正、已归档、版本过期或并发冲突"
+          },
+          "422": {
+            "description": "新票非法或三单匹配未通过"
+          }
+        },
+        "summary": "已付款错票完整纠错（全额退款→回INVOICED→作废旧票→重登新票→再付款）",
         "tags": [
           "发票与三单匹配"
         ]

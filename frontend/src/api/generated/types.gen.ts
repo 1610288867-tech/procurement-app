@@ -205,6 +205,300 @@ export type AgentRunStepOut = {
 export type AgentStopReason = 'answered' | 'max_rounds' | 'timeout' | 'too_many_failures' | 'fell_back_to_policy' | 'fell_back_to_policy_empty';
 
 /**
+ * AgentTaskDetailOut
+ */
+export type AgentTaskDetailOut = {
+    /**
+     * Actor Id
+     */
+    actor_id: string;
+    /**
+     * Attempts
+     */
+    attempts: number;
+    /**
+     * Claimed By
+     */
+    claimed_by: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Events
+     */
+    events: Array<AgentTaskEventOut>;
+    /**
+     * Failure Reason
+     */
+    failure_reason: string | null;
+    /**
+     * Finished At
+     */
+    finished_at: string | null;
+    /**
+     * Heartbeat At
+     */
+    heartbeat_at: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Lease Until
+     */
+    lease_until: string | null;
+    /**
+     * Max Attempts
+     */
+    max_attempts: number;
+    /**
+     * Question
+     */
+    question: string;
+    /**
+     * Result
+     */
+    result: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * AgentTaskEventOut
+ */
+export type AgentTaskEventOut = {
+    /**
+     * Actor Id
+     */
+    actor_id: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Event Type
+     */
+    event_type: string;
+    /**
+     * From Status
+     */
+    from_status: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Payload
+     */
+    payload: {
+        [key: string]: unknown;
+    };
+    /**
+     * Seq
+     */
+    seq: number;
+    /**
+     * Task Id
+     */
+    task_id: string;
+    /**
+     * To Status
+     */
+    to_status: string | null;
+};
+
+/**
+ * AgentTaskListOut
+ */
+export type AgentTaskListOut = {
+    /**
+     * Items
+     */
+    items: Array<AgentTaskOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * AgentTaskNotificationListOut
+ */
+export type AgentTaskNotificationListOut = {
+    /**
+     * Has More
+     */
+    has_more: boolean;
+    /**
+     * Items
+     */
+    items: Array<AgentTaskNotificationOut>;
+    /**
+     * Next Seq
+     */
+    next_seq: number;
+};
+
+/**
+ * AgentTaskNotificationOut
+ */
+export type AgentTaskNotificationOut = {
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Event Type
+     */
+    event_type: string;
+    /**
+     * Notification Id
+     */
+    notification_id: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Task Id
+     */
+    task_id: string;
+    /**
+     * Title
+     */
+    title: string | null;
+};
+
+/**
+ * AgentTaskOut
+ */
+export type AgentTaskOut = {
+    /**
+     * Actor Id
+     */
+    actor_id: string;
+    /**
+     * Attempts
+     */
+    attempts: number;
+    /**
+     * Claimed By
+     */
+    claimed_by: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Failure Reason
+     */
+    failure_reason: string | null;
+    /**
+     * Finished At
+     */
+    finished_at: string | null;
+    /**
+     * Heartbeat At
+     */
+    heartbeat_at: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Lease Until
+     */
+    lease_until: string | null;
+    /**
+     * Max Attempts
+     */
+    max_attempts: number;
+    /**
+     * Question
+     */
+    question: string;
+    /**
+     * Result
+     */
+    result: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Started At
+     */
+    started_at: string | null;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * AiMetricsOut
+ */
+export type AiMetricsOut = {
+    /**
+     * Agent
+     */
+    agent: {
+        [key: string]: unknown;
+    };
+    /**
+     * Chat
+     */
+    chat: {
+        [key: string]: unknown;
+    };
+    /**
+     * Scope
+     */
+    scope: {
+        [key: string]: number;
+    };
+};
+
+/**
  * ApprovalPolicyIn
  */
 export type ApprovalPolicyIn = {
@@ -1833,6 +2127,64 @@ export type DocReferencesOut = {
 };
 
 /**
+ * EventNotificationListOut
+ */
+export type EventNotificationListOut = {
+    /**
+     * Has More
+     */
+    has_more: boolean;
+    /**
+     * Items
+     */
+    items: Array<EventNotificationOut>;
+    /**
+     * Next Seq
+     */
+    next_seq: number;
+};
+
+/**
+ * EventNotificationOut
+ */
+export type EventNotificationOut = {
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Event Id
+     */
+    event_id: string;
+    /**
+     * Event Type
+     */
+    event_type: string;
+    /**
+     * Notification Id
+     */
+    notification_id: string;
+    /**
+     * Payload
+     */
+    payload: {
+        [key: string]: unknown;
+    };
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Thread Id
+     */
+    thread_id: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * EventOut
  */
 export type EventOut = {
@@ -2477,6 +2829,75 @@ export type OrderOut = {
  * 订单状态：只允许主单履约链上两张凭证都合法的两档。
  */
 export type OrderStatus = 'ORDERED' | 'RECEIVED';
+
+/**
+ * PaidInvoiceCorrectionIn
+ *
+ * 一张已付款错票的替换票与当前主单版本。
+ */
+export type PaidInvoiceCorrectionIn = {
+    /**
+     * Amount Fen
+     */
+    amount_fen: number;
+    /**
+     * Attachment Id
+     */
+    attachment_id?: string | null;
+    /**
+     * Invoice No
+     */
+    invoice_no: string;
+    /**
+     * Issued On
+     */
+    issued_on?: string | null;
+    /**
+     * Supplier Id
+     */
+    supplier_id: string;
+    /**
+     * Tax Amount Fen
+     */
+    tax_amount_fen?: number;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * PaidInvoiceCorrectionOut
+ */
+export type PaidInvoiceCorrectionOut = {
+    new_payment: PaymentOut;
+    old_payment: PaymentOut;
+    /**
+     * Refund Amount Fen
+     */
+    refund_amount_fen: number;
+    /**
+     * Replacement Invoice Id
+     */
+    replacement_invoice_id: string;
+    /**
+     * Request Id
+     */
+    request_id: string;
+    request_status: RequestStatus;
+    /**
+     * Request Version
+     */
+    request_version: number;
+    /**
+     * Second Payment Amount Fen
+     */
+    second_payment_amount_fen: number;
+    /**
+     * Voided Invoice Ids
+     */
+    voided_invoice_ids: Array<string>;
+};
 
 /**
  * PayIn
@@ -3511,6 +3932,20 @@ export type SourceOut = {
 };
 
 /**
+ * StartTaskIn
+ */
+export type StartTaskIn = {
+    /**
+     * Question
+     */
+    question: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * SubmissionIssueOut
  */
 export type SubmissionIssueOut = {
@@ -3793,6 +4228,16 @@ export type TaskOut = {
      * Step Order
      */
     step_order: number;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * TaskVersionIn
+ */
+export type TaskVersionIn = {
     /**
      * Version
      */
@@ -4274,6 +4719,36 @@ export type GetAgentRunApiV1AdminAgentRunsRunIdGetResponses = {
 };
 
 export type GetAgentRunApiV1AdminAgentRunsRunIdGetResponse = GetAgentRunApiV1AdminAgentRunsRunIdGetResponses[keyof GetAgentRunApiV1AdminAgentRunsRunIdGetResponses];
+
+export type AiMetricsPanelApiV1AdminAiMetricsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/admin/ai-metrics';
+};
+
+export type AiMetricsPanelApiV1AdminAiMetricsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AiMetricsPanelApiV1AdminAiMetricsGetError = AiMetricsPanelApiV1AdminAiMetricsGetErrors[keyof AiMetricsPanelApiV1AdminAiMetricsGetErrors];
+
+export type AiMetricsPanelApiV1AdminAiMetricsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AiMetricsOut;
+};
+
+export type AiMetricsPanelApiV1AdminAiMetricsGetResponse = AiMetricsPanelApiV1AdminAiMetricsGetResponses[keyof AiMetricsPanelApiV1AdminAiMetricsGetResponses];
 
 export type ListAuditLogsApiV1AdminAuditGetData = {
     body?: never;
@@ -4914,9 +5389,23 @@ export type GetPolicyDeviationAnalysisApiV1AdminPolicyDeviationsAnalysisGetRespo
 export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Expression
+         */
+        expression?: 'deterministic' | 'llm';
+    };
     url: '/api/v1/admin/policy/deviations/explain';
 };
+
+export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostError = ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostErrors[keyof ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostErrors];
 
 export type ExplainPolicyDeviationsApiV1AdminPolicyDeviationsExplainPostResponses = {
     /**
@@ -5052,6 +5541,203 @@ export type AdminCreateUserApiV1AdminUsersPostResponses = {
 };
 
 export type AdminCreateUserApiV1AdminUsersPostResponse = AdminCreateUserApiV1AdminUsersPostResponses[keyof AdminCreateUserApiV1AdminUsersPostResponses];
+
+export type ListTasksApiV1AgentTasksGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Status
+         */
+        status?: string | null;
+        /**
+         * Actor
+         */
+        actor?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/agent-tasks';
+};
+
+export type ListTasksApiV1AgentTasksGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListTasksApiV1AgentTasksGetError = ListTasksApiV1AgentTasksGetErrors[keyof ListTasksApiV1AgentTasksGetErrors];
+
+export type ListTasksApiV1AgentTasksGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentTaskListOut;
+};
+
+export type ListTasksApiV1AgentTasksGetResponse = ListTasksApiV1AgentTasksGetResponses[keyof ListTasksApiV1AgentTasksGetResponses];
+
+export type StartTaskApiV1AgentTasksPostData = {
+    body: StartTaskIn;
+    headers?: {
+        /**
+         * Idempotency-Key
+         */
+        'Idempotency-Key'?: string | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/agent-tasks';
+};
+
+export type StartTaskApiV1AgentTasksPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type StartTaskApiV1AgentTasksPostError = StartTaskApiV1AgentTasksPostErrors[keyof StartTaskApiV1AgentTasksPostErrors];
+
+export type StartTaskApiV1AgentTasksPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: AgentTaskOut;
+};
+
+export type StartTaskApiV1AgentTasksPostResponse = StartTaskApiV1AgentTasksPostResponses[keyof StartTaskApiV1AgentTasksPostResponses];
+
+export type ListNotificationsApiV1AgentTasksNotificationsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * After Seq
+         */
+        after_seq?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/agent-tasks/notifications';
+};
+
+export type ListNotificationsApiV1AgentTasksNotificationsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListNotificationsApiV1AgentTasksNotificationsGetError = ListNotificationsApiV1AgentTasksNotificationsGetErrors[keyof ListNotificationsApiV1AgentTasksNotificationsGetErrors];
+
+export type ListNotificationsApiV1AgentTasksNotificationsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentTaskNotificationListOut;
+};
+
+export type ListNotificationsApiV1AgentTasksNotificationsGetResponse = ListNotificationsApiV1AgentTasksNotificationsGetResponses[keyof ListNotificationsApiV1AgentTasksNotificationsGetResponses];
+
+export type GetTaskApiV1AgentTasksTaskIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Task Id
+         */
+        task_id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-tasks/{task_id}';
+};
+
+export type GetTaskApiV1AgentTasksTaskIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetTaskApiV1AgentTasksTaskIdGetError = GetTaskApiV1AgentTasksTaskIdGetErrors[keyof GetTaskApiV1AgentTasksTaskIdGetErrors];
+
+export type GetTaskApiV1AgentTasksTaskIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentTaskDetailOut;
+};
+
+export type GetTaskApiV1AgentTasksTaskIdGetResponse = GetTaskApiV1AgentTasksTaskIdGetResponses[keyof GetTaskApiV1AgentTasksTaskIdGetResponses];
+
+export type CancelTaskApiV1AgentTasksTaskIdCancelPostData = {
+    body: TaskVersionIn;
+    path: {
+        /**
+         * Task Id
+         */
+        task_id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-tasks/{task_id}/cancel';
+};
+
+export type CancelTaskApiV1AgentTasksTaskIdCancelPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CancelTaskApiV1AgentTasksTaskIdCancelPostError = CancelTaskApiV1AgentTasksTaskIdCancelPostErrors[keyof CancelTaskApiV1AgentTasksTaskIdCancelPostErrors];
+
+export type CancelTaskApiV1AgentTasksTaskIdCancelPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentTaskOut;
+};
+
+export type CancelTaskApiV1AgentTasksTaskIdCancelPostResponse = CancelTaskApiV1AgentTasksTaskIdCancelPostResponses[keyof CancelTaskApiV1AgentTasksTaskIdCancelPostResponses];
+
+export type ResumeTaskApiV1AgentTasksTaskIdResumePostData = {
+    body: TaskVersionIn;
+    path: {
+        /**
+         * Task Id
+         */
+        task_id: string;
+    };
+    query?: never;
+    url: '/api/v1/agent-tasks/{task_id}/resume';
+};
+
+export type ResumeTaskApiV1AgentTasksTaskIdResumePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ResumeTaskApiV1AgentTasksTaskIdResumePostError = ResumeTaskApiV1AgentTasksTaskIdResumePostErrors[keyof ResumeTaskApiV1AgentTasksTaskIdResumePostErrors];
+
+export type ResumeTaskApiV1AgentTasksTaskIdResumePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgentTaskOut;
+};
+
+export type ResumeTaskApiV1AgentTasksTaskIdResumePostResponse = ResumeTaskApiV1AgentTasksTaskIdResumePostResponses[keyof ResumeTaskApiV1AgentTasksTaskIdResumePostResponses];
 
 export type GetFlowApiV1ApprovalsRequestsRequestIdFlowGetData = {
     body?: never;
@@ -5753,6 +6439,40 @@ export type ListDepartmentsApiV1DepartmentsGetResponses = {
 
 export type ListDepartmentsApiV1DepartmentsGetResponse = ListDepartmentsApiV1DepartmentsGetResponses[keyof ListDepartmentsApiV1DepartmentsGetResponses];
 
+export type ListEventNotificationsApiV1EventNotificationsGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * After Seq
+         */
+        after_seq?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/event-notifications';
+};
+
+export type ListEventNotificationsApiV1EventNotificationsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListEventNotificationsApiV1EventNotificationsGetError = ListEventNotificationsApiV1EventNotificationsGetErrors[keyof ListEventNotificationsApiV1EventNotificationsGetErrors];
+
+export type ListEventNotificationsApiV1EventNotificationsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: EventNotificationListOut;
+};
+
+export type ListEventNotificationsApiV1EventNotificationsGetResponse = ListEventNotificationsApiV1EventNotificationsGetResponses[keyof ListEventNotificationsApiV1EventNotificationsGetResponses];
+
 export type VoidInvoiceApiV1InvoicesInvoiceIdVoidPostData = {
     body: VoidInvoiceIn;
     path: {
@@ -5965,6 +6685,44 @@ export type FailPaymentApiV1PaymentsPaymentIdFailPostResponses = {
 };
 
 export type FailPaymentApiV1PaymentsPaymentIdFailPostResponse = FailPaymentApiV1PaymentsPaymentIdFailPostResponses[keyof FailPaymentApiV1PaymentsPaymentIdFailPostResponses];
+
+export type CorrectPaidInvoiceApiV1PaymentsPaymentIdInvoiceCorrectionsPostData = {
+    body: PaidInvoiceCorrectionIn;
+    headers?: {
+        /**
+         * Idempotency-Key
+         */
+        'Idempotency-Key'?: string | null;
+    };
+    path: {
+        /**
+         * Payment Id
+         */
+        payment_id: string;
+    };
+    query?: never;
+    url: '/api/v1/payments/{payment_id}/invoice-corrections';
+};
+
+export type CorrectPaidInvoiceApiV1PaymentsPaymentIdInvoiceCorrectionsPostErrors = {
+    /**
+     * 已部分/全额冲正、已归档、版本过期或并发冲突
+     */
+    409: unknown;
+    /**
+     * 新票非法或三单匹配未通过
+     */
+    422: unknown;
+};
+
+export type CorrectPaidInvoiceApiV1PaymentsPaymentIdInvoiceCorrectionsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: PaidInvoiceCorrectionOut;
+};
+
+export type CorrectPaidInvoiceApiV1PaymentsPaymentIdInvoiceCorrectionsPostResponse = CorrectPaidInvoiceApiV1PaymentsPaymentIdInvoiceCorrectionsPostResponses[keyof CorrectPaidInvoiceApiV1PaymentsPaymentIdInvoiceCorrectionsPostResponses];
 
 export type PayApiV1PaymentsPaymentIdPayPostData = {
     body: PayIn;

@@ -26,6 +26,7 @@ const TaskDetail = lazy(() => import("./pages/approver/TaskDetail"));
 const BudgetBoard = lazy(() => import("./pages/finance/BudgetBoard"));
 const Fulfillment = lazy(() => import("./pages/Fulfillment"));
 const Chat = lazy(() => import("./pages/Chat"));
+const AgentTasks = lazy(() => import("./pages/AgentTasks"));
 const AdminKnowledge = lazy(() => import("./pages/admin/Knowledge"));
 const AdminSuppliers = lazy(() => import("./pages/admin/Suppliers"));
 const AdminCategories = lazy(() => import("./pages/admin/Categories"));
@@ -141,6 +142,15 @@ export default function AppRoutes() {
         element={
           <RequireAuth>
             <Chat />
+          </RequireAuth>
+        }
+      />
+
+      <Route
+        path="/agent-tasks"
+        element={
+          <RequireAuth>
+            <AgentTasks />
           </RequireAuth>
         }
       />
