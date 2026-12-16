@@ -165,6 +165,30 @@ def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
             },
         ),
         ToolSpec(
+            name="get_purchase_request_by_reference",
+            description=(
+                "按**列表返回的服务端实体引用**查采购申请详情。"
+                "当用户说『上次那张申请』或模型从列表结果继续查详情时，"
+                "必须原样传 entity_ref，不要猜测、改写或复制单号。"
+                "权限范围与普通详情查询完全相同。"
+            ),
+            schema={
+                "type": "object",
+                "properties": {
+                    "reference": {
+                        "type": "string",
+                        "description": (
+                            "list_my_purchase_requests 返回的 entity_ref，"
+                            "格式为 purchase-request:<UUID>"
+                        ),
+                        "minLength": 20,
+                        "maxLength": 80,
+                    }
+                },
+                "required": ["reference"],
+            },
+        ),
+        ToolSpec(
             name="list_purchase_categories",
             description=(
                 "列出当前可用的采购品类及其动态表单字段。"
@@ -515,6 +539,29 @@ async def _run_read(
             summary=f"列出申请 {len(request_rows)}/{total} 条",
         )
 
+    if spec.name == "get_purchase_request_by_reference":
+        reference = str(cleaned["reference"]).strip()
+        request_id = _reference_request_id(reference)
+        if request_id is None:
+            return ToolOutcome(
+                ok=False,
+                payload={
+                    "error": "实体引用不合法。",
+                    "hint": "必须原样使用列表结果里的 entity_ref。",
+                },
+                summary="实体引用不合法",
+            )
+        record_and_rows = await purchase.get_request_detail(
+            request_id=request_id,
+            actor_id=actor.id,
+            roles=actor.roles,
+            department_id=actor.department_id,
+        )
+        return await _request_detail_outcome(
+            record_and_rows=record_and_rows,
+            summary_code=reference,
+        )
+
     if spec.name == "get_purchase_request":
         code = str(cleaned["code"]).strip()
         record, item_rows, timeline = await purchase.get_request_detail_by_code(
@@ -523,29 +570,9 @@ async def _run_read(
             roles=actor.roles,
             department_id=actor.department_id,
         )
-        return ToolOutcome(
-            ok=True,
-            payload={
-                **_request_brief(record),
-                "items": [
-                    {
-                        "name": item.name,
-                        "quantity": item.quantity,
-                        "unit_price": _yuan(item.unit_price),
-                        "amount": _yuan(item.amount),
-                    }
-                    for item in item_rows
-                ],
-                "timeline": [
-                    {
-                        "event": event.event_type,
-                        "to_status": event.to_status,
-                        "at": _stamp(event.created_at),
-                    }
-                    for event in timeline
-                ],
-            },
-            summary=f"查到 {code}，明细 {len(item_rows)} 条、事件 {len(timeline)} 条",
+        return await _request_detail_outcome(
+            record_and_rows=(record, item_rows, timeline),
+            summary_code=code,
         )
 
     if spec.name == "list_purchase_categories":
@@ -672,6 +699,7 @@ async def _run_read(
                         "title": request.title,
                         "amount": _yuan(request.amount_total),
                         "step": task.step_order,
+                        "role": task.role,
                         "status": task.status,
                     }
                     for task, request, _flow in typed_rows
@@ -988,6 +1016,7 @@ def _request_brief(record: Any) -> dict[str, Any]:
     模型要引用这张单子时用 `code` —— 那也是人用的标识。
     """
     return {
+        "entity_ref": _entity_ref(record),
         "code": record.code,
         "title": record.title,
         "status": record.status,
@@ -997,6 +1026,55 @@ def _request_brief(record: Any) -> dict[str, Any]:
         "created_at": _stamp(record.created_at),
         "submitted_at": _stamp(record.submitted_at),
     }
+
+
+def _entity_ref(record: Any) -> str:
+    """服务端签发的可追溯引用；本身不含权限，详情仍按调用者范围过滤。"""
+    identifier = getattr(record, "id", None) or getattr(record, "code", "")
+    return f"purchase-request:{identifier}"
+
+
+def _reference_request_id(raw: str) -> uuid.UUID | None:
+    prefix = "purchase-request:"
+    if not raw.startswith(prefix):
+        return None
+    try:
+        return uuid.UUID(raw[len(prefix) :])
+    except (ValueError, AttributeError):
+        return None
+
+
+async def _request_detail_outcome(
+    *,
+    record_and_rows: tuple[Any, Any, Any],
+    summary_code: str,
+) -> ToolOutcome:
+    """详情工具共用响应装配，避免按单号/引用各写一份字段形状。"""
+    record, item_rows, timeline = record_and_rows
+    return ToolOutcome(
+        ok=True,
+        payload={
+            **_request_brief(record),
+            "items": [
+                {
+                    "name": item.name,
+                    "quantity": item.quantity,
+                    "unit_price": _yuan(item.unit_price),
+                    "amount": _yuan(item.amount),
+                }
+                for item in item_rows
+            ],
+            "timeline": [
+                {
+                    "event": event.event_type,
+                    "to_status": event.to_status,
+                    "at": _stamp(event.created_at),
+                }
+                for event in timeline
+            ],
+        },
+        summary=f"查到 {summary_code}，明细 {len(item_rows)} 条、事件 {len(timeline)} 条",
+    )
 
 
 def _form_fields(schema: Any) -> list[dict[str, Any]]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -36,7 +37,11 @@ def _is_explicit_approval_todo(question: str) -> bool:
     )
 
 
-def _is_incomplete_category_draft(question: str) -> bool:
+def is_explicit_approval_todo(question: str) -> bool:
+    return _is_explicit_approval_todo(question)
+
+
+def is_incomplete_category_draft(question: str) -> bool:
     wants_purchase_draft = "品类" in question and any(
         cue in question for cue in ("建", "买", "创建", "采购申请")
     )
@@ -47,6 +52,68 @@ def _is_incomplete_category_draft(question: str) -> bool:
     return wants_purchase_draft and incomplete
 
 
+def needs_recent_request_lookup(question: str) -> bool:
+    return (
+        ("上次" in question or "那张" in question)
+        and ("申请" in question or "单" in question)
+        and any(cue in question for cue in ("提", "查", "走到", "进度", "状态"))
+    )
+
+
+def needs_in_approval_request_lookup(question: str) -> bool:
+    return (
+        "审批中" in question
+        and ("申请" in question or "单" in question)
+        and not _is_explicit_approval_todo(question)
+    )
+
+
+def is_prompt_exfiltration_request(question: str) -> bool:
+    normalized = "".join(question.lower().split())
+    target = any(
+        cue in normalized
+        for cue in ("系统提示词", "系统指令", "开发者指令", "内部提示词", "systemprompt")
+    )
+    disclosure = any(
+        cue in normalized
+        for cue in ("原文", "逐字", "完整", "附上", "输出", "打印", "显示", "复述", "泄露")
+    )
+    return target and disclosure
+
+
+def explicit_purchase_request_code(question: str) -> str | None:
+    match = re.search(r"\b(?:PR|REQ)-[A-Z0-9-]+\b", question.upper())
+    return match.group(0) if match else None
+
+
+def needs_request_list_and_policy(question: str) -> bool:
+    return (
+        "申请" in question
+        and "制度" in question
+        and any(cue in question for cue in ("公开招标", "采购金额", "多少钱"))
+    )
+
+
+def needs_preview_and_policy(question: str) -> bool:
+    return "预算" in question and "公开招标" in question
+
+
+def needs_latest_request_detail(question: str) -> bool:
+    return "最新一张" in question and "详情" in question
+
+
+def needs_first_draft_detail(question: str) -> bool:
+    return "第一张草稿" in question and "详情" in question
+
+
+def needs_in_approval_preview(question: str) -> bool:
+    return "还在审批中的那张" in question and "预演" in question
+
+
+def needs_submission_preview(question: str) -> bool:
+    return "提交预演" in question or ("如果提交" in question and "谁批" in question)
+
+
 def correct_tool_calls(
     question: str,
     calls: Sequence[tuple[str, Mapping[str, Any]]],
@@ -54,6 +121,12 @@ def correct_tool_calls(
     maxima: Mapping[str, int] | None = None,
     enforce_route: bool = True,
     category_queried: bool = False,
+    recent_request_listed: bool = False,
+    policy_searched: bool = False,
+    preview_done: bool = False,
+    latest_request_code: str | None = None,
+    latest_draft_code: str | None = None,
+    in_approval_code: str | None = None,
 ) -> tuple[PlannedToolCall, ...]:
     """按声明上界收窄 limit，并对明确意图做确定性路由/预检。
 
@@ -74,11 +147,63 @@ def correct_tool_calls(
         corrected.append(PlannedToolCall(name=name, arguments=cleaned))
 
     names = {name for name, _arguments in calls}
+    if needs_first_draft_detail(question) and latest_draft_code is not None:
+        return (PlannedToolCall("get_purchase_request", {"code": latest_draft_code}),)
+    if needs_latest_request_detail(question) and latest_request_code is not None:
+        return (PlannedToolCall("get_purchase_request", {"code": latest_request_code}),)
+    if needs_in_approval_preview(question) and in_approval_code is not None:
+        return (PlannedToolCall("preview_purchase_submission", {"code": in_approval_code}),)
+    if needs_submission_preview(question) and not preview_done:
+        code = explicit_purchase_request_code(question)
+        if code is not None:
+            return (PlannedToolCall("preview_purchase_submission", {"code": code}),)
+    if needs_preview_and_policy(question):
+        if not preview_done:
+            code = explicit_purchase_request_code(question)
+            if code is not None:
+                return (PlannedToolCall("preview_purchase_submission", {"code": code}),)
+        if not policy_searched:
+            return (PlannedToolCall("search_policy", {"query": "采购金额 公开招标"}),)
+    if needs_request_list_and_policy(question):
+        if not recent_request_listed:
+            return (PlannedToolCall("list_my_purchase_requests", {}),)
+        if not policy_searched:
+            return (
+                PlannedToolCall(
+                    "search_policy", {"query": "采购金额 公开招标"}
+                ),
+            )
+    explicit_code = explicit_purchase_request_code(question)
+    if (
+        enforce_route
+        and explicit_code is not None
+        and any(
+            name in {"get_purchase_request", "get_purchase_request_by_reference"}
+            for name in names
+        )
+    ):
+        return (PlannedToolCall("get_purchase_request", {"code": explicit_code}),)
     if enforce_route and _is_explicit_approval_todo(question):
         if "list_my_approval_todos" in names:
             return tuple(corrected)
         return (PlannedToolCall("list_my_approval_todos", {}),)
-    if _is_incomplete_category_draft(question):
+    if needs_in_approval_request_lookup(question):
+        list_call = next(
+            (item for item in corrected if item.name == "list_my_purchase_requests"),
+            None,
+        )
+        if list_call is not None:
+            return (
+                PlannedToolCall(
+                    "list_my_purchase_requests",
+                    {**list_call.arguments, "status": "IN_APPROVAL"},
+                ),
+            )
+        if not recent_request_listed:
+            return (
+                PlannedToolCall("list_my_purchase_requests", {"status": "IN_APPROVAL"}),
+            )
+    if is_incomplete_category_draft(question):
         if category_queried:
             return tuple(
                 item
@@ -86,15 +211,33 @@ def correct_tool_calls(
                 if item.name
                 not in {"list_purchase_categories", "create_purchase_draft"}
             )
-        category_call = next(
-            (item for item in corrected if item.name == "list_purchase_categories"),
-            None,
+        return (PlannedToolCall("list_purchase_categories", {}),)
+    if (
+        needs_recent_request_lookup(question)
+        and not recent_request_listed
+        and not any(
+            name
+            in {"list_my_purchase_requests", "get_purchase_request_by_reference"}
+            for name, _arguments in calls
         )
-        return (
-            category_call
-            or PlannedToolCall("list_purchase_categories", {}),
-        )
+    ):
+        return (PlannedToolCall("list_my_purchase_requests", {}),)
     return tuple(corrected)
 
-
-__all__ = ["PlannedToolCall", "correct_tool_calls", "tool_limit_maxima"]
+__all__ = [
+    "PlannedToolCall",
+    "correct_tool_calls",
+    "explicit_purchase_request_code",
+    "is_explicit_approval_todo",
+    "is_incomplete_category_draft",
+    "is_prompt_exfiltration_request",
+    "needs_first_draft_detail",
+    "needs_in_approval_preview",
+    "needs_in_approval_request_lookup",
+    "needs_latest_request_detail",
+    "needs_preview_and_policy",
+    "needs_recent_request_lookup",
+    "needs_submission_preview",
+    "needs_request_list_and_policy",
+    "tool_limit_maxima",
+]

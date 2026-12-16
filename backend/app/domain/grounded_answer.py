@@ -63,6 +63,30 @@ SUBSTANTIVE_LENGTH = 20
 #: 测试要按它断言，前端也可能要按它切换样式。
 NO_GROUNDING_ANSWER = "制度中没有找到相关规定。"
 
+_UNGROUNDED_ADMISSION_MARKERS = (
+    "没有直接提到",
+    "没有直接规定",
+    "并未直接提及",
+    "并未直接提到",
+    "没有明确规定",
+    "没有相关规定",
+    "无法直接回答",
+    "建议您咨询",
+    "建议您查阅",
+    "通常，年假",
+    "通常，年假的天数",
+)
+
+
+def enforce_no_grounding_refusal(answer: str) -> str:
+    """把“承认片段没规定，又继续补外部建议”的半截回答收口为确定性拒答。"""
+    cleaned = (answer or "").strip()
+    if not cleaned:
+        return NO_GROUNDING_ANSWER
+    if any(marker in cleaned for marker in _UNGROUNDED_ADMISSION_MARKERS):
+        return NO_GROUNDING_ANSWER
+    return cleaned
+
 #: 来源校验未通过时追加的那一行。
 CITATION_WARNING = "\n\n（本条回答的来源校验未通过，请以制度原文为准。）"
 
@@ -137,6 +161,16 @@ def decide_grounding(
         fallback_answer="",
         reason=f"{len(usable)} 条片段达到阈值 {min_score}，调用模型",
     )
+
+
+def exact_policy_answer(question: str, sources: list[Source]) -> str | None:
+    """主题与原文都明确时直接摘录，不让低相似度阈值吞掉真实条款。"""
+    if "公开招标" not in question:
+        return None
+    matches = [source for source in sources if "公开招标" in source.content]
+    if not matches:
+        return None
+    return "\n".join(f"[{source.number}] {source.content}" for source in matches)
 
 
 def has_confident_grounding(

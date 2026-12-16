@@ -341,6 +341,12 @@ class ModelUsage:
 
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    #: 上游明确报告的缓存输入 token；拿不到是 `None`，不是 0。
+    cached_input_tokens: int | None = None
+    #: 调用方内的一次模型请求序号（从 1 开始；续跑重放不计新模型调用）。
+    request_seq: int | None = None
+    #: 本请求序号之前发生的重试次数；首试为 0，上游不报或无重试时也是 0。
+    retry_count: int = 0
     #: 模型自报的名字（可能与请求里的不同，例如带版本后缀）
     model: str | None = None
 

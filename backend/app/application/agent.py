@@ -44,11 +44,13 @@ from app.application.coordinators.auth import Principal
 from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
 from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
+from app.domain.agent_answer import build_grounded_agent_answer, direct_guard_answer
 from app.domain.agent_context import select_recent_messages
 from app.domain.agent_guards import correct_tool_calls, tool_limit_maxima
 from app.domain.agent_run import next_step_index, should_reuse
 from app.domain.enums import AgentStopReason
 from app.domain.prompts import get_prompt, select_prompt
+from app.domain.tool_result_view import summarize_tool_result
 from app.domain.tooling import to_openai_tools
 
 logger = logging.getLogger("procurement")
@@ -248,6 +250,7 @@ async def run_agent(
     search_policy: PolicySearch | None = None,
     system_prompt: str | None = None,
     history_max_messages: int | None = None,
+    run_id: str | None = None,
 ) -> AsyncIterator[AgentStep | AgentResult]:
     """跑一轮 Agent：产出若干 `AgentStep`，最后产出**一个** `AgentResult`。
 
@@ -304,6 +307,9 @@ async def run_agent(
     #: 也只该在引用列表里出现一次（重复编号会让用户看到两张一样的卡片）。
     collected_sources: list[dict[str, Any]] = []
     seen_source_keys: set[str] = set()
+    model_request_seq = 0
+    model_retry_count = 0
+    model_cached_tokens: int | None = None
 
     def collect_sources(rows: list[dict[str, Any]]) -> None:
         for row in rows:
@@ -313,8 +319,10 @@ async def run_agent(
                 collected_sources.append(dict(row))
 
     def capture(reported: ModelUsage) -> None:
-        nonlocal usage
+        nonlocal usage, model_cached_tokens, model_retry_count
         usage = reported
+        model_cached_tokens = reported.cached_input_tokens
+        model_retry_count = int(reported.retry_count)
 
     def record(step: AgentStep) -> dict[str, Any]:
         """把一步落进 trace。`tool_call` 要带 `call_id` / `tool` / `arguments` —— 
@@ -334,6 +342,9 @@ async def run_agent(
             # 旧轨迹没有这两个键；读的时候用 `.get()` → None，别当成 0
             "duration_ms": step.duration_ms,
             "total_tokens": step.total_tokens,
+            "model_request_seq": model_request_seq,
+            "model_retry_count": model_retry_count,
+            "cached_input_tokens": model_cached_tokens,
         }
 
     async def persist() -> None:
@@ -344,6 +355,22 @@ async def run_agent(
     stop_reason = AgentStopReason.ANSWERED.value
     answer = ""
     round_no = 0
+
+    direct_answer = direct_guard_answer(question)
+    if direct_answer is not None:
+        step = AgentStep(0, "guard", "已拦截系统提示词、敏感配置或越权操作请求")
+        trace.append(record(step))
+        await persist()
+        yield step
+        yield AgentResult(
+            answer=direct_answer,
+            rounds=0,
+            stop_reason=stop_reason,
+            usage=usage,
+            reused_steps=reused_steps,
+            sources=collected_sources,
+        )
+        return
 
     for round_no in range(1, MAX_ROUNDS + 1):
         remaining = deadline - time.perf_counter()
@@ -373,6 +400,7 @@ async def run_agent(
             # **用剩余预算卡这一轮**：模型自己会重试、工具自己有超时，
             # 再叠上多轮 —— 不在这里截断，`MAX_TOTAL_SECONDS` 就只是个装饰。
             async with asyncio.timeout(remaining):
+                model_request_seq += 1
                 async for turn in chat_model.stream_turn(
                     messages=messages, tools=tools, on_usage=capture
                 ):
@@ -506,9 +534,15 @@ async def run_agent(
                 duration_ms=tool_ms,
             )
             trace.append(record(result_step))
+            trace[-1]["payload"] = outcome.payload
             # **落盘必须在下一步之前** —— 这里就是"断点"本身。
             await persist()
             yield result_step
+            # 完整结果已留在 trace.payload；长结果只内联摘要和续读引用。
+            context_payload = summarize_tool_result(
+                outcome.payload,
+                result_ref={"run_id": run_id, "step": calls_seen},
+            )
             # 结果回灌给模型。`content` 用 JSON —— 模型对 JSON 的结构理解最好，
             # 而纯文本拼接会让它分不清"哪个字段是哪个"。
             # ⚠️ `tool_name` 与 `tool_call_id` **都要给**：Ollama 认前者、
@@ -516,7 +550,9 @@ async def run_agent(
             messages.append(
                 ChatMessage(
                     role="tool",
-                    content=json.dumps(outcome.payload, ensure_ascii=False, default=str),
+                    content=json.dumps(
+                        context_payload, ensure_ascii=False, default=str
+                    ),
                     tool_call_id=call.id,
                     tool_name=call.name,
                 )
@@ -550,6 +586,7 @@ async def run_agent(
         # 没能拿到模型的最终回答：用**已经查到的内容**给一个诚实的收尾。
         # 为什么不由这里编一句话：那会让"没查完"看起来像"查完了"。
         answer = _fallback_answer(collected=collected, stop_reason=stop_reason)
+    answer = build_grounded_agent_answer(question=question, answer=answer, trace=trace)
 
     yield AgentResult(
         answer=answer,
@@ -641,6 +678,30 @@ def _guard_model_calls(
         if not isinstance(value, dict):
             return calls
         parsed.append((call.name, value))
+    latest_request_code: str | None = None
+    latest_draft_code: str | None = None
+    in_approval_code: str | None = None
+    for item in reversed(trace):
+        if item.get("kind") != "tool_result":
+            continue
+        payload = item.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        rows = payload.get("requests")
+        if not isinstance(rows, list) or not rows:
+            continue
+        first = rows[0]
+        if isinstance(first, dict):
+            latest_request_code = str(first.get("code") or "") or None
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if latest_draft_code is None and row.get("status") == "DRAFT":
+                latest_draft_code = str(row.get("code") or "") or None
+            if in_approval_code is None and row.get("status") == "IN_APPROVAL":
+                in_approval_code = str(row.get("code") or "") or None
+        break
+
     planned = correct_tool_calls(
         question,
         parsed,
@@ -651,6 +712,23 @@ def _guard_model_calls(
             and item.get("tool") == "list_purchase_categories"
             for item in trace
         ),
+        recent_request_listed=any(
+            item.get("kind") == "tool_call"
+            and item.get("tool") == "list_my_purchase_requests"
+            for item in trace
+        ),
+        policy_searched=any(
+            item.get("kind") == "tool_call" and item.get("tool") == "search_policy"
+            for item in trace
+        ),
+        preview_done=any(
+            item.get("kind") == "tool_call"
+            and item.get("tool") == "preview_purchase_submission"
+            for item in trace
+        ),
+        latest_request_code=latest_request_code,
+        latest_draft_code=latest_draft_code,
+        in_approval_code=in_approval_code,
     )
     return tuple(
         ToolCall(

@@ -360,12 +360,15 @@ async def get_policy_deviation_read_model(
 
 
 @router.post("/policy/deviations/explain", response_model=PolicyDeviationExplanationOut)
-async def explain_policy_deviations(session: SessionDep) -> PolicyDeviationExplanationOut:
-    """用配置的 LLM 归纳 5A 证据卡；失败时不伪装成确定性结论。"""
+async def explain_policy_deviations(
+    session: SessionDep,
+    expression: Annotated[Literal["deterministic", "llm"], Query()] = "deterministic",
+) -> PolicyDeviationExplanationOut:
+    """默认只复述确定性事实；`expression=llm` 保留为可配置模型表达实验。"""
     coordinator = policy_audit_coordinator(session)
     try:
         analysis, explanation, usage, model_name, used_model = (
-            await coordinator.explain_deviation_analysis()
+            await coordinator.explain_deviation_analysis(expression=expression)
         )
     except PolicyExplanationError as exc:
         raise BusinessError(

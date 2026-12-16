@@ -21,7 +21,9 @@ from app.application.ports import (
 )
 from app.application.tools import agent_used_tools
 from app.database import SessionFactory
+from app.domain.agent_answer import direct_guard_answer
 from app.domain.agent_context import select_recent_messages
+from app.domain.agent_guards import needs_preview_and_policy, needs_request_list_and_policy
 from app.domain.enums import AgentStopReason
 from app.domain.grounded_answer import (
     NO_GROUNDING_ANSWER,
@@ -29,6 +31,7 @@ from app.domain.grounded_answer import (
     Source,
     build_user_prompt,
     decide_grounding,
+    exact_policy_answer,
     has_confident_grounding,
 )
 from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
@@ -122,10 +125,16 @@ class QAOpsMixin(KnowledgeOpsCore):
                 agent_stop_reason=stop_reason,
                 agent_run_id=str(run_id_used) if run_id_used else None,
                 reused_steps=reused_steps,
+                used_model_override=(
+                    False if direct_guard_answer(question) is not None else None
+                ),
             )
 
-        if not prepared["decision"].use_model:
-            answer = prepared["decision"].fallback_answer
+        exact_answer = exact_policy_answer(question, prepared["sources"])
+        if exact_answer is not None:
+            answer = exact_answer
+        elif not prepared["decision"].use_model:
+            answer = str(prepared["decision"].fallback_answer)
         else:
             chunks: list[str] = []
             async for piece in self._chat.stream(
@@ -142,6 +151,7 @@ class QAOpsMixin(KnowledgeOpsCore):
             answer=answer,
             model_ms=model_ms,
             usage=captured[-1] if captured else None,
+            used_model_override=False if exact_answer is not None else None,
         )
 
     async def _answer_from_policy(
@@ -205,6 +215,14 @@ class QAOpsMixin(KnowledgeOpsCore):
 
         （没有工具依赖时**一律不走 Agent**，这一条是回归探针"接缝⑦"钉住的。）
         """
+        if needs_preview_and_policy(str(prepared.get("question", ""))):
+            return True
+        if needs_request_list_and_policy(str(prepared.get("question", ""))):
+            return True
+        if exact_policy_answer(
+            str(prepared.get("question", "")), prepared.get("sources", [])
+        ):
+            return False
         if not (
             self._chat.supports_tools
             and self._purchase is not None
@@ -400,8 +418,11 @@ class QAOpsMixin(KnowledgeOpsCore):
                 yield event
             return
 
-        if not decision.use_model:
-            # **不调用模型**：直接给那句固定回答。文字不进模型、不进网络
+        exact_answer = exact_policy_answer(question, sources)
+        if exact_answer is not None:
+            yield "delta", {"text": exact_answer}
+            pieces.append(exact_answer)
+        elif not decision.use_model:
             yield "delta", {"text": decision.fallback_answer}
             pieces.append(decision.fallback_answer)
         else:
@@ -429,6 +450,7 @@ class QAOpsMixin(KnowledgeOpsCore):
             model_ms=model_ms,
             usage=usage,
             citation_checks=not smalltalk,
+            used_model_override=False if exact_answer is not None else None,
         )
         yield "done", {
             "message_id": result["message_id"],
@@ -446,6 +468,8 @@ class QAOpsMixin(KnowledgeOpsCore):
             "prompt_tokens": result["prompt_tokens"],
             "completion_tokens": result["completion_tokens"],
             "estimated_cost_micros": result["estimated_cost_micros"],
+            "used_model": result["used_model"],
+            "reason": result["reason"],
         }
 
     # ------------------------------------------------------------------ 内部
@@ -748,6 +772,10 @@ class QAOpsMixin(KnowledgeOpsCore):
             prompt_version=agent_prompt.version,
         ) as (this_run_id, resume_from, checkpoint, run_version):
             actual_run_id = this_run_id
+            if run_id is None:
+                resume_from = await self._followup_resume_trace(
+                    session_id=session.id, question=question
+                )
             # 短期记忆：同一会话里最近几轮（见 `_recent_history` 的说明）
             history = await self._recent_history(session_id=session.id)
             if agent_prompt.version == "v4":
@@ -769,6 +797,7 @@ class QAOpsMixin(KnowledgeOpsCore):
                 on_step=checkpoint,
                 search_policy=searcher,
                 system_prompt=agent_prompt.text,
+                run_id=str(this_run_id),
             ):
                 if isinstance(item, AgentStep):
                     steps.append(
@@ -825,7 +854,8 @@ class QAOpsMixin(KnowledgeOpsCore):
         # 而 `_finish` 按"模型是否真的被调用"算 —— 一个没调工具的回答会让两者说法相反，
         # 页面于是不显示「未调用模型」徽标、回答却又是本地兜底的原话。
         # 退回确定性路径之后，两条路都不再调用模型，`meta` 与落库结果一致。
-        if not agent_used_tools(steps):
+        # 提示词窃取已由前置守卫拒答，不能被制度回落覆盖。
+        if not agent_used_tools(steps) and direct_guard_answer(question) is None:
             # ============================ M12++：**弱依据**要落回制度问答，而不是一句拒答 ============================
             # 三档判据（见 `_should_use_agent`）会把"依据不够硬"的问题先交给 Agent 试。
             # 而 Agent**没有查制度的工具**，所以一个工具都没调是**正常结果** ——
@@ -944,6 +974,9 @@ class QAOpsMixin(KnowledgeOpsCore):
             agent_steps=steps,
             agent_stop_reason=stop_reason,
             agent_run_id=str(actual_run_id) if actual_run_id else None,
+            used_model_override=(
+                False if direct_guard_answer(question) is not None else None
+            ),
         )
         yield "done", self._done_payload(
             result,

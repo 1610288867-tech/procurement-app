@@ -37,10 +37,10 @@ def test_v2_differs_and_tightens_citation_format() -> None:
     assert v1.sha256 != v2.sha256
 
 
-def test_default_is_v1_for_both_prompts() -> None:
-    assert DEFAULT_PROMPT_VERSIONS == {"grounded_answer": "v1", "agent": "v1"}
-    assert select_prompt("grounded_answer").version == "v1"
-    assert select_prompt("agent").version == "v1"
+def test_grounded_answer_defaults_to_v3_and_agent_to_v3() -> None:
+    assert DEFAULT_PROMPT_VERSIONS == {"grounded_answer": "v3", "agent": "v3"}
+    assert select_prompt("grounded_answer").version == "v3"
+    assert select_prompt("agent").version == "v3"
 
 
 def test_agent_v3_is_registered_but_not_default_yet() -> None:
@@ -50,7 +50,7 @@ def test_agent_v3_is_registered_but_not_default_yet() -> None:
     assert "list_purchase_categories" in v3.text
     assert "preview_purchase_submission" in v3.text
     assert "不得声称已创建、已提交或已付款" in v3.text
-    assert DEFAULT_PROMPT_VERSIONS["agent"] == "v1"
+    assert DEFAULT_PROMPT_VERSIONS["agent"] == "v3"
 
 
 def test_override_switches_both_prompts_and_resets() -> None:
@@ -60,8 +60,8 @@ def test_override_switches_both_prompts_and_resets() -> None:
         assert select_prompt("agent").version == "v2"
     finally:
         reset_prompt_version(token)
-    assert select_prompt("grounded_answer").version == "v1"
-    assert select_prompt("agent").version == "v1"
+    assert select_prompt("grounded_answer").version == "v3"
+    assert select_prompt("agent").version == "v3"
 
 
 def test_unknown_prompt_or_version_is_rejected() -> None:

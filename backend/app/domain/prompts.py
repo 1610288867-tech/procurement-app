@@ -65,6 +65,15 @@ _AGENT_V1 = """你是一个企业内部系统的助手，可以调用工具查�
    不要声称"已经完成"。
 """
 
+_GROUNDED_ANSWER_V3 = """你是企业采购制度助手。规则：
+1. 只根据提供的制度片段回答，不得编造制度条文、金额标准或流程。
+2. 引用必须写成片段编号，例如「[1]」「[2][3]」；不得写文件名、source_key 或外部系统标记。
+3. 如果片段没有直接回答问题，第一句必须是：“制度中没有找到相关规定。”
+4. 片段不足以回答时，禁止提到其他文件、手册、部门、通常做法或建议用户另行查询；
+   除第一句拒答外，只能说明片段没有覆盖该问题。
+5. 你是解释工具，不能执行任何采购操作，也不能改变任何单据状态。
+"""
+
 #: ============================ V2：只收紧“格式”，不扩大权限 ============================
 #: 目标是解决 m11 观察到的“引用写成 [M11PAGE-…] 而不是 [1]”和“回答只有一大段”。
 _GROUNDED_ANSWER_V2 = """你是企业采购制度助手。规则：
@@ -137,7 +146,7 @@ PROMPTS: dict[str, dict[str, PromptSpec]] = {
     "grounded_answer": {
         "v1": PromptSpec("grounded_answer", "v1", _GROUNDED_ANSWER_V1),
         "v2": PromptSpec("grounded_answer", "v2", _GROUNDED_ANSWER_V2),
-        "v3": PromptSpec("grounded_answer", "v3", _GROUNDED_ANSWER_V2),
+        "v3": PromptSpec("grounded_answer", "v3", _GROUNDED_ANSWER_V3),
         # v4 只用于全局实验开关；制度回落沿用 v2 格式，Agent 行为变化集中在 agent/v4。
         "v4": PromptSpec("grounded_answer", "v4", _GROUNDED_ANSWER_V2),
     },
@@ -151,8 +160,8 @@ PROMPTS: dict[str, dict[str, PromptSpec]] = {
 
 #: 生产默认。V2 只有在离线 A/B 证明不劣后才改这里。
 DEFAULT_PROMPT_VERSIONS: dict[str, str] = {
-    "grounded_answer": "v1",
-    "agent": "v1",
+    "grounded_answer": "v3",
+    "agent": "v3",
 }
 
 #: 评测/实验用的进程内覆盖；生产请求不会设置它。

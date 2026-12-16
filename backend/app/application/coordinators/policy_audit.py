@@ -57,6 +57,7 @@ from app.domain.policy_analysis import (
     PolicyDecisionFact,
     PolicyDeviationAnalysis,
     PolicyDeviationFact,
+    build_deterministic_policy_explanation,
     build_policy_deviation_analysis,
 )
 from app.domain.policy_explanation import (
@@ -439,9 +440,19 @@ class PolicyAuditCoordinator:
 
     async def explain_deviation_analysis(
         self,
+        *,
+        expression: str = "deterministic",
     ) -> tuple[PolicyDeviationAnalysis, PolicyExplanation, dict[str, Any], str, bool]:
-        """用模型归纳证据卡；事实仍以确定性分析为唯一来源。"""
+        """默认输出确定性事实摘要；`llm` 是可选表达层实验。"""
         analysis = await self.deviation_analysis()
+        if expression != "llm":
+            return (
+                analysis,
+                build_deterministic_policy_explanation(analysis),
+                {},
+                "deterministic-policy-facts",
+                False,
+            )
         if self._chat_model is None:
             raise BusinessError(
                 "偏差解释模型未配置；请先配置 OpenAI 兼容对话模型。",

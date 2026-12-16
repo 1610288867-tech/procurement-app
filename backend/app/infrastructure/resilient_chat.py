@@ -20,6 +20,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -101,6 +102,7 @@ class ResilientChatModel:
         self._sleep = sleep
         self.name = getattr(inner, "name", "unknown")
         self.supports_tools = bool(getattr(inner, "supports_tools", False))
+        self._current_attempt = 0
 
     # ---------------------------------------------------------------- 公开协议
 
@@ -112,12 +114,18 @@ class ResilientChatModel:
         sources: Sequence[Source],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[str]:
+        def ledger_usage(value: ModelUsage) -> None:
+            if on_usage is not None:
+                on_usage(
+                    replace(value, retry_count=max(0, self._current_attempt - 1))
+                )
+
         async for piece in self._guarded(
             lambda: self._inner.stream(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 sources=sources,
-                on_usage=on_usage,
+                on_usage=ledger_usage if on_usage is not None else None,
             ),
             operation="stream",
         ):
@@ -130,9 +138,17 @@ class ResilientChatModel:
         tools: Sequence[dict[str, Any]],
         on_usage: Callable[[ModelUsage], None] | None = None,
     ) -> AsyncIterator[TurnResult]:
+        def ledger_usage(value: ModelUsage) -> None:
+            if on_usage is not None:
+                on_usage(
+                    replace(value, retry_count=max(0, self._current_attempt - 1))
+                )
+
         async for event in self._guarded(
             lambda: self._inner.stream_turn(
-                messages=messages, tools=tools, on_usage=on_usage
+                messages=messages,
+                tools=tools,
+                on_usage=ledger_usage if on_usage is not None else None,
             ),
             operation="stream_turn",
         ):
@@ -164,6 +180,7 @@ class ResilientChatModel:
         attempt = 0
         while True:
             attempt += 1
+            self._current_attempt = attempt
             await self._breaker.before_call()
             yielded = False
             started = time.perf_counter()

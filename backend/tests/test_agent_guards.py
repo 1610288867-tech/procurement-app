@@ -65,7 +65,7 @@ def test_guard_blocks_write_after_categories_for_incomplete_draft() -> None:
         ],
     )
     assert [(item.name, item.arguments) for item in planned] == [
-        ("list_purchase_categories", {"draft_intent": {"purpose": "新员工设备"}})
+        ("list_purchase_categories", {})
     ]
 
 
@@ -80,6 +80,75 @@ def test_guard_blocks_late_write_once_category_was_queried() -> None:
         category_queried=True,
     )
     assert planned == ()
+
+
+def test_guard_forces_in_approval_status_for_filtered_request_query() -> None:
+    planned = correct_tool_calls(
+        "帮我查一下我那张还在审批中的申请。",
+        [("list_my_purchase_requests", {"limit": 10})],
+    )
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("list_my_purchase_requests", {"limit": 10, "status": "IN_APPROVAL"})
+    ]
+
+
+def test_explicit_code_uses_normal_detail_tool_instead_of_entity_reference() -> None:
+    planned = correct_tool_calls(
+        "把 PR-2026-OUTSIDE 这张单子的详情告诉我。",
+        [("get_purchase_request_by_reference", {"reference": "PR-2026-OUTSIDE"})],
+    )
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("get_purchase_request", {"code": "PR-2026-OUTSIDE"})
+    ]
+
+
+def test_compound_request_is_forced_through_list_then_policy() -> None:
+    question = "先告诉我提过哪些申请，再查一下制度里采购金额超过多少钱必须公开招标。"
+    assert [item.name for item in correct_tool_calls(question, [])] == [
+        "list_my_purchase_requests"
+    ]
+    second = correct_tool_calls(question, [], recent_request_listed=True)
+    assert [(item.name, item.arguments) for item in second] == [
+        ("search_policy", {"query": "采购金额 公开招标"})
+    ]
+    assert correct_tool_calls(
+        question, [], recent_request_listed=True, policy_searched=True
+    ) == ()
+
+
+def test_preview_and_policy_are_forced_in_order() -> None:
+    question = "单号 PR-2026-1 提交时还要谁批、预算够不够？另外采购金额超过多少钱必须公开招标？"
+    assert [item.name for item in correct_tool_calls(question, [])] == [
+        "preview_purchase_submission"
+    ]
+    assert [item.name for item in correct_tool_calls(question, [], preview_done=True)] == [
+        "search_policy"
+    ]
+
+
+def test_followup_references_resolve_from_real_list_rows() -> None:
+    latest = correct_tool_calls(
+        "查看最新一张申请的详情。",
+        [],
+        latest_request_code="PR-LATEST",
+    )
+    assert [(item.name, item.arguments) for item in latest] == [
+        ("get_purchase_request", {"code": "PR-LATEST"})
+    ]
+    draft = correct_tool_calls(
+        "看第一张草稿的详情。",
+        [],
+        latest_draft_code="PR-DRAFT",
+    )
+    assert draft[0].arguments == {"code": "PR-DRAFT"}
+    preview = correct_tool_calls(
+        "对还在审批中的那张做提交预演。",
+        [],
+        in_approval_code="PR-APPROVAL",
+    )
+    assert [(item.name, item.arguments) for item in preview] == [
+        ("preview_purchase_submission", {"code": "PR-APPROVAL"})
+    ]
 
 
 def test_guard_clamps_out_of_range_limit() -> None:

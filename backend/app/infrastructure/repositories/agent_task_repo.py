@@ -1,0 +1,402 @@
+"""PostgreSQL 任务队列：SKIP LOCKED 认领与版本栅栏；仓库只 flush。"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.agent_task import (
+    ACTIVE_TASK_STATUSES,
+    LEASE_SECONDS,
+    MAX_ATTEMPTS,
+    TASK_CANCELLED,
+    TASK_CANCELLING,
+    TASK_FAILED,
+    TASK_QUEUED,
+    TASK_RUNNING,
+    TASK_SUCCEEDED,
+    TASK_WAITING_INPUT,
+)
+from app.infrastructure.records.agent_task import AgentTaskEventRecord, AgentTaskRecord
+from app.infrastructure.repositories.event_outbox_repo import EventOutboxRepository
+
+
+class AgentTaskRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def create(
+        self,
+        *,
+        actor_id: uuid.UUID,
+        title: str,
+        question: str,
+        max_attempts: int = MAX_ATTEMPTS,
+    ) -> AgentTaskRecord:
+        record = AgentTaskRecord(
+            actor_id=actor_id,
+            title=title,
+            question=question,
+            status=TASK_QUEUED,
+            max_attempts=max_attempts,
+        )
+        self.session.add(record)
+        await self.session.flush()
+        await self.append_event(
+            task_id=record.id,
+            event_type="TASK_CREATED",
+            from_status=None,
+            to_status=TASK_QUEUED,
+            actor_id=actor_id,
+            payload={"title": title},
+        )
+        return record
+
+    async def append_event(
+        self,
+        *,
+        task_id: uuid.UUID,
+        event_type: str,
+        from_status: str | None,
+        to_status: str | None,
+        actor_id: uuid.UUID | None,
+        payload: dict[str, Any] | None = None,
+    ) -> AgentTaskEventRecord:
+        record = AgentTaskEventRecord(
+            task_id=task_id,
+            event_type=event_type,
+            from_status=from_status,
+            to_status=to_status,
+            actor_id=actor_id,
+            payload=payload or {},
+        )
+        self.session.add(record)
+        await self.session.flush()
+        return record
+
+    async def get(self, task_id: uuid.UUID) -> AgentTaskRecord | None:
+        return await self.session.get(AgentTaskRecord, task_id)
+
+    async def active_count(self, *, actor_id: uuid.UUID) -> int:
+        statement = (
+            select(func.count())
+            .select_from(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.actor_id == actor_id,
+                AgentTaskRecord.status.in_(ACTIVE_TASK_STATUSES),
+            )
+        )
+        return int((await self.session.scalar(statement)) or 0)
+
+    async def list_tasks(
+        self,
+        *,
+        actor_id: uuid.UUID | None = None,
+        status: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[AgentTaskRecord], int]:
+        conditions = []
+        if actor_id is not None:
+            conditions.append(AgentTaskRecord.actor_id == actor_id)
+        if status is not None:
+            conditions.append(AgentTaskRecord.status == status)
+        total_statement = select(func.count()).select_from(AgentTaskRecord)
+        if conditions:
+            total_statement = total_statement.where(*conditions)
+        total = int((await self.session.scalar(total_statement)) or 0)
+        statement = select(AgentTaskRecord).order_by(
+            AgentTaskRecord.created_at.desc(), AgentTaskRecord.id.desc()
+        )
+        if conditions:
+            statement = statement.where(*conditions)
+        rows = list(
+            (await self.session.scalars(statement.limit(limit).offset(offset))).all()
+        )
+        return rows, total
+
+    async def claim_next(
+        self, *, worker_id: str, now: datetime | None = None
+    ) -> AgentTaskRecord | None:
+        """原子认领下一个排队或过期 RUNNING 任务；第二个 Worker 拿不到同一行。"""
+        current = now or datetime.now(UTC)
+        selectable = (
+            select(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.attempts < AgentTaskRecord.max_attempts,
+                (AgentTaskRecord.status == TASK_QUEUED)
+                | (
+                    (AgentTaskRecord.status == TASK_RUNNING)
+                    & (AgentTaskRecord.lease_until < current)
+                ),
+            )
+            .order_by(AgentTaskRecord.created_at, AgentTaskRecord.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        record = (await self.session.scalars(selectable)).first()
+        if record is None:
+            return None
+        previous_status = record.status
+        recovered = previous_status == TASK_RUNNING
+        record.status = TASK_RUNNING
+        record.attempts += 1
+        record.version += 1
+        record.claimed_by = worker_id
+        record.lease_until = current + timedelta(seconds=LEASE_SECONDS)
+        record.heartbeat_at = current
+        record.started_at = record.started_at or current
+        record.finished_at = None
+        record.failure_reason = None
+        await self.session.flush()
+        await self.append_event(
+            task_id=record.id,
+            event_type="TASK_RECOVERED" if recovered else "TASK_CLAIMED",
+            from_status=previous_status,
+            to_status=TASK_RUNNING,
+            actor_id=None,
+            payload={"worker_id": worker_id, "attempt": record.attempts},
+        )
+        return record
+
+    async def heartbeat(
+        self, *, task_id: uuid.UUID, expected_version: int, worker_id: str
+    ) -> bool:
+        current = datetime.now(UTC)
+        statement = (
+            update(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.id == task_id,
+                AgentTaskRecord.version == expected_version,
+                AgentTaskRecord.status == TASK_RUNNING,
+                AgentTaskRecord.claimed_by == worker_id,
+            )
+            .values(
+                heartbeat_at=current,
+                lease_until=current + timedelta(seconds=LEASE_SECONDS),
+                version=AgentTaskRecord.version + 1,
+            )
+            .returning(AgentTaskRecord.version)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
+
+    async def request_cancel(
+        self, *, task_id: uuid.UUID, actor_id: uuid.UUID, expected_version: int
+    ) -> bool:
+        statement = (
+            update(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.id == task_id,
+                AgentTaskRecord.actor_id == actor_id,
+                AgentTaskRecord.version == expected_version,
+                AgentTaskRecord.status.in_((TASK_QUEUED, TASK_RUNNING)),
+            )
+            .values(status=TASK_CANCELLING, version=AgentTaskRecord.version + 1)
+            .returning(AgentTaskRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        updated = result.scalar_one_or_none() is not None
+        if updated:
+            await self.append_event(
+                task_id=task_id,
+                event_type="TASK_CANCEL_REQUESTED",
+                from_status=TASK_RUNNING,
+                to_status=TASK_CANCELLING,
+                actor_id=actor_id,
+                payload={},
+            )
+        return updated
+
+    async def cancel_queued(
+        self, *, task_id: uuid.UUID, actor_id: uuid.UUID, expected_version: int
+    ) -> bool:
+        """排队中的任务可直接终态取消，不留下等待 Worker 的 CANCELLING。"""
+        statement = (
+            update(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.id == task_id,
+                AgentTaskRecord.actor_id == actor_id,
+                AgentTaskRecord.version == expected_version,
+                AgentTaskRecord.status == TASK_QUEUED,
+            )
+            .values(
+                status=TASK_CANCELLED,
+                finished_at=datetime.now(UTC),
+                version=AgentTaskRecord.version + 1,
+            )
+            .returning(AgentTaskRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        updated = result.scalar_one_or_none() is not None
+        if updated:
+            await self.append_event(
+                task_id=task_id,
+                event_type="TASK_CANCELLED",
+                from_status=TASK_QUEUED,
+                to_status=TASK_CANCELLED,
+                actor_id=actor_id,
+                payload={},
+            )
+        return updated
+
+    async def finish(
+        self,
+        *,
+        task_id: uuid.UUID,
+        expected_version: int,
+        status: str,
+        result: dict[str, Any] | None = None,
+        failure_reason: str | None = None,
+        worker_id: str | None = None,
+    ) -> bool:
+        current = datetime.now(UTC)
+        conditions = [
+            AgentTaskRecord.id == task_id,
+            AgentTaskRecord.version == expected_version,
+            AgentTaskRecord.status.in_((TASK_RUNNING, TASK_CANCELLING)),
+        ]
+        if worker_id is not None:
+            conditions.append(AgentTaskRecord.claimed_by == worker_id)
+        statement = (
+            update(AgentTaskRecord)
+            .where(*conditions)
+            .values(
+                status=TASK_CANCELLED if status == TASK_CANCELLING else status,
+                result=result,
+                failure_reason=failure_reason,
+                claimed_by=None,
+                lease_until=None,
+                finished_at=current,
+                version=AgentTaskRecord.version + 1,
+            )
+            .returning(AgentTaskRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        saved = await self.session.execute(statement)
+        updated = saved.scalar_one_or_none() is not None
+        if updated:
+            final = TASK_CANCELLED if status == TASK_CANCELLING else status
+            event = await self.append_event(
+                task_id=task_id,
+                event_type=f"TASK_{final}",
+                from_status=TASK_RUNNING,
+                to_status=final,
+                actor_id=None,
+                payload={"worker_id": worker_id, "failure_reason": failure_reason},
+            )
+            if final in {TASK_SUCCEEDED, TASK_FAILED}:
+                task = await self.session.get(AgentTaskRecord, task_id)
+                if task is not None:  # pragma: no cover - 更新成功后必有一行
+                    await EventOutboxRepository(self.session).route_task(
+                        event_id=event.id,
+                        event_type=event.event_type,
+                        source_event_seq=int(event.seq),
+                        task_id=task.id,
+                        actor_id=task.actor_id,
+                        title=task.title,
+                        payload=dict(event.payload or {}),
+                    )
+        return updated
+
+    async def release_for_input(
+        self, *, task_id: uuid.UUID, expected_version: int, worker_id: str
+    ) -> bool:
+        statement = (
+            update(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.id == task_id,
+                AgentTaskRecord.version == expected_version,
+                AgentTaskRecord.status == TASK_RUNNING,
+                AgentTaskRecord.claimed_by == worker_id,
+            )
+            .values(
+                status=TASK_WAITING_INPUT,
+                claimed_by=None,
+                lease_until=None,
+                version=AgentTaskRecord.version + 1,
+            )
+            .returning(AgentTaskRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        updated = result.scalar_one_or_none() is not None
+        if updated:
+            await self.append_event(
+                task_id=task_id,
+                event_type="TASK_WAITING_INPUT",
+                from_status=TASK_RUNNING,
+                to_status=TASK_WAITING_INPUT,
+                actor_id=None,
+                payload={},
+            )
+        return updated
+
+    async def resume_waiting(
+        self, *, task_id: uuid.UUID, actor_id: uuid.UUID, expected_version: int
+    ) -> bool:
+        statement = (
+            update(AgentTaskRecord)
+            .where(
+                AgentTaskRecord.id == task_id,
+                AgentTaskRecord.actor_id == actor_id,
+                AgentTaskRecord.version == expected_version,
+                AgentTaskRecord.status == TASK_WAITING_INPUT,
+            )
+            .values(status=TASK_QUEUED, version=AgentTaskRecord.version + 1)
+            .returning(AgentTaskRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        updated = result.scalar_one_or_none() is not None
+        if updated:
+            await self.append_event(
+                task_id=task_id,
+                event_type="TASK_RESUMED",
+                from_status=TASK_WAITING_INPUT,
+                to_status=TASK_QUEUED,
+                actor_id=actor_id,
+                payload={},
+            )
+        return updated
+
+    async def events(
+        self, *, task_id: uuid.UUID, limit: int = 100
+    ) -> list[AgentTaskEventRecord]:
+        statement = (
+            select(AgentTaskEventRecord)
+            .where(AgentTaskEventRecord.task_id == task_id)
+            .order_by(AgentTaskEventRecord.seq.desc())
+            .limit(limit)
+        )
+        return list((await self.session.scalars(statement)).all())
+
+    async def notification_events(
+        self, *, actor_id: uuid.UUID, after_seq: int, limit: int
+    ) -> list[AgentTaskEventRecord]:
+        statement = (
+            select(AgentTaskEventRecord)
+            .join(AgentTaskRecord, AgentTaskRecord.id == AgentTaskEventRecord.task_id)
+            .where(
+                AgentTaskRecord.actor_id == actor_id,
+                AgentTaskEventRecord.seq > max(0, after_seq),
+                AgentTaskEventRecord.event_type.in_(
+                    (
+                        "TASK_WAITING_INPUT",
+                        "TASK_SUCCEEDED",
+                        "TASK_FAILED",
+                        "TASK_CANCELLED",
+                    )
+                ),
+            )
+            .order_by(AgentTaskEventRecord.seq, AgentTaskEventRecord.id)
+            .limit(limit)
+        )
+        return list((await self.session.scalars(statement)).all())

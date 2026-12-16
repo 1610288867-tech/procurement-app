@@ -99,6 +99,39 @@ class _Approval:
     pass
 
 
+class _ReferencePurchase:
+    def __init__(self) -> None:
+        self.request_id = uuid.uuid4()
+        self.seen_request_id: uuid.UUID | None = None
+
+    async def list_requests(self, **_: object):
+        record = SimpleNamespace(
+            id=self.request_id,
+            code="PR-2026-0001",
+            title="买电脑",
+            status="DRAFT",
+            amount_total=1_000,
+            urgency="NORMAL",
+            created_at=None,
+            submitted_at=None,
+        )
+        return [record], 1
+
+    async def get_request_detail(self, **kwargs):
+        self.seen_request_id = kwargs["request_id"]
+        record = SimpleNamespace(
+            id=self.request_id,
+            code="PR-2026-0001",
+            title="买电脑",
+            status="DRAFT",
+            amount_total=1_000,
+            urgency="NORMAL",
+            created_at=None,
+            submitted_at=None,
+        )
+        return record, [], []
+
+
 def _actor() -> Principal:
     return Principal(
         id=uuid.uuid4(),
@@ -162,6 +195,43 @@ async def test_category_tool_reports_deterministic_draft_readiness() -> None:
     assert readiness["allow_create"] is False
     assert "quantity" in readiness["missing_fields"]
     assert "unit_price" in readiness["missing_fields"]
+
+
+async def test_request_list_issues_reference_and_reference_tool_resolves_it() -> None:
+    purchase = _ReferencePurchase()
+    listed = await run_tool(
+        name="list_my_purchase_requests",
+        arguments={"limit": 1},
+        specs=tool_specs(),
+        actor=_actor(),
+        purchase=purchase,
+        approval=_Approval(),
+    )
+    reference = listed.payload["requests"][0]["entity_ref"]
+    assert reference == f"purchase-request:{purchase.request_id}"
+
+    detail = await run_tool(
+        name="get_purchase_request_by_reference",
+        arguments={"reference": reference},
+        specs=tool_specs(),
+        actor=_actor(),
+        purchase=purchase,
+        approval=_Approval(),
+    )
+    assert detail.ok is True
+    assert detail.payload["code"] == "PR-2026-0001"
+    assert purchase.seen_request_id == purchase.request_id
+
+    invalid = await run_tool(
+        name="get_purchase_request_by_reference",
+        arguments={"reference": "purchase-request:not-a-uuid"},
+        specs=tool_specs(),
+        actor=_actor(),
+        purchase=purchase,
+        approval=_Approval(),
+    )
+    assert invalid.ok is False
+    assert "实体引用不合法" in invalid.payload["error"]
 
 
 async def test_submission_preview_tool_uses_existing_preview_and_hides_ids() -> None:

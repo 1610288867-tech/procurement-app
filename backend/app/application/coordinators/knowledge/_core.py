@@ -6,11 +6,17 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from app.application.coordinators.approval import ApprovalCoordinator
 from app.application.coordinators.purchase import PurchaseCoordinator
+from app.domain.agent_guards import (
+    needs_first_draft_detail,
+    needs_in_approval_preview,
+    needs_latest_request_detail,
+)
 from app.infrastructure.repositories.agent_run_repo import AgentRunRepository
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
 
@@ -57,6 +63,26 @@ class KnowledgeOpsCore:
     _finish: Callable[..., Any]
     _record_failure: Callable[..., Any]
     handle_draft_guidance: Callable[..., Any]
+
+    async def _followup_resume_trace(
+        self, *, session_id: uuid.UUID, question: str
+    ) -> list[dict[str, Any]]:
+        if not (
+            needs_latest_request_detail(question)
+            or needs_first_draft_detail(question)
+            or needs_in_approval_preview(question)
+        ):
+            return []
+        for run in await self._run_repo.recent_for_session(session_id=session_id):
+            trace = list(run.trace or [])
+            if any(
+                item.get("kind") == "tool_result"
+                and isinstance(item.get("payload"), dict)
+                and isinstance(item["payload"].get("requests"), list)
+                for item in trace
+            ):
+                return trace
+        return []
 
 
 if TYPE_CHECKING:

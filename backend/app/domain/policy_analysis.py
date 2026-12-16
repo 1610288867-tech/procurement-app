@@ -17,6 +17,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from app.domain.policy_explanation import PolicyExplanation
+
 LIMITATION_MISSING_DECISION: Final[str] = "MISSING_DECISION_RECORD"
 LIMITATION_UNANCHORED: Final[str] = "UNANCHORED_REQUESTS"
 LIMITATION_UNKNOWN_ANCHOR: Final[str] = "UNKNOWN_ANCHOR_PAIRS"
@@ -209,6 +211,44 @@ def build_policy_deviation_analysis(
     )
 
 
+def build_deterministic_policy_explanation(
+    analysis: PolicyDeviationAnalysis,
+) -> PolicyExplanation:
+    """只复述证据卡已有字段；不调用模型，也不新增数字、单号或角色。"""
+    codes = [finding.request_code for finding in analysis.findings]
+    code_clause = "、".join(codes) if codes else "无偏差单据"
+    alert_findings = [
+        finding for finding in analysis.findings if finding.level == "ALERT"
+    ]
+    info_findings = [
+        finding for finding in analysis.findings if finding.level == "INFO"
+    ]
+
+    impact_parts = [f"缺级告警 {len(alert_findings)} 条"]
+    if alert_findings:
+        impact_parts.append(
+            "涉及 " + "、".join(finding.request_code for finding in alert_findings)
+        )
+    impact_parts.append(f"多级记录 {len(info_findings)} 条")
+    if info_findings:
+        impact_parts.append(
+            "涉及 " + "、".join(finding.request_code for finding in info_findings)
+        )
+
+    recommendations = list(
+        dict.fromkeys(finding.recommendation for finding in analysis.findings)
+    )
+    if not recommendations:
+        recommendations.append("当前没有偏差单据；继续按现有审批记录复核。")
+
+    return PolicyExplanation(
+        summary=f"{analysis.headline}；单据：{code_clause}。",
+        impact="；".join(impact_parts) + "。",
+        recommendations=tuple(recommendations),
+        limitations=tuple(analysis.limitations),
+    )
+
+
 __all__ = [
     "LIMITATION_MISSING_DECISION",
     "LIMITATION_UNANCHORED",
@@ -219,6 +259,7 @@ __all__ = [
     "PolicyDeviationAnalysis",
     "PolicyDeviationFact",
     "PolicyDeviationFinding",
+    "build_deterministic_policy_explanation",
     "RECOMMENDATION_EXTRA_ROLE",
     "RECOMMENDATION_MISSING_ROLE",
     "build_policy_deviation_analysis",

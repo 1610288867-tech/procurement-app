@@ -310,7 +310,7 @@ async def test_preview_reports_empty_items_without_writes(
     assert body["issues"][0]["code"] == "NOT_SUBMITTABLE"
 
 
-async def test_preview_permissions_and_non_draft(
+async def test_preview_permissions_and_in_approval_readback(
     world: dict, fixture: Fixture, user_factory: UserFactory
 ) -> None:
     client = world["client"]
@@ -335,9 +335,18 @@ async def test_preview_permissions_and_non_draft(
         headers={"Idempotency-Key": uuid.uuid4().hex},
     )
     assert submitted.status_code == 200
-    assert (
-        await client.get(f"/api/v1/requests/{draft['id']}/submission-preview")
-    ).status_code == 409
+    readback = await client.get(f"/api/v1/requests/{draft['id']}/submission-preview")
+    assert readback.status_code == 200, readback.text
+    body = readback.json()
+    assert body["can_submit"] is False
+    assert body["approval_steps"][0]["role"] == "DEPT_MANAGER"
+    assert body["issues"] == [
+        {
+            "area": "REQUEST",
+            "code": "ALREADY_IN_APPROVAL",
+            "message": "申请已提交，当前仅只读回看审批计划，不能再次提交。",
+        }
+    ]
     fixture.requests.append(uuid.UUID(draft["id"]))
 
 

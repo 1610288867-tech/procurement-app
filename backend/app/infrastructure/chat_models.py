@@ -309,9 +309,12 @@ def _parse_usage_line(line: str) -> ModelUsage | None:
     def as_int(value: Any) -> int | None:
         return value if isinstance(value, int) and not isinstance(value, bool) else None
 
+    details = usage.get("prompt_tokens_details")
+    cached = as_int(details.get("cached_tokens")) if isinstance(details, dict) else None
     return ModelUsage(
         prompt_tokens=as_int(usage.get("prompt_tokens")),
         completion_tokens=as_int(usage.get("completion_tokens")),
+        cached_input_tokens=cached,
         model=parsed.get("model") if isinstance(parsed.get("model"), str) else None,
     )
 

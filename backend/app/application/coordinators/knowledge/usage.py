@@ -24,6 +24,7 @@ from app.domain.grounded_answer import (
     CITATION_WARNING,
     Source,
     check_citation_integrity,
+    enforce_no_grounding_refusal,
     normalize_citation_markers,
 )
 from app.domain.model_pricing import parse_model_prices
@@ -109,6 +110,9 @@ class UsageOpsMixin(KnowledgeOpsCore):
         went_through_tools = (
             agent_used if agent_used is not None else agent_used_tools(agent_steps)
         )
+        answer = enforce_no_grounding_refusal(answer)
+        if not went_through_tools:
+            answer = enforce_no_grounding_refusal(answer)
         if went_through_tools or agent_run_id:
             # ============================ 为什么 `agent_run_id` 也算 ============================
             # 实测（7B，2026-10-15）撞到：Agent **确实跑了**（有 run_id）、

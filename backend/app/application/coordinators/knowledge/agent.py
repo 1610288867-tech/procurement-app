@@ -17,6 +17,7 @@ from app.application.ports import (
     ModelUsage,
 )
 from app.application.tools import agent_used_tools
+from app.domain.agent_answer import direct_guard_answer
 from app.domain.agent_context import select_recent_messages
 from app.domain.agent_run import RESUMABLE_STATUSES, RUN_FINISHED
 from app.domain.grounded_answer import (
@@ -141,7 +142,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
             # 少一次精确标记，换来的是不会在关闭过程中抛二次异常。
             logger.info("Agent 运行 %s 的客户端断开，留给 sweep 判定中断", run.id)
             raise
-        except BaseException as exc:  # noqa: BLE001 - 要如实归类后重新抛出
+        except Exception as exc:  # noqa: BLE001 - 要如实归类后重新抛出
             await self._run_repo.mark_failed(
                 run_id=run.id,
                 reason=type(exc).__name__,
@@ -401,6 +402,10 @@ class AgentOpsMixin(KnowledgeOpsCore):
             prompt_version=agent_prompt.version,
         ) as (this_run_id, resume_from, checkpoint, run_version):
             actual_run_id = this_run_id
+            if run_id is None:
+                resume_from = await self._followup_resume_trace(
+                    session_id=session.id, question=question
+                )
             history = await self._recent_history(session_id=session.id)
             if agent_prompt.version == "v4":
                 history = select_recent_messages(history, max_messages=4)
@@ -419,6 +424,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
                 on_step=checkpoint,
                 search_policy=searcher,
                 system_prompt=agent_prompt.text,
+                run_id=str(this_run_id),
             ):
                 if isinstance(item, AgentStep):
                     steps.append(
@@ -465,8 +471,10 @@ class AgentOpsMixin(KnowledgeOpsCore):
         # ⚠️ 第一版只在**流式**那条路做了回落，于是非流式（curl 与集成测试打的
         # 偏偏是它）对这类真制度问题返回了**空回答** —— 比拒答还糟。
         # 两条路必须落在同一段逻辑上。
+        # 提示词窃取已由前置守卫拒答，不能被制度回落覆盖。
         if (
             not agent_used_tools(steps)
+            and direct_guard_answer(question) is None
             and prepared["decision"].use_model
         ):
             recorded: list[ModelUsage] = []

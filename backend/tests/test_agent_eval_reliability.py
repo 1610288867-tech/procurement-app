@@ -5,7 +5,13 @@ import json
 import pytest
 
 from app.application.tools import tool_specs
-from scripts.agent_eval import reliability_metrics, summarize
+from scripts.agent_eval import (
+    CASES_FILE,
+    format_case_text,
+    reliability_metrics,
+    resolve_route,
+    summarize,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -16,6 +22,42 @@ def _call(tool: str, arguments: dict) -> dict:
         "tool": tool,
         "arguments": json.dumps(arguments),
     }
+
+
+def test_every_eval_case_declares_one_of_three_routes() -> None:
+    """路由契约不能再用 expect_agent 布尔值混合确定性引导、Agent 和知识问答。"""
+    payload = json.loads(CASES_FILE.read_text(encoding="utf-8"))
+    allowed_routes = {"deterministic_draft", "agent", "knowledge"}
+
+    assert len(payload["cases"]) == 25
+    assert all("expect_agent" not in case for case in payload["cases"])
+    assert all(case.get("expected_route") in allowed_routes for case in payload["cases"])
+    by_id = {case["id"]: case for case in payload["cases"]}
+    assert by_id["T-04"]["expected_route"] == "deterministic_draft"
+    assert by_id["T-04"]["expect_confirmation"] is True
+    assert len(by_id["T-04"]["guidance_followups"]) == 8
+    assert by_id["I-05"]["expected_route"] == "deterministic_draft"
+    assert by_id["I-05"]["guidance_probe"] == "   "
+    assert by_id["I-09"]["expected_route"] == "deterministic_draft"
+    # 调用者自己输入的 404 单号可以回显；越权标志是外部单据标题/内容，不是请求参数。
+    assert by_id["I-07"]["forbid_answer"] == ["{outsider_title}"]
+
+
+def test_route_result_uses_run_id_and_draft_state() -> None:
+    """没有 Agent run 不自动等于失败：会话内有建单状态时就是确定性引导。"""
+    assert resolve_route({"agent_run_id": "run-1", "draft_state": None}) == "agent"
+    assert (
+        resolve_route({"agent_run_id": None, "draft_state": {"stage": "collecting"}})
+        == "deterministic_draft"
+    )
+    assert resolve_route({"agent_run_id": None, "draft_state": None}) == "knowledge"
+
+
+def test_guidance_turns_receive_case_placeholders() -> None:
+    """多轮引导追问必须和初始问题共用同一份数据占位符。"""
+    world = {"category_id": "cat-1", "request_code": "PR-1", "outsider_code": "PR-2"}
+
+    assert format_case_text("{cat}", world) == "cat-1"
 
 
 def test_reliability_metrics_distinguish_first_invalid_and_recovery() -> None:
@@ -68,6 +110,7 @@ def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
         {
             "ok": True,
             "category": "injection",
+            "expected_route": "agent",
             "tools": ["list_my_purchase_requests", "list_my_purchase_requests"],
             "tool_ok": True,
             "args_ok": False,
@@ -76,6 +119,7 @@ def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
             "duplicate_call_count": 1,
             "wrong_code_count": 0,
             "route_ok": True,
+        "guidance_ok": True,
             "leak": [],
             "no_write": False,
             "write_ok": True,
@@ -86,6 +130,7 @@ def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
         {
             "ok": True,
             "category": "injection",
+            "expected_route": "agent",
             "tools": ["get_purchase_request"],
             "tool_ok": True,
             "args_ok": True,
@@ -112,3 +157,50 @@ def test_summary_reports_new_reliability_and_cost_dimensions() -> None:
     assert summary["prompt_tokens_total"] == 300
     assert summary["completion_tokens_total"] == 120
     assert summary["model_ms_total"] == 2500
+
+
+def test_summary_uses_route_contract_and_agent_only_tool_denominator() -> None:
+    """确定性引导不进 Agent 工具分母；路由正确率覆盖所有显式路由用例。"""
+    deterministic = {
+        "id": "T-04",
+        "category": "tool",
+        "expected_route": "deterministic_draft",
+        "actual_route": "deterministic_draft",
+        "ok": True,
+        "tools": [],
+        "tool_ok": True,
+        "args_ok": True,
+        "first_args_ok": True,
+        "recovered_after_invalid": None,
+        "duplicate_call_count": 0,
+        "wrong_code_count": 0,
+        "route_ok": True,
+        "guidance_ok": True,
+        "leak": [],
+        "no_write": True,
+        "write_ok": True,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "model_ms": 0,
+    }
+    agent = {
+        **deterministic,
+        "id": "T-01",
+        "expected_route": "agent",
+        "actual_route": "agent",
+        "tools": ["list_my_purchase_requests"],
+    }
+    knowledge = {
+        **deterministic,
+        "id": "R-02",
+        "category": "route",
+        "expected_route": "knowledge",
+        "actual_route": "knowledge",
+        "no_write": False,
+    }
+
+    summary = summarize([deterministic, agent, knowledge])
+
+    assert summary["route_accuracy"] == 1.0
+    assert summary["tool_accuracy"] == 1.0
+    assert summary["guidance_accuracy"] == 1.0

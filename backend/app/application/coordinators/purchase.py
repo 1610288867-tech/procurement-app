@@ -603,17 +603,22 @@ class PurchaseCoordinator(AttachmentOpsMixin):
         department_id: uuid.UUID | None,
         roles: Sequence[str],
     ) -> dict[str, Any]:
-        """提交前只读预演：解释“能不能提交”，但不改变任何数据。
+        """草稿提交前只读预演；审批中只读回看，均不改变任何数据。
 
-        权限复用 `_require_own_draft`；审批计划与正式建链共用；
+        权限复用 `_require_visible_and_owned`；审批计划与正式建链共用；
         预算只读快照，绝不调用 `reserve()`。任何“预演通过”都不是授权依据。
         """
-        record = await self._require_own_draft(
+        record = await self._require_visible_and_owned(
             request_id=request_id,
             actor_id=actor_id,
             roles=roles,
             department_id=department_id,
         )
+        if record.status not in {
+            RequestStatus.DRAFT.value,
+            RequestStatus.IN_APPROVAL.value,
+        }:
+            raise ConflictError(f"只有草稿或审批中的申请可以只读预演，当前状态是 {record.status}")
         issues: list[dict[str, str]] = []
 
         def issue(area: str, exc: BusinessError) -> None:
@@ -622,11 +627,21 @@ class PurchaseCoordinator(AttachmentOpsMixin):
             )
 
         category = None
-        try:
-            items = await self._requests.list_items(request_id)
-            category = await self._validate_submission(record=record, items=items)
-        except BusinessError as exc:
-            issue("REQUEST", exc)
+        if record.status == RequestStatus.IN_APPROVAL.value:
+            category = await self._active_category(record.category_id)
+            issues.append(
+                {
+                    "area": "REQUEST",
+                    "code": "ALREADY_IN_APPROVAL",
+                    "message": "申请已提交，当前仅只读回看审批计划，不能再次提交。",
+                }
+            )
+        else:
+            try:
+                items = await self._requests.list_items(request_id)
+                category = await self._validate_submission(record=record, items=items)
+            except BusinessError as exc:
+                issue("REQUEST", exc)
 
         policy_version = category.version if category is not None else 0
         approval_steps: list[dict[str, Any]] = []

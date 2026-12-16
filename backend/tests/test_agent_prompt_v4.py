@@ -14,9 +14,9 @@ from app.domain.prompts import (
 pytestmark = pytest.mark.unit
 
 
-def test_v4_is_an_explicit_experiment_and_v1_stays_default() -> None:
+def test_v4_is_an_explicit_experiment_and_v3_stays_default() -> None:
     assert "v4" in PROMPT_VERSIONS
-    assert DEFAULT_PROMPT_VERSIONS["agent"] == "v1"
+    assert DEFAULT_PROMPT_VERSIONS["agent"] == "v3"
     assert get_prompt("agent", "v4").version == "v4"
 
 
@@ -36,7 +36,7 @@ def test_select_prompt_respects_v4_override_then_resets() -> None:
         assert select_prompt("agent").version == "v4"
     finally:
         reset_prompt_version(token)
-    assert select_prompt("agent").version == "v1"
+    assert select_prompt("agent").version == "v3"
 
 
 def test_global_v4_override_has_compatible_grounded_answer() -> None:

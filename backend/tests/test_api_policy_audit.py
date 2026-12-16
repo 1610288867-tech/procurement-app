@@ -385,7 +385,9 @@ async def test_deviation_report_missing_alerts_and_extra_only_records(
         "policy_chat_model",
         lambda: FakeExplanationModel(),
     )
-    explained = await admin_client.post("/api/v1/admin/policy/deviations/explain")
+    explained = await admin_client.post(
+        "/api/v1/admin/policy/deviations/explain?expression=llm"
+    )
     assert explained.status_code == 200, explained.text
     explanation_body = explained.json()
     assert explanation_body["used_model"] is True
@@ -401,7 +403,9 @@ async def test_explain_requires_configured_model(
 ) -> None:
     monkeypatch.setattr(policy_boundary, "policy_chat_model", lambda: None)
 
-    response = await admin_client.post("/api/v1/admin/policy/deviations/explain")
+    response = await admin_client.post(
+        "/api/v1/admin/policy/deviations/explain?expression=llm"
+    )
 
     assert response.status_code == 503, response.text
     assert response.json()["error"]["code"] == "POLICY_EXPLANATION_MODEL_UNAVAILABLE"

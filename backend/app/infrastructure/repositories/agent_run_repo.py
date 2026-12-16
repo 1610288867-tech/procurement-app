@@ -95,6 +95,17 @@ class AgentRunRepository:
             statement = statement.where(AgentRunRecord.actor_id == actor_id)
         return list((await self.session.scalars(statement)).all())
 
+    async def recent_for_session(
+        self, *, session_id: uuid.UUID, limit: int = 10
+    ) -> list[AgentRunRecord]:
+        statement = (
+            select(AgentRunRecord)
+            .where(AgentRunRecord.session_id == session_id)
+            .order_by(AgentRunRecord.created_at.desc(), AgentRunRecord.id.desc())
+            .limit(limit)
+        )
+        return list((await self.session.scalars(statement)).all())
+
     async def count_runs(
         self, *, status: str | None = None, actor_id: uuid.UUID | None = None
     ) -> int:
