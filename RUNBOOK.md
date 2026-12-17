@@ -262,6 +262,8 @@ cd backend
 | 附件保留期治理 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.attachment_retention --retention-days <天数>`；默认 dry-run，加 `--execute` 才物理删除已软删且超过保留期的文件。数据库审计记录保留 |
 | WAL 归档盘点 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/wal_archive_inventory.py`（可加 `--json`）；只读清单，不做删除 |
 | 阶段 1 合成边界诊断 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.stage1_diagnostic --save scripts/eval/stage1-synthetic-boundaries-<日期>.json`；不调用真实模型，只压 6/50/200 历史、前缀稳定、并发重试账本和大工具结果。真实业务压力继续跑下方既有专项与固定回归 |
+| 阶段 1 失败归因 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.stage1_attribution --diagnostic scripts/eval/<diagnostic>.json --holdout scripts/eval/<holdout>.json --synthetic scripts/eval/<合成诊断>.json --save scripts/eval/stage1-failure-attribution-<日期>.json`；`manual_pending` 保持未归因，不得自动算成模型失败 |
+| 阶段 1 资源趋势 | 先确保 API 在跑，再在 backend 运行 `./.venv/Scripts/python.exe -m scripts.resource_trend --samples 30 --interval-seconds 1 --save scripts/eval/stage1-resource-trend-<日期>.json`；采样 API 常驻内存、DB 查询/连接和慢查询，DB/Worker 内存拿不到时保持 null |
 
 ### 2.5 清理与迁移
 

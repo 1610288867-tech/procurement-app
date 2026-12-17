@@ -1,0 +1,377 @@
+{
+  "suite": "stage1-resource-trend-v1",
+  "created_at": 1797482220.356278,
+  "samples": 30,
+  "interval_seconds": 1.0,
+  "series": [
+    {
+      "sample": 1,
+      "sampled_at": 1797482220.8687005,
+      "process_resident_memory_bytes": 103845888,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 2,
+      "sampled_at": 1797482222.5622833,
+      "process_resident_memory_bytes": 103845888,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 3,
+      "sampled_at": 1797482223.8048198,
+      "process_resident_memory_bytes": 103845888,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 4,
+      "sampled_at": 1797482225.034754,
+      "process_resident_memory_bytes": 103907328,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 5,
+      "sampled_at": 1797482226.61497,
+      "process_resident_memory_bytes": 103927808,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 6,
+      "sampled_at": 1797482228.179817,
+      "process_resident_memory_bytes": 103931904,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 7,
+      "sampled_at": 1797482229.755154,
+      "process_resident_memory_bytes": 103931904,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 8,
+      "sampled_at": 1797482231.3149168,
+      "process_resident_memory_bytes": 103940096,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 9,
+      "sampled_at": 1797482232.86494,
+      "process_resident_memory_bytes": 103948288,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 10,
+      "sampled_at": 1797482234.4151406,
+      "process_resident_memory_bytes": 104013824,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 11,
+      "sampled_at": 1797482235.977397,
+      "process_resident_memory_bytes": 104026112,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 12,
+      "sampled_at": 1797482237.5648196,
+      "process_resident_memory_bytes": 104026112,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 13,
+      "sampled_at": 1797482239.1150444,
+      "process_resident_memory_bytes": 104030208,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 14,
+      "sampled_at": 1797482240.6826718,
+      "process_resident_memory_bytes": 104034304,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 15,
+      "sampled_at": 1797482242.315125,
+      "process_resident_memory_bytes": 104038400,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 16,
+      "sampled_at": 1797482243.8814194,
+      "process_resident_memory_bytes": 104108032,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 17,
+      "sampled_at": 1797482245.44117,
+      "process_resident_memory_bytes": 104124416,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 18,
+      "sampled_at": 1797482246.999902,
+      "process_resident_memory_bytes": 104124416,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 19,
+      "sampled_at": 1797482248.5448034,
+      "process_resident_memory_bytes": 104128512,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 20,
+      "sampled_at": 1797482250.1255994,
+      "process_resident_memory_bytes": 104132608,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 21,
+      "sampled_at": 1797482251.6950107,
+      "process_resident_memory_bytes": 104136704,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 22,
+      "sampled_at": 1797482253.214709,
+      "process_resident_memory_bytes": 104202240,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 23,
+      "sampled_at": 1797482254.8051708,
+      "process_resident_memory_bytes": 104218624,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 24,
+      "sampled_at": 1797482256.3758507,
+      "process_resident_memory_bytes": 104218624,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 25,
+      "sampled_at": 1797482257.9691968,
+      "process_resident_memory_bytes": 104218624,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 26,
+      "sampled_at": 1797482259.4942033,
+      "process_resident_memory_bytes": 104222720,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 27,
+      "sampled_at": 1797482261.0319762,
+      "process_resident_memory_bytes": 104230912,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 28,
+      "sampled_at": 1797482262.6293125,
+      "process_resident_memory_bytes": 104304640,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 29,
+      "sampled_at": 1797482264.1853347,
+      "process_resident_memory_bytes": 104312832,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 30,
+      "sampled_at": 1797482265.765271,
+      "process_resident_memory_bytes": 104316928,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    }
+  ],
+  "trend": {
+    "process_resident_memory_bytes_delta": 471040,
+    "http_inflight_requests_delta": 0,
+    "database_query_count_delta": 0,
+    "database_slow_query_count_delta": null
+  },
+  "database_memory_bytes": null,
+  "worker_memory_bytes": null,
+  "passed": true
+}

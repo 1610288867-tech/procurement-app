@@ -1,0 +1,77 @@
+{
+  "suite": "stage1-resource-trend-v1",
+  "created_at": 1797482169.9696274,
+  "samples": 5,
+  "interval_seconds": 1.0,
+  "series": [
+    {
+      "sample": 1,
+      "sampled_at": 1797482170.5392323,
+      "process_resident_memory_bytes": 103669760,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 2,
+      "sampled_at": 1797482172.5022569,
+      "process_resident_memory_bytes": 103747584,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 3,
+      "sampled_at": 1797482173.7532392,
+      "process_resident_memory_bytes": 103825408,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 4,
+      "sampled_at": 1797482175.3469377,
+      "process_resident_memory_bytes": 103829504,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    },
+    {
+      "sample": 5,
+      "sampled_at": 1797482176.9250827,
+      "process_resident_memory_bytes": 103829504,
+      "http_inflight_requests": 1,
+      "database_query_count": 1,
+      "database_slow_query_count": null,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 2
+      }
+    }
+  ],
+  "trend": {
+    "process_resident_memory_bytes_delta": 159744,
+    "http_inflight_requests_delta": 0,
+    "database_query_count_delta": 0,
+    "database_slow_query_count_delta": null
+  },
+  "database_memory_bytes": null,
+  "worker_memory_bytes": null,
+  "passed": true
+}

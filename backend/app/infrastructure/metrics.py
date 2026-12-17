@@ -28,10 +28,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
+import os
 import time
 from collections.abc import Mapping
 from contextvars import ContextVar
+from ctypes import wintypes
+from pathlib import Path
 from typing import Any
 
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
@@ -80,6 +84,10 @@ APP_INFO = Gauge(
     "构建信息（值恒为 1，版本在标签里）",
     ["version"],
 )
+PROCESS_RESIDENT_MEMORY = Gauge(
+    "process_resident_memory_bytes",
+    "API 进程当前常驻内存；Windows 用 WorkingSet，Linux/WSL 用 VmRSS",
+)
 
 #: 当前请求的 request_id。中间件写、数据库钩子读 —— 这样"慢查询"日志能和
 #: 访问日志对上，不用在 SQL 里塞 trace id。
@@ -94,8 +102,59 @@ def current_request_id() -> str:
     return _request_id.get()
 
 
+def resident_memory_bytes() -> int:
+    """读取当前 API 进程常驻内存；读不到时抛错，不用 0 冒充未知。"""
+
+    if os.name == "nt":
+        class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+            _fields_ = (
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+                # Windows 会按 PROCESS_MEMORY_COUNTERS_EX 形状写满 72 字节；
+                # 没有这个保留字段时，外层多给的 cb 会造成越界写入。
+                ("ReservedExtra", ctypes.c_size_t),
+            )
+
+        kernel32 = ctypes.windll.kernel32
+        psapi = ctypes.windll.psapi
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.GetProcessMemoryInfo.argtypes = (
+            wintypes.HANDLE,
+            ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
+            wintypes.DWORD,
+        )
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        counters = PROCESS_MEMORY_COUNTERS()
+        counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+        handle = kernel32.GetCurrentProcess()
+        ok = psapi.GetProcessMemoryInfo(
+            handle,
+            ctypes.byref(counters),
+            counters.cb,
+        )
+        if not ok:
+            raise OSError("GetProcessMemoryInfo failed")
+        return int(counters.WorkingSetSize)
+
+    for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+        if line.startswith("VmRSS:"):
+            value_part, unit = line.split(":", 1)[1].strip().split()
+            if unit != "kB":
+                raise ValueError(f"未知的 /proc/self/status 内存单位：{unit}")
+            return int(value_part) * 1024
+    raise OSError("无法从 /proc/self/status 读取 VmRSS")
+
+
 def render() -> bytes:
     """给 `/metrics` 用：Prometheus 文本格式。"""
+    PROCESS_RESIDENT_MEMORY.set(resident_memory_bytes())
     return generate_latest()
 
 
