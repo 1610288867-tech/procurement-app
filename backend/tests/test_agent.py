@@ -432,6 +432,7 @@ async def test_tool_call_trace_keeps_raw_deltas_and_normalized_calls() -> None:
         chat_model=RawDeltaChat([("", [("list_my_purchase_requests", {"limit": 5})])]),
         purchase=FakePurchase([{"code": "REQ-2026-0009", "title": "买打印机"}]),
         on_step=record_events,
+        question="q",
     )
     expected_deltas = (
         {

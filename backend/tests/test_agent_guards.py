@@ -117,8 +117,11 @@ def test_guard_routes_own_request_list_without_status_filter() -> None:
     planned = correct_tool_calls(
         "帮我整理一下我名下有哪些采购单。",
         [("list_my_purchase_requests", {"status": "DRAFT"})],
+        maxima={"list_my_purchase_requests": 20},
     )
-    assert [(item.name, item.arguments) for item in planned] == [("list_my_purchase_requests", {})]
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("list_my_purchase_requests", {"limit": 20})
+    ]
 
 
 def test_followup_references_resolve_from_real_list_rows() -> None:

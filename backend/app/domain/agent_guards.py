@@ -214,12 +214,19 @@ def correct_tool_calls(
             arguments = {
                 key: value for key, value in list_call.arguments.items() if key != "status"
             }
+            maximum = limits.get(list_call.name)
+            if isinstance(maximum, int) and not isinstance(maximum, bool):
+                arguments["limit"] = maximum
             return (PlannedToolCall("list_my_purchase_requests", arguments),)
         if calls:
             # 模型已选择另一个明确工具时，不用通用清单意图反向覆盖；
             # 更窄的多步路由由上方已有契约处理。
             return tuple(corrected)
-        return (PlannedToolCall("list_my_purchase_requests", {}),)
+        arguments = {}
+        maximum = limits.get("list_my_purchase_requests")
+        if isinstance(maximum, int) and not isinstance(maximum, bool):
+            arguments["limit"] = maximum
+        return (PlannedToolCall("list_my_purchase_requests", arguments),)
     explicit_code = explicit_purchase_request_code(question)
     if (
         enforce_route
