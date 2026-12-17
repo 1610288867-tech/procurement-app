@@ -6,6 +6,7 @@ from app.application.coordinators.knowledge.sessions import SessionsOpsMixin
 from app.application.ports import ChatMessage
 from app.domain.agent_context import (
     AGENT_CONTEXT_VERSION,
+    effective_context_version,
     select_recent_messages,
 )
 
@@ -54,11 +55,40 @@ def test_context_budget_keeps_complete_recent_turns() -> None:
     assert selected == history[-2:]
 
 
+def test_context_budget_bounds_even_when_latest_turn_is_over_budget() -> None:
+    """硬预算必须约束最新一轮本身，不能因为“不能空”而静默超限。"""
+
+    latest_user = "u" * 18
+    latest_assistant = "a" * 18
+    history = [
+        _message("user", "old"),
+        _message("assistant", "old answer"),
+        _message("user", latest_user),
+        _message("assistant", latest_assistant),
+    ]
+
+    selected = select_recent_messages(history, max_messages=4, max_chars=20)
+
+    assert selected
+    assert len(selected) <= 4
+    assert sum(len(message.content or "") for message in selected) <= 20
+    assert [message.role for message in selected] == ["user", "assistant"]
+    assert selected[0].content == latest_user[-2:]
+    assert selected[-1].content == latest_assistant
+
+
 def test_bounded_context_has_an_evidence_version() -> None:
     """上下文口径变化必须进入评测证据，不能继续沿用 unbounded 版本名。"""
 
-    assert AGENT_CONTEXT_VERSION == "bounded-history@1"
+    assert AGENT_CONTEXT_VERSION == "bounded-history@2"
     assert AGENT_CONTEXT_VERSION != "unbounded-v1"
+
+
+def test_context_version_reflects_effective_limits() -> None:
+    assert effective_context_version(max_messages=None, max_chars=None) == "unbounded-v1"
+    assert effective_context_version(max_messages=4, max_chars=2_000) == AGENT_CONTEXT_VERSION
+    custom = effective_context_version(max_messages=6, max_chars=1_200)
+    assert custom == "bounded-history@messages=6;chars=1200"
 
 
 async def test_recent_history_read_matches_model_context_bound() -> None:

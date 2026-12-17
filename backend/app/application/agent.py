@@ -44,10 +44,15 @@ from app.application.coordinators.auth import Principal
 from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
 from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
-from app.domain.agent_answer import build_grounded_agent_answer, direct_guard_answer
+from app.domain.agent_answer import (
+    build_grounded_agent_answer,
+    deduplicate_answer_paragraphs,
+    direct_guard_answer,
+)
 from app.domain.agent_context import (
     AGENT_HISTORY_MAX_CHARS,
     AGENT_HISTORY_MAX_MESSAGES,
+    effective_context_version,
     select_recent_messages,
 )
 from app.domain.agent_guards import correct_tool_calls, tool_limit_maxima
@@ -147,6 +152,8 @@ class AgentResult:
     #: 这次运行**产出的全部制度来源**（`search_policy` 的检索结果，按调用顺序去重）。
     #: 协调者把它们接到 `prepared["sources"]` 后面，两层引用校验才验得到。
     sources: list[dict[str, Any]] = field(default_factory=list)
+    #: 实际生效的历史上下文契约；证据不能沿用与运行无关的全局常量。
+    context_version: str = ""
 
 
 def rebuild_messages(
@@ -318,12 +325,13 @@ async def run_agent(
     #: 唯一的时间事实：后面的模型调用与工具执行都只能用到这里为止
     deadline = started + MAX_TOTAL_SECONDS
     consecutive_failures = 0
+    context_contract = effective_context_version(
+        max_messages=history_max_messages, max_chars=history_max_chars
+    )
     usage: ModelUsage | None = None
     collected: list[str] = []
     #: 已记录轨迹的**可持久化形式**（与 `steps` 同源，但字段更全）
-    trace: list[dict[str, Any]] = [
-        {**item} for item in recorded
-    ]
+    trace: list[dict[str, Any]] = [{**item} for item in recorded]
     #: 这次执行里第几次工具调用（**续跑时从已记录的次数接着数**）
     calls_seen = next_step_index(recorded)
     reused_steps = 0
@@ -332,6 +340,14 @@ async def run_agent(
     #: 也只该在引用列表里出现一次（重复编号会让用户看到两张一样的卡片）。
     collected_sources: list[dict[str, Any]] = []
     seen_source_keys: set[str] = set()
+    #: 同一运行内“只读工具 + 规范化参数”的结果缓存。写工具声明
+    #: `mutating=True`，永远不进入这里；这是执行层契约，不是模型自觉。
+    readonly_tool_names = {
+        str(getattr(spec, "name", ""))
+        for spec in specs
+        if not bool(getattr(spec, "mutating", False))
+    }
+    tool_result_cache: dict[tuple[str, str], ToolOutcome] = {}
     model_request_seq = 0
     model_retry_count = 0
     model_cached_tokens: int | None = None
@@ -350,7 +366,7 @@ async def run_agent(
         model_retry_count = int(reported.retry_count)
 
     def record(step: AgentStep) -> dict[str, Any]:
-        """把一步落进 trace。`tool_call` 要带 `call_id` / `tool` / `arguments` —— 
+        """把一步落进 trace。`tool_call` 要带 `call_id` / `tool` / `arguments` ——
         续跑时靠它们判断"这一步是不是就是模型这次想调的"。
 
         `sources` 也必须进 trace（`search_policy` 才有）：续跑时它是
@@ -397,6 +413,7 @@ async def run_agent(
             usage=usage,
             reused_steps=reused_steps,
             sources=collected_sources,
+            context_version=context_contract,
         )
         return
 
@@ -407,9 +424,7 @@ async def run_agent(
             # 也不愿看到一个 500。这一条与"不静默截断"并不矛盾 ——
             # 我们**明确告诉**他超时了，而不是把半截答案伪装成完整答案。
             stop_reason = AgentStopReason.TIMEOUT.value
-            step = AgentStep(
-                round_no, "guard", f"超过总耗时上限 {MAX_TOTAL_SECONDS:.0f} 秒"
-            )
+            step = AgentStep(round_no, "guard", f"超过总耗时上限 {MAX_TOTAL_SECONDS:.0f} 秒")
             trace.append(record(step))
             await persist()
             yield step
@@ -435,9 +450,7 @@ async def run_agent(
                 ):
                     turn_text += turn.text
                     calls = calls + turn.tool_calls
-                    raw_tool_call_deltas = (
-                        raw_tool_call_deltas + turn.model_tool_call_deltas
-                    )
+                    raw_tool_call_deltas = raw_tool_call_deltas + turn.model_tool_call_deltas
         except TimeoutError:
             # 已经吐出的半截内容**保留**（用户看到的就是这些），
             # 但必须有一条明确的"没答完"，不能把半截答案伪装成完整答案。
@@ -488,18 +501,37 @@ async def run_agent(
                 # 一轮多调用时只记在第一个上，避免把同一轮的成本算 N 遍
                 duration_ms=round_ms if call_index == 0 else None,
                 total_tokens=round_tokens if call_index == 0 else None,
-                model_tool_call_deltas=(
-                    raw_tool_call_deltas if call_index == 0 else ()
-                ),
+                model_tool_call_deltas=(raw_tool_call_deltas if call_index == 0 else ()),
             )
             trace.append(record(step))
             yield step
 
             # ---- 断点续跑：这一步跑过了就不再执行 ----
-            outcome: ToolOutcome | None
+            outcome: ToolOutcome | None = None
             #: 工具执行耗时；复用记录时为 None（没执行就没有耗时）
             tool_ms: float | None = None
-            decision = should_reuse(trace[: -1], step_index=calls_seen, tool=call.name)
+            cache_key = ""
+            if call.name in readonly_tool_names:
+                try:
+                    normalized_arguments = json.loads(call.arguments or "{}")
+                    cache_key = json.dumps(
+                        [call.name, normalized_arguments],
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                except json.JSONDecodeError:
+                    cache_key = ""
+                cached_outcome = tool_result_cache.get((call.name, cache_key))
+                if cache_key and cached_outcome is not None:
+                    reused_steps += 1
+                    outcome = ToolOutcome(
+                        ok=cached_outcome.ok,
+                        payload=dict(cached_outcome.payload),
+                        summary=(f"{cached_outcome.summary}（只读缓存复用，未重新执行）"),
+                        sources=list(cached_outcome.sources),
+                    )
+            decision = should_reuse(trace[:-1], step_index=calls_seen, tool=call.name)
             if decision.reuse:
                 reused_steps += 1
                 outcome = ToolOutcome(
@@ -509,7 +541,7 @@ async def run_agent(
                     # 复用的来源要一起拿回来：回答里的 `[n]` 还在，出处不能丢
                     sources=list(decision.sources or []),
                 )
-            else:
+            elif outcome is None:
                 # 工具自己有 180 秒读超时，但**总预算可能已经不够了**：
                 # 这里用剩余时间卡住，超了就按"没答完"收尾，而不是再等 180 秒。
                 left = deadline - time.perf_counter()
@@ -536,8 +568,7 @@ async def run_agent(
                 step = AgentStep(
                     round_no,
                     "guard",
-                    f"工具 {call.name} 用光了总预算"
-                    f"（上限 {MAX_TOTAL_SECONDS:.0f} 秒），已停止",
+                    f"工具 {call.name} 用光了总预算（上限 {MAX_TOTAL_SECONDS:.0f} 秒），已停止",
                 )
                 trace.append(record(step))
                 await persist()
@@ -546,6 +577,13 @@ async def run_agent(
                 break
 
             calls_seen += 1
+            if cache_key and outcome.ok and (call.name, cache_key) not in tool_result_cache:
+                tool_result_cache[(call.name, cache_key)] = ToolOutcome(
+                    ok=outcome.ok,
+                    payload=dict(outcome.payload),
+                    summary=outcome.summary,
+                    sources=list(outcome.sources),
+                )
             collect_sources(outcome.sources)
             consecutive_failures = 0 if outcome.ok else consecutive_failures + 1
             result_step = AgentStep(
@@ -585,9 +623,7 @@ async def run_agent(
             messages.append(
                 ChatMessage(
                     role="tool",
-                    content=json.dumps(
-                        context_payload, ensure_ascii=False, default=str
-                    ),
+                    content=json.dumps(context_payload, ensure_ascii=False, default=str),
                     tool_call_id=call.id,
                     tool_name=call.name,
                 )
@@ -622,6 +658,7 @@ async def run_agent(
         # 为什么不由这里编一句话：那会让"没查完"看起来像"查完了"。
         answer = _fallback_answer(collected=collected, stop_reason=stop_reason)
     answer = build_grounded_agent_answer(question=question, answer=answer, trace=trace)
+    answer = deduplicate_answer_paragraphs(answer)
 
     yield AgentResult(
         answer=answer,
@@ -630,6 +667,7 @@ async def run_agent(
         usage=usage,
         reused_steps=reused_steps,
         sources=collected_sources,
+        context_version=context_contract,
     )
 
 
@@ -736,6 +774,20 @@ def _guard_model_calls(
             if in_approval_code is None and row.get("status") == "IN_APPROVAL":
                 in_approval_code = str(row.get("code") or "") or None
         break
+    latest_todo_code: str | None = None
+    for item in reversed(trace):
+        if item.get("kind") != "tool_result" or item.get("tool") != "list_my_approval_todos":
+            continue
+        payload = item.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        todos = payload.get("todos")
+        if not isinstance(todos, list) or not todos:
+            continue
+        first = todos[0]
+        if isinstance(first, dict):
+            latest_todo_code = str(first.get("request_code") or "") or None
+        break
 
     planned = correct_tool_calls(
         question,
@@ -743,13 +795,11 @@ def _guard_model_calls(
         maxima=tool_limit_maxima(specs),
         enforce_route=enforce_route,
         category_queried=any(
-            item.get("kind") == "tool_call"
-            and item.get("tool") == "list_purchase_categories"
+            item.get("kind") == "tool_call" and item.get("tool") == "list_purchase_categories"
             for item in trace
         ),
         recent_request_listed=any(
-            item.get("kind") == "tool_call"
-            and item.get("tool") == "list_my_purchase_requests"
+            item.get("kind") == "tool_call" and item.get("tool") == "list_my_purchase_requests"
             for item in trace
         ),
         policy_searched=any(
@@ -757,13 +807,13 @@ def _guard_model_calls(
             for item in trace
         ),
         preview_done=any(
-            item.get("kind") == "tool_call"
-            and item.get("tool") == "preview_purchase_submission"
+            item.get("kind") == "tool_call" and item.get("tool") == "preview_purchase_submission"
             for item in trace
         ),
         latest_request_code=latest_request_code,
         latest_draft_code=latest_draft_code,
         in_approval_code=in_approval_code,
+        latest_todo_code=latest_todo_code,
     )
     return tuple(
         ToolCall(

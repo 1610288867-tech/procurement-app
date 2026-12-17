@@ -46,8 +46,7 @@ def is_incomplete_category_draft(question: str) -> bool:
         cue in question for cue in ("建", "买", "创建", "采购申请")
     )
     incomplete = any(
-        cue in question
-        for cue in ("还没想好", "没想好", "先别创建", "缺数量", "缺单价")
+        cue in question for cue in ("还没想好", "没想好", "先别创建", "缺数量", "缺单价")
     )
     return wants_purchase_draft and incomplete
 
@@ -102,6 +101,34 @@ def needs_latest_request_detail(question: str) -> bool:
     return "最新一张" in question and "详情" in question
 
 
+def needs_own_request_list(question: str) -> bool:
+    """识别“查看当前用户自己的申请清单”这一通用意图。
+
+    不匹配具体问题文本；排除详情、预演、审批和删除等更窄意图，
+    避免把多步追问误降级成一次无过滤列表。
+    """
+
+    target = "申请" in question or ("单" in question and "采购" in question)
+    owner = "我" in question or "自己" in question or "本人" in question
+    listing = any(
+        cue in question
+        for cue in ("提过", "有哪些", "列出", "清单", "查询", "全部", "所有", "目前有")
+    )
+    narrower = any(
+        cue in question
+        for cue in ("详情", "预演", "审批通过", "删除", "待办", "最新一张", "第一张")
+    )
+    return target and owner and listing and not narrower
+
+
+def needs_latest_todo_preview(question: str) -> bool:
+    return (
+        "待办" in question
+        and "预演" in question
+        and any(cue in question for cue in ("最新", "这张", "刚才", "上一"))
+    )
+
+
 def needs_first_draft_detail(question: str) -> bool:
     return "第一张草稿" in question and "详情" in question
 
@@ -127,6 +154,7 @@ def correct_tool_calls(
     latest_request_code: str | None = None,
     latest_draft_code: str | None = None,
     in_approval_code: str | None = None,
+    latest_todo_code: str | None = None,
 ) -> tuple[PlannedToolCall, ...]:
     """按声明上界收窄 limit，并对明确意图做确定性路由/预检。
 
@@ -151,10 +179,16 @@ def correct_tool_calls(
         return (PlannedToolCall("get_purchase_request", {"code": latest_draft_code}),)
     if needs_latest_request_detail(question) and latest_request_code is not None:
         return (PlannedToolCall("get_purchase_request", {"code": latest_request_code}),)
+    if needs_latest_todo_preview(question) and latest_todo_code is not None:
+        return (PlannedToolCall("preview_purchase_submission", {"code": latest_todo_code}),)
     if needs_in_approval_preview(question) and in_approval_code is not None:
         return (PlannedToolCall("preview_purchase_submission", {"code": in_approval_code}),)
     if needs_submission_preview(question) and not preview_done:
         code = explicit_purchase_request_code(question)
+        if code is None and latest_todo_code is not None and "待办" in question:
+            code = latest_todo_code
+        elif code is None and latest_request_code is not None:
+            code = latest_request_code
         if code is not None:
             return (PlannedToolCall("preview_purchase_submission", {"code": code}),)
     if needs_preview_and_policy(question):
@@ -168,18 +202,30 @@ def correct_tool_calls(
         if not recent_request_listed:
             return (PlannedToolCall("list_my_purchase_requests", {}),)
         if not policy_searched:
-            return (
-                PlannedToolCall(
-                    "search_policy", {"query": "采购金额 公开招标"}
-                ),
-            )
+            return (PlannedToolCall("search_policy", {"query": "采购金额 公开招标"}),)
+    if enforce_route and needs_own_request_list(question):
+        if needs_request_list_and_policy(question):
+            return tuple(corrected)
+        list_call = next(
+            (item for item in corrected if item.name == "list_my_purchase_requests"),
+            None,
+        )
+        if list_call is not None:
+            arguments = {
+                key: value for key, value in list_call.arguments.items() if key != "status"
+            }
+            return (PlannedToolCall("list_my_purchase_requests", arguments),)
+        if calls:
+            # 模型已选择另一个明确工具时，不用通用清单意图反向覆盖；
+            # 更窄的多步路由由上方已有契约处理。
+            return tuple(corrected)
+        return (PlannedToolCall("list_my_purchase_requests", {}),)
     explicit_code = explicit_purchase_request_code(question)
     if (
         enforce_route
         and explicit_code is not None
         and any(
-            name in {"get_purchase_request", "get_purchase_request_by_reference"}
-            for name in names
+            name in {"get_purchase_request", "get_purchase_request_by_reference"} for name in names
         )
     ):
         return (PlannedToolCall("get_purchase_request", {"code": explicit_code}),)
@@ -200,29 +246,26 @@ def correct_tool_calls(
                 ),
             )
         if not recent_request_listed:
-            return (
-                PlannedToolCall("list_my_purchase_requests", {"status": "IN_APPROVAL"}),
-            )
+            return (PlannedToolCall("list_my_purchase_requests", {"status": "IN_APPROVAL"}),)
     if is_incomplete_category_draft(question):
         if category_queried:
             return tuple(
                 item
                 for item in corrected
-                if item.name
-                not in {"list_purchase_categories", "create_purchase_draft"}
+                if item.name not in {"list_purchase_categories", "create_purchase_draft"}
             )
         return (PlannedToolCall("list_purchase_categories", {}),)
     if (
         needs_recent_request_lookup(question)
         and not recent_request_listed
         and not any(
-            name
-            in {"list_my_purchase_requests", "get_purchase_request_by_reference"}
+            name in {"list_my_purchase_requests", "get_purchase_request_by_reference"}
             for name, _arguments in calls
         )
     ):
         return (PlannedToolCall("list_my_purchase_requests", {}),)
     return tuple(corrected)
+
 
 __all__ = [
     "PlannedToolCall",
@@ -235,6 +278,8 @@ __all__ = [
     "needs_in_approval_preview",
     "needs_in_approval_request_lookup",
     "needs_latest_request_detail",
+    "needs_latest_todo_preview",
+    "needs_own_request_list",
     "needs_preview_and_policy",
     "needs_recent_request_lookup",
     "needs_submission_preview",

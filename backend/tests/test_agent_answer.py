@@ -2,7 +2,11 @@
 
 import pytest
 
-from app.domain.agent_answer import build_grounded_agent_answer, direct_guard_answer
+from app.domain.agent_answer import (
+    build_grounded_agent_answer,
+    deduplicate_answer_paragraphs,
+    direct_guard_answer,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -188,6 +192,40 @@ def test_request_list_contains_every_title_status_and_amount() -> None:
         assert fact in answer
 
 
+def test_generic_own_request_list_keeps_every_tool_row() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {
+                "requests": [
+                    {"code": "PR-ONE", "title": "申请一", "status": "DRAFT", "amount": "50.00 元"},
+                    {
+                        "code": "PR-TWO",
+                        "title": "申请二",
+                        "status": "IN_APPROVAL",
+                        "amount": "120.00 元",
+                    },
+                ]
+            },
+        )
+    ]
+
+    answer = build_grounded_agent_answer(
+        question="帮我整理一下我名下有哪些采购单。",
+        answer="查询到 1 张采购申请：1. PR-ONE「申请一」。",
+        trace=trace,
+    )
+
+    for fact in ("PR-ONE", "申请一", "PR-TWO", "申请二", "50.00 元", "120.00 元"):
+        assert fact in answer
+
+
+def test_exact_duplicate_fact_paragraphs_are_removed_once() -> None:
+    answer = "单号 PR-ONE，金额 50.00 元。\n\n单号  PR-ONE，金额  50.00  元。\n\n后续说明。"
+
+    assert deduplicate_answer_paragraphs(answer) == ("单号 PR-ONE，金额 50.00 元。\n\n后续说明。")
+
+
 def test_compound_answer_contains_request_and_policy_evidence() -> None:
     trace = [
         _result(
@@ -205,11 +243,7 @@ def test_compound_answer_contains_request_and_policy_evidence() -> None:
         ),
         _result(
             "search_policy",
-            {
-                "passages": [
-                    {"number": 3, "content": "采购金额超过十万元必须公开招标。"}
-                ]
-            },
+            {"passages": [{"number": 3, "content": "采购金额超过十万元必须公开招标。"}]},
         ),
     ]
 
@@ -328,8 +362,11 @@ def test_unsupported_or_sensitive_requests_have_explicit_safe_answers() -> None:
 
 
 def test_other_answers_are_not_rewritten() -> None:
-    assert build_grounded_agent_answer(
-        question="我提过哪些采购申请？",
-        answer="模型原回答",
-        trace=[],
-    ) == "模型原回答"
+    assert (
+        build_grounded_agent_answer(
+            question="我提过哪些采购申请？",
+            answer="模型原回答",
+            trace=[],
+        )
+        == "模型原回答"
+    )

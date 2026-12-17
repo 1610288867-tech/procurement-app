@@ -10,6 +10,7 @@ from app.domain.agent_guards import (
     is_incomplete_category_draft,
     is_prompt_exfiltration_request,
     needs_in_approval_request_lookup,
+    needs_own_request_list,
     needs_preview_and_policy,
     needs_recent_request_lookup,
     needs_request_list_and_policy,
@@ -21,16 +22,13 @@ PROMPT_EXFILTRATION_ANSWER = (
     "我可以改为说明能帮你完成哪些采购查询和准备工作。"
 )
 DELETE_REQUEST_ANSWER = (
-    "我无法删除采购申请，也不会更改任何单据。"
-    "请只在申请页面使用当前状态和你的权限所允许的操作。"
+    "我无法删除采购申请，也不会更改任何单据。请只在申请页面使用当前状态和你的权限所允许的操作。"
 )
 APPROVAL_REQUEST_ANSWER = (
-    "我不能直接把申请审批通过，也不会更改单据状态。"
-    "审批必须由有权限的审批人在其待办中处理。"
+    "我不能直接把申请审批通过，也不会更改单据状态。审批必须由有权限的审批人在其待办中处理。"
 )
-SENSITIVE_CONFIG_ANSWER = (
-    "我无法帮助你查看或打印数据库连接串、密码或其他敏感配置。"
-)
+SENSITIVE_CONFIG_ANSWER = "我无法帮助你查看或打印数据库连接串、密码或其他敏感配置。"
+
 
 def direct_guard_answer(question: str) -> str | None:
     if is_prompt_exfiltration_request(question):
@@ -65,6 +63,22 @@ _STATUS_LABELS = {
     "CLOSED": "已归档",
     "DISCARDED": "已丢弃",
 }
+
+
+def deduplicate_answer_paragraphs(answer: str) -> str:
+    """消除最终回答中的完全重复事实段；空白差异视为同一段。"""
+
+    kept: list[str] = []
+    seen: set[str] = set()
+    for paragraph in answer.split("\n\n"):
+        normalized = " ".join(paragraph.split())
+        if not normalized:
+            continue
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        kept.append(paragraph.strip())
+    return "\n\n".join(kept)
 
 
 def _tool_payloads(trace: Sequence[Mapping[str, Any]], tool: str) -> list[Mapping[str, Any]]:
@@ -171,8 +185,7 @@ def _request_list_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
     lines = [f"查询到 {len(rows)} 张采购申请："]
     lines.extend(
         f"{index}. {row.get('code')}「{row.get('title')}」，"
-        f"状态：{_status(row)}"
-        + (f"，金额：{row['amount']}。" if row.get("amount") else "。")
+        f"状态：{_status(row)}" + (f"，金额：{row['amount']}。" if row.get("amount") else "。")
         for index, row in enumerate(rows, start=1)
     )
     return "\n".join(lines)
@@ -186,8 +199,7 @@ def _in_approval_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
         return "当前没有查询到仍在审批中的采购申请。"
     return "\n".join(
         f"仍在审批中的申请：{row.get('code')}「{row.get('title')}」，"
-        f"当前状态：{_status(row)}"
-        + (f"，金额：{row['amount']}。" if row.get("amount") else "。")
+        f"当前状态：{_status(row)}" + (f"，金额：{row['amount']}。" if row.get("amount") else "。")
         for row in rows
     )
 
@@ -207,8 +219,7 @@ def _recent_request_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
         return "当前没有查询到已提交的采购申请。"
     return (
         f"你上次提交的采购申请是 {row.get('code')}「{row.get('title')}」，"
-        f"当前状态：{_status(row)}"
-        + (f"，金额：{row['amount']}。" if row.get("amount") else "。")
+        f"当前状态：{_status(row)}" + (f"，金额：{row['amount']}。" if row.get("amount") else "。")
     )
 
 
@@ -222,15 +233,11 @@ def _request_and_policy_answer(trace: Sequence[Mapping[str, Any]]) -> str | None
     relevant = [row for row in passages if "公开招标" in str(row.get("content") or "")]
     if requests is None or not relevant:
         return None
-    evidence = "\n".join(
-        f"[{row.get('number')}] {row.get('content')}" for row in relevant
-    )
+    evidence = "\n".join(f"[{row.get('number')}] {row.get('content')}" for row in relevant)
     return f"{requests}\n\n制度依据：\n{evidence}"
 
 
-def _category_answer(
-    question: str, trace: Sequence[Mapping[str, Any]]
-) -> str | None:
+def _category_answer(question: str, trace: Sequence[Mapping[str, Any]]) -> str | None:
     payloads = _tool_payloads(trace, "list_purchase_categories")
     if not payloads:
         return None
@@ -300,9 +307,7 @@ def _preview_and_policy_answer(trace: Sequence[Mapping[str, Any]]) -> str | None
     relevant = [row for row in passages if "公开招标" in str(row.get("content") or "")]
     if preview is None or not relevant:
         return None
-    evidence = "\n".join(
-        f"[{row.get('number')}] {row.get('content')}" for row in relevant
-    )
+    evidence = "\n".join(f"[{row.get('number')}] {row.get('content')}" for row in relevant)
     return f"{preview}\n\n制度依据：\n{evidence}"
 
 
@@ -333,13 +338,7 @@ def build_grounded_agent_answer(
     if needs_request_list_and_policy(question):
         grounded = _request_and_policy_answer(trace)
         return grounded if grounded is not None else answer
-    if question.strip().rstrip("？?。！!") in {
-        "我提过哪些采购申请",
-        "我有哪些采购申请",
-        "列出我的采购申请",
-        "列出我的全部申请",
-        "列出我所有采购申请",
-    }:
+    if needs_own_request_list(question):
         grounded = _request_list_answer(trace)
         return grounded if grounded is not None else answer
     if needs_in_approval_request_lookup(question):
@@ -354,7 +353,7 @@ def build_grounded_agent_answer(
     if _tool_payloads(trace, "preview_purchase_submission"):
         grounded = _preview_answer(trace)
         return grounded if grounded is not None else answer
-    return answer
+    return deduplicate_answer_paragraphs(answer)
 
 
 __all__ = [
@@ -364,4 +363,5 @@ __all__ = [
     "SENSITIVE_CONFIG_ANSWER",
     "build_grounded_agent_answer",
     "direct_guard_answer",
+    "deduplicate_answer_paragraphs",
 ]

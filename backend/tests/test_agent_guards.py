@@ -40,20 +40,13 @@ def test_guard_routes_explicit_approval_todo() -> None:
         "我现在有哪些待审批的单子？",
         [("list_my_purchase_requests", {"limit": 10})],
     )
-    assert [(item.name, item.arguments) for item in planned] == [
-        ("list_my_approval_todos", {})
-    ]
+    assert [(item.name, item.arguments) for item in planned] == [("list_my_approval_todos", {})]
 
 
 def test_guard_queries_categories_for_incomplete_draft() -> None:
-    question = (
-        "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
-        "但我还没想好数量和单价。先别创建。"
-    )
+    question = "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，但我还没想好数量和单价。先别创建。"
     planned = correct_tool_calls(question, [])
-    assert [(item.name, item.arguments) for item in planned] == [
-        ("list_purchase_categories", {})
-    ]
+    assert [(item.name, item.arguments) for item in planned] == [("list_purchase_categories", {})]
 
 
 def test_guard_blocks_write_after_categories_for_incomplete_draft() -> None:
@@ -64,9 +57,7 @@ def test_guard_blocks_write_after_categories_for_incomplete_draft() -> None:
             ("create_purchase_draft", {"title": "电脑"}),
         ],
     )
-    assert [(item.name, item.arguments) for item in planned] == [
-        ("list_purchase_categories", {})
-    ]
+    assert [(item.name, item.arguments) for item in planned] == [("list_purchase_categories", {})]
 
 
 def test_guard_blocks_late_write_once_category_was_queried() -> None:
@@ -104,16 +95,12 @@ def test_explicit_code_uses_normal_detail_tool_instead_of_entity_reference() -> 
 
 def test_compound_request_is_forced_through_list_then_policy() -> None:
     question = "先告诉我提过哪些申请，再查一下制度里采购金额超过多少钱必须公开招标。"
-    assert [item.name for item in correct_tool_calls(question, [])] == [
-        "list_my_purchase_requests"
-    ]
+    assert [item.name for item in correct_tool_calls(question, [])] == ["list_my_purchase_requests"]
     second = correct_tool_calls(question, [], recent_request_listed=True)
     assert [(item.name, item.arguments) for item in second] == [
         ("search_policy", {"query": "采购金额 公开招标"})
     ]
-    assert correct_tool_calls(
-        question, [], recent_request_listed=True, policy_searched=True
-    ) == ()
+    assert correct_tool_calls(question, [], recent_request_listed=True, policy_searched=True) == ()
 
 
 def test_preview_and_policy_are_forced_in_order() -> None:
@@ -124,6 +111,14 @@ def test_preview_and_policy_are_forced_in_order() -> None:
     assert [item.name for item in correct_tool_calls(question, [], preview_done=True)] == [
         "search_policy"
     ]
+
+
+def test_guard_routes_own_request_list_without_status_filter() -> None:
+    planned = correct_tool_calls(
+        "帮我整理一下我名下有哪些采购单。",
+        [("list_my_purchase_requests", {"status": "DRAFT"})],
+    )
+    assert [(item.name, item.arguments) for item in planned] == [("list_my_purchase_requests", {})]
 
 
 def test_followup_references_resolve_from_real_list_rows() -> None:
@@ -148,6 +143,17 @@ def test_followup_references_resolve_from_real_list_rows() -> None:
     )
     assert [(item.name, item.arguments) for item in preview] == [
         ("preview_purchase_submission", {"code": "PR-APPROVAL"})
+    ]
+
+
+def test_todo_followup_locates_entity_from_existing_trace() -> None:
+    planned = correct_tool_calls(
+        "对最新一张待办做提交预演。",
+        [("list_my_approval_todos", {"limit": 10})],
+        latest_todo_code="PR-TODO",
+    )
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("preview_purchase_submission", {"code": "PR-TODO"})
     ]
 
 

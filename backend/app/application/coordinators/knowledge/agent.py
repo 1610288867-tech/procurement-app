@@ -444,6 +444,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
                 pieces.append(item.answer)
                 usage = item.usage
                 stop_reason = item.stop_reason
+                prepared["context_version"] = item.context_version
                 agent_sources = list(item.sources)
 
             await self._finish_run(

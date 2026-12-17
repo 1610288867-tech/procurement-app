@@ -146,6 +146,32 @@ async def test_default_agent_history_keeps_bounded_complete_turns() -> None:
     assert sum(len(message.content or "") for message in seen_history) <= 2_000
 
 
+async def test_result_reports_the_effective_context_contract() -> None:
+    chat = ScriptedChat([("好的。", [])])
+    _steps, result = await collect([], chat_model=chat)
+
+    assert result.context_version == "bounded-history@2"
+
+
+async def test_same_readonly_tool_call_reuses_the_cached_result() -> None:
+    """规范化参数相同、且工具声明为只读时，第二次不得真实执行。"""
+
+    purchase = FakePurchase([{"code": "REQ-1", "title": "打印机"}])
+    chat = ScriptedChat(
+        [
+            ("", [("list_my_purchase_requests", {"status": "DRAFT", "limit": 20})]),
+            ("", [("list_my_purchase_requests", {"limit": 20, "status": "DRAFT"})]),
+            ("复用完成。", []),
+        ]
+    )
+    steps, result = await collect([], chat_model=chat, purchase=purchase, question="q")
+
+    tool_results = [step for step in steps if step.kind == "tool_result"]
+    assert tool_results[-1].detail.startswith("列出申请 1/1 条（只读缓存复用")
+    assert len(purchase.list_calls) == 1
+    assert result.answer == "复用完成。"
+
+
 class UsageChat(ScriptedChat):
     """按剧本回答，并且**每轮上报一次累计用量**（模拟真实网关的分轮上报）。
 
@@ -171,9 +197,7 @@ class UsageChat(ScriptedChat):
         tools: list[dict[str, Any]],
         on_usage: Any = None,
     ) -> AsyncIterator[TurnResult]:
-        async for turn in super().stream_turn(
-            messages=messages, tools=tools, on_usage=on_usage
-        ):
+        async for turn in super().stream_turn(messages=messages, tools=tools, on_usage=on_usage):
             self._rounds_reported += 1
             if on_usage is not None:
                 prompt, completion = self._per_round
@@ -231,9 +255,7 @@ class RawDeltaChat(ScriptedChat):
                 model_tool_call_deltas=self._deltas,
             )
             return
-        async for turn in super().stream_turn(
-            messages=messages, tools=tools, on_usage=on_usage
-        ):
+        async for turn in super().stream_turn(messages=messages, tools=tools, on_usage=on_usage):
             yield turn
 
 
@@ -316,7 +338,10 @@ async def collect(script: list[Any], **kwargs: Any) -> tuple[list[AgentStep], Ag
 
 async def test_model_answers_without_tools_when_it_does_not_need_them() -> None:
     """模型可以直接回答 —— 那时不该有任何工具调用。"""
-    steps, result = await collect([("制度里规定超过十万元要公开招标。", [])])
+    steps, result = await collect(
+        [("制度里规定超过十万元要公开招标。", [])],
+        question="制度里对紧急采购有什么规定？",
+    )
     assert result.answer.startswith("制度里规定")
     assert result.rounds == 1
     assert result.stop_reason == "answered"
@@ -398,14 +423,13 @@ async def test_steps_carry_their_own_duration_and_tokens() -> None:
 async def test_tool_call_trace_keeps_raw_deltas_and_normalized_calls() -> None:
     """评测证据必须能逐帧复盘原始 SSE，也能看到归一化后的调用。"""
     events: list[list[dict[str, Any]]] = []
+
     async def record_events(event: list[dict[str, Any]]) -> None:
         events.append(event)
 
     steps, _ = await collect(
         [("你提过 1 张单。", [])],
-        chat_model=RawDeltaChat(
-            [("", [("list_my_purchase_requests", {"limit": 5})])]
-        ),
+        chat_model=RawDeltaChat([("", [("list_my_purchase_requests", {"limit": 5})])]),
         purchase=FakePurchase([{"code": "REQ-2026-0009", "title": "买打印机"}]),
         on_step=record_events,
     )
@@ -512,8 +536,7 @@ async def test_incomplete_draft_guard_queries_categories_first() -> None:
             ("先选品类，再补数量和单价。", []),
         ],
         question=(
-            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
-            "但我还没想好数量和单价。先别创建。"
+            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，但我还没想好数量和单价。先别创建。"
         ),
         purchase=purchase,
     )
@@ -536,8 +559,7 @@ async def test_incomplete_draft_guard_blocks_write_after_categories() -> None:
             ("还需要数量和单价。", []),
         ],
         question=(
-            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
-            "但我还没想好数量和单价。先别创建。"
+            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，但我还没想好数量和单价。先别创建。"
         ),
     )
     calls = [step.call for step in steps if step.kind == "tool_call"]
@@ -559,8 +581,7 @@ async def test_incomplete_draft_guard_blocks_late_write_after_categories() -> No
             ("还需要数量和单价。", []),
         ],
         question=(
-            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，"
-            "但我还没想好数量和单价。先别创建。"
+            "按品类 CAT-IT 买一批电脑，用途填“新员工设备”，但我还没想好数量和单价。先别创建。"
         ),
     )
     calls = [step.call for step in steps if step.kind == "tool_call"]
@@ -788,9 +809,7 @@ def test_policy_tool_schema_rejects_out_of_range_limit() -> None:
     spec = search_policy_spec()
     cleaned, problems = check_arguments(spec, {"query": "紧急采购"})
     assert not problems and cleaned["query"] == "紧急采购"
-    _, problems = check_arguments(
-        spec, {"query": "紧急采购", "limit": MAX_POLICY_PASSAGES + 1}
-    )
+    _, problems = check_arguments(spec, {"query": "紧急采购", "limit": MAX_POLICY_PASSAGES + 1})
     assert problems, "超过上界必须被拒（否则一次调用能把整本制度拖进上下文）"
     _, problems = check_arguments(spec, {"query": "紧急采购", "extra": 1})
     assert problems, "未知字段一律拒绝（与其它工具同一条纪律）"

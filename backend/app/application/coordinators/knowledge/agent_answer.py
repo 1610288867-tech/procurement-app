@@ -136,6 +136,7 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
                 rounds = item.rounds
                 reused = item.reused_steps
                 agent_sources = list(item.sources)
+                prepared["context_version"] = item.context_version
 
             # 跑到这里说明循环正常结束（没有异常、生成器没被关）→ 记为 FINISHED。
             # 用 `RUN_FINISHED` 而不是"删掉这次运行"：**修完的记录本身是证据**
