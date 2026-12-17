@@ -12,11 +12,17 @@ from app.application.coordinators.knowledge._shared import (
 from app.application.ports import (
     ChatMessage,
 )
+from app.domain.agent_context import AGENT_HISTORY_MAX_MESSAGES
 from app.errors import NotFoundError
 
 
 class SessionsOpsMixin(KnowledgeOpsCore):
-    async def _recent_history(self, *, session_id: uuid.UUID, limit: int = 6) -> list[ChatMessage]:
+    async def _recent_history(
+        self,
+        *,
+        session_id: uuid.UUID,
+        limit: int = AGENT_HISTORY_MAX_MESSAGES,
+    ) -> list[ChatMessage]:
         """取同一会话里最近几条消息，当作**短期记忆**喂给 Agent。
 
         ⚠️ 这是本次改动**顺手补上的一个真缺口**：`run_agent` 的 `history`

@@ -1,0 +1,74 @@
+{
+  "created_at": "2026-12-17",
+  "stage": "global-optimization-stage-4",
+  "model_name": "qwen2.5-3b-instruct-q4km",
+  "source": {
+    "provider": "ModelScope",
+    "repository": "qwen/Qwen2.5-3B-Instruct-GGUF",
+    "revision": "master",
+    "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+    "url": "https://modelscope.cn/models/qwen/Qwen2.5-3B-Instruct-GGUF/resolve/master/qwen2.5-3b-instruct-q4_k_m.gguf",
+    "expected_bytes": 2104932768,
+    "remote_content_range": "bytes 0-0/2104932768",
+    "remote_linked_etag_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+    "local_bytes": 2104932768,
+    "local_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+    "reuse_note": "A byte-identical local copy was found and fully hashed before import; the redundant 2.1 GB download was stopped and its temporary files were deleted."
+  },
+  "install": {
+    "ollama_version": "0.40.3",
+    "models_dir": "D:\\procurement-app\\.ollama\\models",
+    "weight_blob": "sha256-626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+    "modelfile": ".ollama/modelfiles/qwen2.5-3b-instruct-q4km.Modelfile",
+    "manifest_id": "f6359e59ab44",
+    "parameter_size": "3.4B",
+    "quantization_level": "Q4_K_M",
+    "capabilities": ["tools", "completion"],
+    "parameters": {
+      "num_ctx": 16384,
+      "temperature": 0.2,
+      "top_p": 0.9
+    }
+  },
+  "smoke": {
+    "endpoint": "/v1/chat/completions",
+    "model": "qwen2.5-3b-instruct-q4km",
+    "content": "OK",
+    "tool_calls": null,
+    "wall_ms": 2935
+  },
+  "resources": {
+    "gpu": "NVIDIA GeForce RTX 4070 Laptop GPU",
+    "gpu_total_mib": 8187,
+    "gpu_free_before_load_mib": 7056,
+    "llama_server_started_ms": 1520,
+    "projected_cuda_breakdown_mib": {
+      "total": 2595,
+      "model": 1834,
+      "context": 576,
+      "compute": 185
+    },
+    "projected_host_breakdown_mib": {
+      "total": 214,
+      "model": 167,
+      "context": 0,
+      "compute": 48
+    },
+    "process_memory_after_load_bytes": {
+      "llama_server_working_set": 635359232,
+      "llama_server_private": 3707789312,
+      "ollama_working_set": 40611840,
+      "ollama_private": 64331776
+    }
+  },
+  "evaluation_config": {
+    "prompt_version": "v3",
+    "context_version": "bounded-history@1",
+    "chat_model": "qwen2.5-3b-instruct-q4km",
+    "embedding_model": "quentinz/bge-small-zh-v1.5",
+    "runs_per_suite": 3,
+    "diagnostic_file": "stage4-qwen25-3b-q4km-diagnostic-2026-12-17-r3.json",
+    "holdout_file": "stage4-qwen25-3b-q4km-holdout-2026-12-17-r3.json",
+    "holdout_used_for_tuning": false
+  }
+}

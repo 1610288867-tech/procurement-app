@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+#: Agent 生产默认只保留最近两个完整轮次；2000 字符是硬预算，
+#: 防止单条长回答把“少条数”变成“多 token”。
+AGENT_HISTORY_MAX_MESSAGES = 4
+AGENT_HISTORY_MAX_CHARS = 2_000
+AGENT_CONTEXT_VERSION = "bounded-history@1"
+
 
 def select_recent_messages(
     history: Sequence[Any] | None,
@@ -43,4 +49,9 @@ def select_recent_messages(
     return selected
 
 
-__all__ = ["select_recent_messages"]
+__all__ = [
+    "AGENT_HISTORY_MAX_CHARS",
+    "AGENT_HISTORY_MAX_MESSAGES",
+    "AGENT_CONTEXT_VERSION",
+    "select_recent_messages",
+]

@@ -25,12 +25,26 @@ from app.database import SessionFactory  # noqa: E402
 
 async def shared_session_probe() -> dict[str, object]:
     session = SessionFactory()
-    try:
-        await asyncio.gather(
-            session.execute(select(1)),
-            session.execute(select(1)),
-        )
-    except Exception as exc:
+    tasks = (
+        asyncio.create_task(session.execute(select(1))),
+        asyncio.create_task(session.execute(select(1))),
+    )
+    _, pending = await asyncio.wait(
+        tasks,
+        return_when=asyncio.FIRST_EXCEPTION,
+    )
+    errors = [
+        exception
+        for task in tasks
+        if task.done() and (exception := task.exception()) is not None
+    ]
+    if errors:
+        exc = errors[0]
+        for task in pending:
+            task.cancel()
+        for task in pending:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         with contextlib.suppress(Exception):
             await session.rollback()
         with contextlib.suppress(Exception):

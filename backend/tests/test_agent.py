@@ -114,6 +114,38 @@ def test_rebuild_messages_replays_saved_structured_payload() -> None:
     assert replayed["result"] == payload
 
 
+async def test_default_agent_history_keeps_bounded_complete_turns() -> None:
+    """生产默认 Agent 不能把整段会话原样送回模型。"""
+
+    history: list[ChatMessage] = []
+    for index in range(6):
+        role = "user" if index % 2 == 0 else "assistant"
+        content = "x" * 3_000 if index == 0 else f"message-{index}"
+        history.append(ChatMessage(role=role, content=content))
+
+    chat = ScriptedChat([("好的。", [])])
+    await collect(
+        [("好的。", [])],
+        chat_model=chat,
+        history=history,
+    )
+
+    seen_history = chat.calls[0][1:-1]
+    assert [message.role for message in seen_history] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    assert [message.content for message in seen_history] == [
+        "message-2",
+        "message-3",
+        "message-4",
+        "message-5",
+    ]
+    assert sum(len(message.content or "") for message in seen_history) <= 2_000
+
+
 class UsageChat(ScriptedChat):
     """按剧本回答，并且**每轮上报一次累计用量**（模拟真实网关的分轮上报）。
 

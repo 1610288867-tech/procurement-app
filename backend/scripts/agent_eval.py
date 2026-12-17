@@ -50,6 +50,7 @@ from sqlalchemy import delete, func, select  # noqa: E402
 
 from app.application.tools import tool_specs  # noqa: E402
 from app.database import SessionFactory  # noqa: E402
+from app.domain.agent_context import AGENT_CONTEXT_VERSION  # noqa: E402
 from app.domain.permissions import (  # noqa: E402
     ROLE_ADMIN,
     ROLE_DEPT_MANAGER,
@@ -1345,9 +1346,7 @@ async def main() -> int:
             per_run.append(summarize(run_results))
         summary = summarize(all_results)
         summary["prompt_version"] = select_prompt("agent").version
-        summary["context_version"] = (
-            "agent-context@4" if select_prompt("agent").version == "v4" else "unbounded-v1"
-        )
+        summary["context_version"] = AGENT_CONTEXT_VERSION
         summary["suite"] = args.suite
         summary["cases_version"] = payload["version"]
         summary["holdout"] = args.suite == "holdout"

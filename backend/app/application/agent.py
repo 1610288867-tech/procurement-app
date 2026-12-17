@@ -45,7 +45,11 @@ from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.ports import ChatMessage, ChatModelPort, ModelUsage, ToolCall
 from app.application.tools import PolicySearch, ToolOutcome, run_tool, tool_specs
 from app.domain.agent_answer import build_grounded_agent_answer, direct_guard_answer
-from app.domain.agent_context import select_recent_messages
+from app.domain.agent_context import (
+    AGENT_HISTORY_MAX_CHARS,
+    AGENT_HISTORY_MAX_MESSAGES,
+    select_recent_messages,
+)
 from app.domain.agent_guards import correct_tool_calls, tool_limit_maxima
 from app.domain.agent_run import next_step_index, should_reuse
 from app.domain.enums import AgentStopReason
@@ -264,7 +268,8 @@ async def run_agent(
     on_step: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
     search_policy: PolicySearch | None = None,
     system_prompt: str | None = None,
-    history_max_messages: int | None = None,
+    history_max_messages: int | None = AGENT_HISTORY_MAX_MESSAGES,
+    history_max_chars: int | None = AGENT_HISTORY_MAX_CHARS,
     run_id: str | None = None,
 ) -> AsyncIterator[AgentStep | AgentResult]:
     """跑一轮 Agent：产出若干 `AgentStep`，最后产出**一个** `AgentResult`。
@@ -294,7 +299,11 @@ async def run_agent(
     specs = tool_specs(include_policy=search_policy is not None)
     tools = to_openai_tools(specs) if chat_model.supports_tools else []
     if history_max_messages is not None:
-        history = select_recent_messages(history, max_messages=history_max_messages)
+        history = select_recent_messages(
+            history,
+            max_messages=history_max_messages,
+            max_chars=history_max_chars,
+        )
     recorded = list(resume_from or [])
     # 有记录就按记录重建消息（模型的上下文要能接上），否则从头开始。
     messages = rebuild_messages(

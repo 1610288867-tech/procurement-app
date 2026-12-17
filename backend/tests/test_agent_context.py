@@ -2,8 +2,12 @@
 
 import pytest
 
+from app.application.coordinators.knowledge.sessions import SessionsOpsMixin
 from app.application.ports import ChatMessage
-from app.domain.agent_context import select_recent_messages
+from app.domain.agent_context import (
+    AGENT_CONTEXT_VERSION,
+    select_recent_messages,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -48,3 +52,27 @@ def test_context_budget_keeps_complete_recent_turns() -> None:
     )
 
     assert selected == history[-2:]
+
+
+def test_bounded_context_has_an_evidence_version() -> None:
+    """上下文口径变化必须进入评测证据，不能继续沿用 unbounded 版本名。"""
+
+    assert AGENT_CONTEXT_VERSION == "bounded-history@1"
+    assert AGENT_CONTEXT_VERSION != "unbounded-v1"
+
+
+async def test_recent_history_read_matches_model_context_bound() -> None:
+    """数据库读取上限不应大于 Agent 实际保留的历史上限。"""
+
+    captured: dict[str, int] = {}
+
+    class Repo:
+        async def recent_messages(self, session_id: object, *, limit: int):
+            captured["limit"] = limit
+            return []
+
+    coordinator = object.__new__(SessionsOpsMixin)
+    coordinator._knowledge = Repo()  # type: ignore[attr-defined]
+
+    assert await coordinator._recent_history(session_id=object()) == []
+    assert captured["limit"] == 4
