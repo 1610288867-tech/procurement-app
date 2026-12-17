@@ -436,6 +436,12 @@ async def setup_world() -> dict[str, Any]:
         "requester": requester,
         "manager": manager,
         "outsider": outsider,
+        "actor_usernames": {
+            "admin": admin_name,
+            "requester": requester_name,
+            "manager": manager_name,
+            "outsider": outsider_name,
+        },
         "category_id": category["id"],
         "request_code": draft_a["code"],
         "outsider_code": outsider_draft["code"],
@@ -1337,6 +1343,8 @@ async def main() -> int:
         specs = tool_specs(include_policy=True)
         for run_no in range(args.runs):
             print(f"\n第 {run_no + 1}/{args.runs} 轮")
+            for actor_name, username in world["actor_usernames"].items():
+                await login(world[actor_name], username)
             run_results: list[dict[str, Any]] = []
             for case in cases:
                 result = await run_case(case, world, specs)

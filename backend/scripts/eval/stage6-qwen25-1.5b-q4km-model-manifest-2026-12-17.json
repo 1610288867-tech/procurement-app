@@ -1,0 +1,75 @@
+{
+  "created_at": "2026-12-17",
+  "stage": "global-optimization-stage-6-capability-floor",
+  "model_name": "qwen2.5-1.5b-instruct-q4km",
+  "source": {
+    "provider": "ModelScope",
+    "repository": "qwen/Qwen2.5-1.5B-Instruct-GGUF",
+    "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "expected_bytes": 1117320736,
+    "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    "verification": "Remote Content-Range size and X-Linked-ETag were checked before download; local bytes and SHA256 matched before atomic rename."
+  },
+  "install": {
+    "ollama_version": "0.40.3",
+    "manifest_id": "2c64cfd758ef",
+    "parameter_size": "1.8B",
+    "quantization_level": "Q4_K_M",
+    "capabilities": ["tools", "completion"],
+    "parameters": {
+      "num_ctx": 16384,
+      "temperature": 0.2,
+      "top_p": 0.9
+    }
+  },
+  "smoke": {
+    "content": "OK",
+    "tool_calls": null,
+    "elapsed_ms": 2435
+  },
+  "resources": {
+    "process_memory_after_models_loaded": [
+      {
+        "name": "llama-server",
+        "pid": 29116,
+        "working_set_bytes": 2779553792,
+        "private_bytes": 4754964480
+      },
+      {
+        "name": "llama-server",
+        "pid": 29500,
+        "working_set_bytes": 561491968,
+        "private_bytes": 946229248
+      },
+      {
+        "name": "ollama",
+        "pid": 16780,
+        "working_set_bytes": 44007424,
+        "private_bytes": 69611520
+      }
+    ]
+  },
+  "evaluation_config": {
+    "prompt_version": "v3",
+    "context_version": "bounded-history@2",
+    "chat_model": "qwen2.5-1.5b-instruct-q4km",
+    "embedding_model": "quentinz/bge-small-zh-v1.5",
+    "runs_per_suite": 3,
+    "diagnostic_file": "stage6-qwen25-1.5b-q4km-diagnostic-2026-12-17-r3.json",
+    "holdout_file": "stage6-qwen25-1.5b-q4km-holdout-2026-12-17-r3.json",
+    "invalid_holdout_file": "stage6-qwen25-1.5b-q4km-holdout-2026-12-17-r3-invalid-auth.json",
+    "invalidation_reason": "The first holdout attempt was invalidated by access-token expiry: run 3 contained 23 HTTP 401 responses, so it cannot be attributed to model quality. The evaluator now relogs actors at the start of every run; only the second attempt is authoritative.",
+    "holdout_used_for_tuning": false
+  },
+  "verdict": {
+    "diagnostic_auto": "57/63",
+    "diagnostic_manual_review_pending": 12,
+    "diagnostic_effective_ceiling": "69/75 (0.9200)",
+    "holdout_auto": "54/66",
+    "holdout_manual_review_pending": 9,
+    "holdout_effective_ceiling": "63/75 (0.8400)",
+    "combined_effective_ceiling": "132/150 (0.8800)",
+    "accepted": false,
+    "reason": "Even with every pending manual review accepted, combined completion is 0.88 and below the frozen 0.90 gate; holdout is far outside the 0.05 non-inferiority margin versus 7B."
+  }
+}
