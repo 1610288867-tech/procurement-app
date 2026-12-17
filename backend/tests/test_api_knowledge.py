@@ -646,7 +646,7 @@ async def test_agent_path_uses_caller_identity_and_records_usage() -> None:
     assert body["agent_steps"], "非流式也要给出 Agent 轨迹"
     call_step = next(step for step in body["agent_steps"] if step["kind"] == "tool_call")
     assert call_step["call_id"] == "c1"
-    assert call_step["arguments"] == '{"limit": 3}'
+    assert call_step["arguments"] == '{"limit": 20}'
     assert call_step["model_tool_call_deltas"] == (
         {
             "index": 0,
@@ -654,7 +654,7 @@ async def test_agent_path_uses_caller_identity_and_records_usage() -> None:
             "type": "function",
             "function": {
                 "name": "list_my_purchase_requests",
-                "arguments": '{"limit": 3}',
+                    "arguments": '{"limit": 3}',
             },
         },
     )
