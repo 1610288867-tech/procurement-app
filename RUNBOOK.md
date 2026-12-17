@@ -261,6 +261,7 @@ cd backend
 | MCP 只读面 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/mcp_probe.py` |
 | 附件保留期治理 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.attachment_retention --retention-days <天数>`；默认 dry-run，加 `--execute` 才物理删除已软删且超过保留期的文件。数据库审计记录保留 |
 | WAL 归档盘点 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/wal_archive_inventory.py`（可加 `--json`）；只读清单，不做删除 |
+| 阶段 1 合成边界诊断 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.stage1_diagnostic --save scripts/eval/stage1-synthetic-boundaries-<日期>.json`；不调用真实模型，只压 6/50/200 历史、前缀稳定、并发重试账本和大工具结果。真实业务压力继续跑下方既有专项与固定回归 |
 
 ### 2.5 清理与迁移
 
