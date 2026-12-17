@@ -29,8 +29,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-#: 每片目标长度（字符）。计划给的区间是 500–800，取中值。
-CHUNK_SIZE = 600
+#: 每片目标长度（字符）。阶段 4B 从 600 降到 480：llama.cpp 的 BGE 运行时
+#: 不静默截断，600 中文字实测为 664 token 并返回 500；480 字保留 token 余量。
+CHUNK_SIZE = 480
 #: 相邻片的重叠长度。不重叠会让跨段的条文条件被切断（见文件头）。
 CHUNK_OVERLAP = 100
 #: 短于这个长度的尾片并入上一片（小片在检索里天然吃亏）。

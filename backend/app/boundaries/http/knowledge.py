@@ -68,6 +68,10 @@ from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
 from app.infrastructure.circuit_breaker_store import shared_breaker
 from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
+from app.infrastructure.llamacpp_runtime import (
+    SettingsLlamaCppChat,
+    SettingsLlamaCppEmbedding,
+)
 from app.infrastructure.object_store import LocalObjectStore
 from app.infrastructure.repositories.audit_repo import AuditLogRepository
 from app.infrastructure.resilient_chat import wrap_if_remote
@@ -86,6 +90,11 @@ def _chat_model() -> Any:
     不是错误分支 —— 它换来的是一条永远可用的链路。
     """
     settings = get_settings()
+    if (
+        settings.knowledge_llm_provider == "llamacpp"
+        and settings.knowledge_llm_model
+    ):
+        return SettingsLlamaCppChat(settings)
     if (
         settings.knowledge_llm_base_url
         and settings.knowledge_llm_api_key
@@ -128,6 +137,8 @@ def _embedder() -> EmbeddingPort:
     provider = (settings.knowledge_embedding_provider or "").strip().lower()
     if provider == "local":
         return LocalHashEmbedding()
+    if provider == "llamacpp":
+        return SettingsLlamaCppEmbedding(settings)
     if provider == "ollama":
         # 用**embedding 自己的地址**（默认就指向本机 Ollama），
         # 不借用对话模型的地址 —— 对话可以用云端而 embedding 用本地，反之亦然。
@@ -774,9 +785,10 @@ async def upload_doc(
     """
     raw = await file.read()
     content_type = file.content_type or "application/octet-stream"
-    body = await knowledge_coordinator(
+    coordinator = knowledge_coordinator(
         session, audit=_audit_trail(request, session, user)
-    ).upload_doc(
+    )
+    body = await coordinator.upload_doc(
         actor_id=user.id,
         source_key=source_key,
         title=title,
@@ -866,9 +878,10 @@ async def retry_doc(
     审计（H-002）记的是**认领成功**（`FAILED → PENDING` 的条件更新赢了一次）：
     两个管理员同时点，只有真正拿到工作的那个留痕。
     """
-    body = await knowledge_coordinator(
+    coordinator = knowledge_coordinator(
         session, audit=_audit_trail(request, session, user)
-    ).retry_doc(doc_id=doc_id)
+    )
+    body = await coordinator.retry_doc(doc_id=doc_id)
     return DocOut.model_validate(body)
 
 
@@ -896,9 +909,10 @@ async def archive_doc(
     `current_doc_ids` 不再选它。如果停用的是最高版本，同一 `source_key`
     下面仍生效的较低版本会自动回到检索范围。
     """
-    body = await knowledge_coordinator(
+    coordinator = knowledge_coordinator(
         session, audit=_audit_trail(request, session, user)
-    ).archive_doc(doc_id=doc_id, reason=payload.reason)
+    )
+    body = await coordinator.archive_doc(doc_id=doc_id, reason=payload.reason)
     return DocOut.model_validate(body)
 
 
@@ -918,9 +932,10 @@ async def restore_doc(
     request: Request,
     session: SessionDep,
 ) -> DocOut:
-    body = await knowledge_coordinator(
+    coordinator = knowledge_coordinator(
         session, audit=_audit_trail(request, session, user)
-    ).restore_doc(doc_id=doc_id)
+    )
+    body = await coordinator.restore_doc(doc_id=doc_id)
     return DocOut.model_validate(body)
 
 

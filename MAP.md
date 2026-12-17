@@ -1,7 +1,7 @@
 # MAP · 当前环境与代码映射
 
 > 记录本机事实，不写启动教程；操作命令的唯一权威是 [RUNBOOK.md](RUNBOOK.md)。
-> 最后核实：2026-12-09（Ollama 对话模型上下文复核）
+> 最后核实：2026-12-17（llama.cpp 本地运行时与模型清单）
 
 ## 一、位置关系
 
@@ -23,6 +23,7 @@
 | 8000 | 后端 API / Uvicorn |
 | 5173 | 前端 Vite 或 web 容器 |
 | 11434 | 本机 Ollama |
+| 8081 / 8082 | 阶段 4B 受控 llama.cpp chat / embedding（仅本机回环，懒启动） |
 | 9222 | 浏览器自检、窄屏自检和 m6 页面实测共用，禁止并发冲突 |
 | 9333 | m11 知识库实测 |
 | 9090 / 3000 | 可选 Prometheus / Grafana |
@@ -38,14 +39,15 @@
 | Python | 3.12，虚拟环境 `backend/.venv` |
 | PostgreSQL / pgvector | 16.15 / 0.8.6 |
 | Ollama | 0.40.3，项目模型目录 `.ollama/models`；2026-12-09 对话模型标签 `qwen2.5-7b-instruct` 的清单参数为 `num_ctx=16384`（同一权重 blob 从 8192 重建，依据 `.tmp/qwen2.5-7b-instruct-16k.Modelfile`） |
+| llama.cpp | llama-server 0.5.0-dev（commit `631109b34`），预置在 gitignore 的 `backend/.llamacpp/`；模型清单在 `backend/config/models/` |
 | 前端 | Node 运行环境；React/Vite/TS 版本以 `frontend/package.json` 与 lockfile 为准 |
 | 浏览器 | 验收脚本使用独立无窗口 Edge，不操作用户现有浏览器 |
 
-已装模型：`qwen2.5-7b-instruct` 用于对话，`quentinz/bge-small-zh-v1.5` 用于 512 维 embedding。旧 3B 已删除。模型安装、导入和服务启动见 RUNBOOK。
+Ollama 已装 `qwen2.5-7b-instruct` 与 `quentinz/bge-small-zh-v1.5`，保留回退。llama.cpp 预置同一 3B Q4_K_M 与 BGE-small GGUF；大小 / SHA256 / 上下文 / 许可证 / runtime version 见 `backend/config/models/*.json`。
 
 ## 四、配置
 
-`backend/app/config.py` 是配置定义来源，模板为 `.env.example`；本机配置放在 **`backend/.env`**，不是仓库根。当前共 18 项：
+`backend/app/config.py` 是配置定义来源，模板为 `.env.example`；本机配置放在 **`backend/.env`**，不是仓库根。阶段 4B 后配置新增本地运行时项：
 
 | 配置 | 默认 / 说明 |
 | --- | --- |
@@ -59,8 +61,11 @@
 | `KNOWLEDGE_MIN_SCORE` / `KNOWLEDGE_STRONG_SCORE` | 0.50 / 0.70；与 embedding 配套标定 |
 | `KNOWLEDGE_SOURCE_PREFIX` | 默认空；评测时限定 `EVAL-` 池 |
 | `KNOWLEDGE_LLM_BASE_URL` / `_API_KEY` / `_MODEL` | 三项齐全才开启远端对话 Agent 路径 |
+| `KNOWLEDGE_LLM_PROVIDER` | 默认 `openai`（Ollama / 云端）；显式 `llamacpp` 才启动受控本地运行时 |
+| `LLAMACPP_RUNTIME_EXE` / `_MODELS_DIR` / `_CHAT_MANIFEST` / `_EMBEDDING_MANIFEST` | 空运行时默认 `backend/.llamacpp/llama-server.exe`；清单路径相对 backend |
+| `LLAMACPP_CHAT_PORT` / `_EMBEDDING_PORT` | 默认 8081 / 8082 |
 | `KNOWLEDGE_LLM_PRICES` | 空表示成本未知，不伪造 0 |
-| `KNOWLEDGE_EMBEDDING_PROVIDER` | `ollama`；`local` 是受控离线退路 |
+| `KNOWLEDGE_EMBEDDING_PROVIDER` | 当前实验 `llamacpp`；`ollama` 回退，`local` 是受控离线退路 |
 | `KNOWLEDGE_EMBEDDING_BASE_URL` | 默认 `http://127.0.0.1:11434` |
 | `KNOWLEDGE_EMBEDDING_MODEL` | `quentinz/bge-small-zh-v1.5` |
 
@@ -98,6 +103,7 @@ frontend/src/
 | `scripts/run-api.ps1` / `run-web.ps1` | 单独运行后端 / 前端 |
 | `scripts/seed.ps1` / `seed-demo.ps1` | 基础数据 / 演示数据 |
 | `scripts/ollama.ps1` | 模型状态、拉取和服务 |
+| `backend/scripts/llamacpp_smoke.py` | llama.cpp chat / embedding 真实协议冒烟 |
 | `scripts/回归验收.ps1` | 固定 14 步回归 |
 | `docker compose up -d --build` | 容器方式启动全栈 |
 

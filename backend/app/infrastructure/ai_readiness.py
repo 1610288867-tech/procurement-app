@@ -22,14 +22,21 @@ Ollama 场景额外读 `/api/tags` 判断模型是否已安装。
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
 from app.config import Settings
+from app.infrastructure.llamacpp_runtime import (
+    ModelManifest,
+    ModelManifestError,
+    load_manifest,
+)
 
 #: 探测结果缓存时长。与前端 30s 轮询对齐：一个窗口最多一次真探测。
 DEFAULT_TTL_SECONDS = 30.0
@@ -114,6 +121,19 @@ class AiReadinessProbe:
     async def _probe_llm(
         self, client: httpx.AsyncClient, settings: Settings
     ) -> dict[str, Any]:
+        if settings.knowledge_llm_provider == "llamacpp":
+            reachable, present, detail, model_name = _llamacpp_asset_state(
+                settings, settings.llamacpp_chat_manifest
+            )
+            return {
+                "configured": True,
+                "mode": "local",
+                "model": model_name,
+                "reachable": reachable,
+                "model_present": present,
+                "detail": detail,
+                "latency_ms": None,
+            }
         configured = bool(
             settings.knowledge_llm_base_url
             and settings.knowledge_llm_api_key
@@ -151,6 +171,18 @@ class AiReadinessProbe:
                 "reachable": True,
                 "model_present": True,
                 "detail": "local",
+                "latency_ms": None,
+            }
+        if provider == "llamacpp":
+            reachable, present, detail, model_name = _llamacpp_asset_state(
+                settings, settings.llamacpp_embedding_manifest
+            )
+            return {
+                **base,
+                "model": model_name,
+                "reachable": reachable,
+                "model_present": present,
+                "detail": detail,
                 "latency_ms": None,
             }
         if provider != "ollama":
@@ -280,6 +312,38 @@ def _origin(base_url: str) -> str | None:
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return None
     return f"{parts.scheme}://{parts.netloc}"
+
+
+def _llamacpp_asset_state(
+    settings: Settings, configured_manifest: str
+) -> tuple[bool, bool | None, str, str | None]:
+    """启动前静态检查清单、运行时与权重大小；不加载模型、不调用推理。"""
+
+    try:
+        manifest_path = Path(configured_manifest)
+        if not manifest_path.is_absolute():
+            manifest_path = Path.cwd() / manifest_path
+        manifest: ModelManifest = load_manifest(
+            json.loads(manifest_path.read_text(encoding="utf-8"))
+        )
+        executable = (
+            Path(settings.llamacpp_runtime_exe)
+            if settings.llamacpp_runtime_exe
+            else Path(__file__).resolve().parents[2]
+            / ".llamacpp"
+            / "llama-server.exe"
+        )
+        models_dir = Path(settings.llamacpp_models_dir)
+        if not models_dir.is_absolute():
+            models_dir = Path.cwd() / models_dir
+        weight = models_dir / manifest.file_name
+        if not executable.is_file():
+            return False, False, "unreachable", manifest.model_name
+        if not weight.is_file() or weight.stat().st_size != manifest.expected_bytes:
+            return False, False, "model_missing", manifest.model_name
+        return True, True, "ok", manifest.model_name
+    except (ModelManifestError, OSError, ValueError):
+        return False, None, "invalid_response", None
 
 
 def _model_names(response: httpx.Response) -> list[str] | None:

@@ -16,7 +16,7 @@
      11) 知识库评测质量门禁     —— backend\scripts\knowledge_eval.py --gate
                                    （113 条 Golden QA = 旧 47 + 20 identifier + 46 复杂；MRR 门禁只看旧 47，
                                      比 Recall/MRR/回答率/拒答率硬门槛；
-                                     embedding 走本机 Ollama，见下方说明）
+                                     embedding provider 由 .env 决定）
      12) 清理与残留回查        —— testdata_cleanup.py --scope all（残留非 0 就失败）
 
   > **不在这个入口里的**：`scripts\m6-页面实测.mjs`（51 项，含 M10 全链路）。
@@ -283,17 +283,17 @@ Invoke-Step "窄屏自检 窄屏自检.mjs（21 项，375×812）" {
 # 之前改 prompt、改切分、换 embedding 都只能凭感觉说"好像更好了"。
 # 门槛阈值写在 `backend\scripts\knowledge_eval.py` 的 `GATES` 里（含"为什么定得松"的说明）。
 #
-# ⚠️ **它依赖本机 Ollama**：默认 embedding 是真模型 `quentinz/bge-small-zh-v1.5`，
-# 走 `http://127.0.0.1:11434/api/embed`。启动方式：`.\scripts\ollama.ps1 -Serve`。
+# ⚠️ **它依赖配置选中的 embedding 运行时**：默认实验配置为 llama.cpp BGE-small；
+# Ollama 回退仍可用。对应运行时必须先就绪。
 # 服务不在时这一步会**明确报 embedding 调用失败**，而不是悄悄退回哈希 ——
 # 那会让指标看起来正常、实则测的是另一套向量空间（见 `infrastructure/embeddings.py`）。
 #
-# 想在没有 Ollama 的机器上跑：给这一步加 `--embedding local`，
+# 想在没有模型运行时的机器上跑：给这一步加 `--embedding local`，
 # 但那时 `grounded_rate` / `refusal_rate` 会掉到哈希的水平（0.864 / 0.60），
 # 门槛要跟着放宽 —— 见 `docs/AI-评测baseline.md` 的两套数字对比。
 #
 # 放在"清理"之前：它造的 `EVAL-` 制度文档正好由下一步收掉。
-Invoke-Step "知识库评测质量门禁（113 条 Golden QA，embedding 走 Ollama）" {
+Invoke-Step "知识库评测质量门禁（113 条 Golden QA，embedding provider 由 .env 决定）" {
   $env:PYTHONUTF8 = "1"
   # `--quiet`：关掉应用的每请求日志。不关的话报告会被几十行 INFO 淹掉，
   # 而失败时回归入口只打尾部输出 —— 那就看不到**到底哪个指标没过门槛**。

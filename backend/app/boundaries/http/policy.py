@@ -32,6 +32,9 @@ from app.domain.permissions import ROLE_ADMIN
 from app.domain.policy_explanation import PolicyExplanationError
 from app.errors import BusinessError
 from app.infrastructure.chat_models import OpenAiCompatibleChat
+from app.infrastructure.llamacpp_runtime import (
+    SettingsLlamaCppChat,
+)
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.clause_repo import ClauseRepository
@@ -54,6 +57,11 @@ ClauseCheckMode = Literal["EXACT", "PROBE", "NONE"]
 
 def policy_chat_model() -> ExplanationChatModel | None:
     settings = get_settings()
+    if (
+        settings.knowledge_llm_provider == "llamacpp"
+        and settings.knowledge_llm_model
+    ):
+        return cast(ExplanationChatModel, SettingsLlamaCppChat(settings))
     if (
         settings.knowledge_llm_base_url
         and settings.knowledge_llm_api_key

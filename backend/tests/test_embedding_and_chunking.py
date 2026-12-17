@@ -64,6 +64,15 @@ def test_long_text_is_split_into_overlapping_chunks() -> None:
         assert current.chunk_no == previous.chunk_no + 1
 
 
+def test_default_chunk_size_stays_within_bge_512_token_runtime_limit() -> None:
+    """llama.cpp 不会像 Ollama 一样静默截断；600 中文字实测 664 token。"""
+
+    text = "安全" * 500
+    chunks = chunk_text(text)
+    assert len(chunks) > 1
+    assert all(chunk.length <= 480 for chunk in chunks)
+
+
 def test_chunk_boundaries_prefer_sentence_ends() -> None:
     """切分点**尽量落在句末标点上**（不硬切到句子中间）。
 
@@ -108,9 +117,9 @@ def test_invalid_size_and_overlap_are_refused(size: int, overlap: int) -> None:
         chunk_text("任意文本", size=size, overlap=overlap)
 
 
-def test_defaults_match_the_documented_range() -> None:
-    """默认参数落在计划给的区间（500–800 字带重叠）。"""
-    assert 500 <= CHUNK_SIZE <= 800
+def test_defaults_match_the_bge_512_token_runtime_limit() -> None:
+    """默认 480 字是原 500–800 计划受 BGE token 上限收紧后的安全值。"""
+    assert CHUNK_SIZE == 480
     assert 0 < CHUNK_OVERLAP < CHUNK_SIZE
 
 

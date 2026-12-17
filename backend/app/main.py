@@ -56,6 +56,7 @@ from app.infrastructure.ai_readiness import AiReadinessProbe
 from app.infrastructure.audit_sink import record_denied_attempt
 from app.infrastructure.http_client import close_shared_http_client
 from app.infrastructure.lifecycle import drain
+from app.infrastructure.llamacpp_runtime import shutdown_llamacpp_runtime
 from app.infrastructure.metrics import (
     APP_INFO,
     HTTP_INFLIGHT,
@@ -100,6 +101,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         inflight_at_drain = drain.begin_drain()
         drained, remaining = await drain.wait_drained()
         await sweeper.stop()
+        await shutdown_llamacpp_runtime()
         await close_shared_http_client()
         await engine.dispose()
         logger.info(

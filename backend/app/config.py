@@ -137,6 +137,15 @@ class Settings(BaseSettings):
     knowledge_llm_base_url: str | None = None
     knowledge_llm_api_key: str | None = None
     knowledge_llm_model: str | None = None
+    # `openai` 兼容路径继续作为 Ollama / 云端路径；显式 `llamacpp` 才启动
+    # 受控 llama-server。不设置自动回落，避免“以为换了运行时”。
+    knowledge_llm_provider: str = "openai"
+    llamacpp_runtime_exe: str | None = None
+    llamacpp_models_dir: str = ".llamacpp/models"
+    llamacpp_chat_manifest: str = "config/models/qwen2.5-3b-instruct-q4km.json"
+    llamacpp_embedding_manifest: str = "config/models/bge-small-zh-v1.5.json"
+    llamacpp_chat_port: int = 8081
+    llamacpp_embedding_port: int = 8082
     #
     # 模型单价（**元 / 百万 token**），用于成本核算。格式：
     #     `模型名=输入价,输出价`，多个模型用分号隔开

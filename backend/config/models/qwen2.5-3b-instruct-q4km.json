@@ -1,0 +1,14 @@
+{
+  "model_name": "qwen2.5-3b-instruct-q4km",
+  "url": "https://modelscope.cn/models/qwen/Qwen2.5-3B-Instruct-GGUF/resolve/master/qwen2.5-3b-instruct-q4_k_m.gguf",
+  "file_name": "qwen2.5-3b-instruct-q4_k_m.gguf",
+  "offline_file": ".ollama/models/blobs/sha256-626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "expected_bytes": 2104932768,
+  "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "template": "gguf-embedded-qwen2.5-instruct",
+  "context_length": 16384,
+  "license": "Apache-2.0",
+  "runtime_version": "llama.cpp >= 0.5.0",
+  "embedding": false,
+  "dimension": null
+}

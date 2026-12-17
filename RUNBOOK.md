@@ -99,6 +99,27 @@ KNOWLEDGE_LLM_MODEL=qwen2.5-7b-instruct
 - `-Container` 监听 `0.0.0.0`，同局域网可能访问，演示后关闭。
 - 没有 embedding 服务时明确失败，不静默退回另一套向量空间。
 
+### 1.8 llama.cpp 本地运行时（阶段 4B）
+
+当前本机实验配置：
+
+```ini
+KNOWLEDGE_LLM_PROVIDER=llamacpp
+KNOWLEDGE_EMBEDDING_PROVIDER=llamacpp
+```
+
+- runtime 默认检测 `backend/.llamacpp/llama-server.exe`；该目录与权重不进 Git。
+- 模型资产由 `backend/config/models/*.json` 钉住 URL、大小、SHA256、模板、上下文、许可证和 runtime version；缺失时优先使用清单声明的仓库内离线包，否则 HTTPS 下载到临时文件、校验后原子改名。
+- chat / embedding 懒加载在 8081 / 8082，仅监听 `127.0.0.1`；应用 lifespan 统一停机回收。
+- 真实协议冒烟：
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe scripts\llamacpp_smoke.py --chat --embedding
+```
+
+Ollama 配置保留为回退；不要在 provider 为 `llamacpp` 时假设 11434 必须在线。
+
 ### 1.5 全容器与监控
 
 ```powershell

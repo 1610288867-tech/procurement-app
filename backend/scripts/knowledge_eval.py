@@ -768,6 +768,7 @@ async def run(args: argparse.Namespace) -> int:
         chat_model_note = settings.knowledge_llm_model or "(已配置)"
     else:
         chat_model_note = "local-extractive（离线兜底，已忽略 .env 的对话模型配置）"
+        settings.knowledge_llm_provider = "openai"
         settings.knowledge_llm_base_url = None
         settings.knowledge_llm_api_key = None
         settings.knowledge_llm_model = None
@@ -777,7 +778,7 @@ async def run(args: argparse.Namespace) -> int:
     # 但边界层每次请求都会再调一次 `get_settings()`，拿到的就是同一个对象 ——
     # 所以改动生效，不需要清缓存。
     print(f"embedding：provider={provider}", end="")
-    if provider == "ollama":
+    if provider in {"ollama", "llamacpp"}:
         print(f"  model={settings.knowledge_embedding_model}")
     else:
         print()
@@ -887,6 +888,9 @@ async def run(args: argparse.Namespace) -> int:
             return 0 if summary["cases_failed"] == 0 else 1
     finally:
         await purge(user_id)
+        from app.infrastructure.llamacpp_runtime import shutdown_llamacpp_runtime
+
+        await shutdown_llamacpp_runtime()
 
 
 def embedding_model_of(results: list[dict[str, Any]]) -> str:
@@ -985,7 +989,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--embedding",
-        choices=["local", "ollama"],
+        choices=["local", "ollama", "llamacpp"],
         help="用哪套 embedding 跑这次评测（默认读 .env 里的 KNOWLEDGE_EMBEDDING_PROVIDER）。"
         "**对比实验要用它**：同一次运行里改这一项，报告里会写明是哪套算的数字",
     )

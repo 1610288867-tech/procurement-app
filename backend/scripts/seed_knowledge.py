@@ -58,6 +58,11 @@ from app.config import get_settings
 from app.database import SessionFactory
 from app.domain.chunking import chunk_text, normalize_text
 from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
+from app.infrastructure.llamacpp_runtime import (
+    LlamaCppEmbedding,
+    build_llamacpp_embedding_spec,
+    shared_llamacpp_runtime,
+)
 from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.knowledge import (
     KnowledgeChunkRecord,
@@ -65,7 +70,7 @@ from app.infrastructure.records.knowledge import (
 )
 
 
-def build_embedder() -> LocalHashEmbedding | OllamaEmbedding:
+async def build_embedder() -> LocalHashEmbedding | OllamaEmbedding | LlamaCppEmbedding:
     """按配置造一个 embedding 实现。
 
     ============================ 为什么不复用边界层那个工厂 ============================
@@ -90,7 +95,18 @@ def build_embedder() -> LocalHashEmbedding | OllamaEmbedding:
             base_url=settings.knowledge_embedding_base_url,
             model=settings.knowledge_embedding_model,
         )
-    raise SystemExit(f"未知的 embedding 提供方：{provider!r}（可用值：local / ollama）")
+    if provider == "llamacpp":
+        runtime = shared_llamacpp_runtime(settings)
+        _manifest, spec = await build_llamacpp_embedding_spec(settings, runtime)
+        return LlamaCppEmbedding(
+            runtime=runtime,
+            spec=spec,
+            model_name=_manifest.model_name,
+            port=spec.port or 0,
+        )
+    raise SystemExit(
+        f"未知的 embedding 提供方：{provider!r}（可用值：local / ollama / llamacpp）"
+    )
 
 #: 种子的 source_key 前缀。**刻意不是 `EVAL-`** ——
 #: 那个前缀是评测集的，`knowledge_eval.py` 与 `testdata_cleanup.py` 都会清掉它。
@@ -135,7 +151,7 @@ def load_documents() -> list[SeedDoc]:
 
 
 async def seed_knowledge() -> None:
-    embedder = build_embedder()
+    embedder = await build_embedder()
     print(f"embedding：{embedder.name}（维度 {embedder.dim}）")
 
     created: list[str] = []
@@ -230,4 +246,13 @@ async def seed_knowledge() -> None:
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         raise SystemExit("本脚本不需要参数。用法：python -m scripts.seed_knowledge")
-    asyncio.run(seed_knowledge())
+
+    async def seed_and_shutdown() -> None:
+        from app.infrastructure.llamacpp_runtime import shutdown_llamacpp_runtime
+
+        try:
+            await seed_knowledge()
+        finally:
+            await shutdown_llamacpp_runtime()
+
+    asyncio.run(seed_and_shutdown())

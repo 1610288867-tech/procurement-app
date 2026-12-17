@@ -1,0 +1,462 @@
+"""llama.cpp 本地运行时的通用契约测试。"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app.application.ports import ChatMessage
+from app.boundaries.http.knowledge import _chat_model, _embedder
+from app.boundaries.http.policy import policy_chat_model
+from app.config import Settings
+from app.infrastructure.llamacpp_runtime import (
+    LlamaCppRuntime,
+    ModelManifest,
+    RuntimeSpec,
+    build_llamacpp_chat_spec,
+    build_llamacpp_embedding_spec,
+    ensure_model_file,
+    load_manifest,
+    shared_llamacpp_runtime,
+    shutdown_llamacpp_runtime,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _manifest(tmp_path: Path, **overrides: Any) -> ModelManifest:
+    values: dict[str, Any] = {
+        "model_name": "test-chat",
+        "url": "https://models.example.test/test-chat.gguf",
+        "file_name": "test-chat.gguf",
+        "expected_bytes": 8,
+        "sha256": hashlib.sha256(b"weights!").hexdigest(),
+        "template": "{{ .Prompt }}",
+        "context_length": 512,
+        "license": "Apache-2.0",
+        "runtime_version": "llama.cpp 0.5.0",
+        "embedding": False,
+        "dimension": None,
+    }
+    values.update(overrides)
+    return load_manifest(values)
+
+
+def test_manifest_rejects_incomplete_or_unsafe_source() -> None:
+    with pytest.raises(ValueError, match="context_length"):
+        load_manifest(
+            {
+                "model_name": "test",
+                "url": "https://example.test/a.gguf",
+                "file_name": "a.gguf",
+                "expected_bytes": 1,
+                "sha256": "0" * 64,
+                "template": "x",
+                "context_length": 0,
+                "license": "MIT",
+                "runtime_version": "0.1",
+            }
+        )
+    with pytest.raises(ValueError, match="file_name"):
+        _manifest(Path("."), file_name="../escape.gguf")
+
+
+async def test_manifest_offline_seed_is_verified_once_and_reused(tmp_path: Path) -> None:
+    source = b"weights!"
+    copied = await ensure_model_file(
+        _manifest(tmp_path), tmp_path, offline_source=lambda: source
+    )
+    assert copied.read_bytes() == source
+
+    calls = 0
+
+    def failing_source() -> bytes:
+        nonlocal calls
+        calls += 1
+        return b"replacement"
+
+    again = await ensure_model_file(
+        _manifest(tmp_path), tmp_path, offline_source=failing_source
+    )
+    assert calls == 0
+    assert again == copied
+    assert again.read_bytes() == source
+
+
+async def test_model_install_singleflights_and_cleans_failed_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest(tmp_path)
+    release = asyncio.Event()
+    downloads: list[bytes] = []
+
+    async def downloader(url: str, destination: Path) -> None:
+        assert url == manifest.url
+        await release.wait()
+        destination.write_bytes(b"broken!!")
+        downloads.append(b"broken!!")
+
+    first = asyncio.create_task(
+        ensure_model_file(manifest, tmp_path, downloader=downloader)
+    )
+    second = asyncio.create_task(
+        ensure_model_file(manifest, tmp_path, downloader=downloader)
+    )
+    release.set()
+    with pytest.raises(ValueError, match="SHA256"):
+        await asyncio.gather(first, second)
+    assert downloads == [b"broken!!"]
+    assert list(tmp_path.glob("*.tmp")) == []
+    assert not (tmp_path / manifest.file_name).exists()
+
+
+class FakeProcess:
+    def __init__(self, spec: RuntimeSpec) -> None:
+        self.spec = spec
+        self.terminated = False
+        self.waited = False
+        self._stopped = asyncio.Event()
+
+    async def wait(self) -> int:
+        await self._stopped.wait()
+        self.waited = True
+        return 0
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self._stopped.set()
+
+    def kill(self) -> None:
+        self.terminated = True
+        self._stopped.set()
+
+
+async def test_runtime_is_lazy_singleton_and_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    processes: list[FakeProcess] = []
+    inside = asyncio.Event()
+    leave = asyncio.Event()
+
+    async def fake_factory(spec: RuntimeSpec) -> FakeProcess:
+        process = FakeProcess(spec)
+        processes.append(process)
+        return process
+
+    async def probe(process: FakeProcess, spec: RuntimeSpec) -> None:
+        inside.set()
+        await leave.wait()
+
+    runtime = LlamaCppRuntime(
+        process_factory=fake_factory,
+        readiness_probe=probe,
+        max_concurrency=1,
+    )
+    spec = RuntimeSpec(key="chat", command=("llama-server", "--port", "0"))
+
+    async def use() -> str:
+        async with runtime.acquire(spec):
+            return "ok"
+
+    first = asyncio.create_task(use())
+    await inside.wait()
+    second = asyncio.create_task(use())
+    await asyncio.sleep(0)
+    assert not second.done()
+    leave.set()
+    assert await asyncio.gather(first, second) == ["ok", "ok"]
+    assert len(processes) == 1
+
+    await runtime.shutdown()
+    assert processes[0].terminated
+    assert processes[0].waited
+
+
+class _RuntimeStub:
+    def __init__(self) -> None:
+        self.started = 0
+
+    async def ensure_started(self, spec: RuntimeSpec) -> FakeProcess:
+        self.started += 1
+        return FakeProcess(spec)
+
+    @asynccontextmanager
+    async def acquire(self, spec: RuntimeSpec) -> AsyncIterator[FakeProcess]:
+        yield await self.ensure_started(spec)
+
+
+async def test_chat_adapter_streams_with_runtime_and_declares_local_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["payload"] = json.loads(request.content)
+        lines = [
+            'data: {"choices":[{"delta":{"content":"安全"}}]}',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"search_policy","arguments":"{}"}}]}}]}',
+            'data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3}}',
+        ]
+        body = ("\n\n".join(lines) + "\n\n").encode()
+        return httpx.Response(
+            200, content=body, headers={"Content-Type": "text/event-stream"}
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(
+        "app.infrastructure.chat_models.shared_http_client", lambda: client
+    )
+    runtime = _RuntimeStub()
+    spec = RuntimeSpec(key="chat", command=("llama-server",))
+    from app.infrastructure.llamacpp_runtime import LlamaCppChat
+
+    model = LlamaCppChat(
+        runtime=runtime, spec=spec, model_name="test-chat", port=54321
+    )
+    assert model.supports_tools is True
+    assert model.execution_location == "local"
+
+    turns = [
+        turn
+        async for turn in model.stream_turn(
+            messages=[ChatMessage(role="user", content="查制度")],
+            tools=[{"type": "function", "function": {"name": "search_policy"}}],
+        )
+    ]
+    assert runtime.started == 1
+    assert turns[0].text == "安全"
+    assert turns[0].tool_calls[0].name == "search_policy"
+    assert captured["url"] == "http://127.0.0.1:54321/v1/chat/completions"
+    assert captured["payload"]["tools"][0]["function"]["name"] == "search_policy"
+    await client.aclose()
+
+
+async def test_embedding_adapter_uses_same_model_name_and_batch_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requests.append(payload)
+        inputs = payload["input"]
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"index": index, "embedding": [float(index)] * 512}
+                    for index in range(len(inputs))
+                ]
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.shared_http_client", lambda: client
+    )
+    runtime = _RuntimeStub()
+    spec = RuntimeSpec(key="embedding", command=("llama-server", "--embedding"))
+    from app.infrastructure.llamacpp_runtime import LlamaCppEmbedding
+
+    embedder = LlamaCppEmbedding(
+        runtime=runtime,
+        spec=spec,
+        model_name="quentinz/bge-small-zh-v1.5",
+        port=54322,
+    )
+    assert embedder.name == "quentinz/bge-small-zh-v1.5"
+    assert embedder.dim == 512
+    vectors = await embedder.embed(["一", "二", "三"])
+    assert len(vectors) == 3
+    assert requests[0]["input"] == ["一", "二", "三"]
+    assert runtime.started == 1
+    await client.aclose()
+
+
+def test_bundled_model_manifests_pin_3b_and_bge_assets() -> None:
+    root = Path(__file__).parents[1] / "config" / "models"
+    chat = load_manifest(json.loads((root / "qwen2.5-3b-instruct-q4km.json").read_text("utf-8")))
+    embedding = load_manifest(
+        json.loads((root / "bge-small-zh-v1.5.json").read_text("utf-8"))
+    )
+
+    assert chat.expected_bytes == 2_104_932_768
+    assert chat.context_length == 16_384
+    assert chat.url.startswith("https://")
+    assert len(chat.sha256) == 64
+    assert embedding.embedding is True
+    assert embedding.dimension == 512
+    assert embedding.model_name == "quentinz/bge-small-zh-v1.5"
+
+
+async def test_runtime_specs_use_verified_weights_and_local_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "llama-server.exe"
+    executable.write_bytes(b"runtime")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"weights")
+    settings = Settings(
+        llamacpp_runtime_exe=str(executable),
+        llamacpp_models_dir=str(tmp_path / "models"),
+        llamacpp_chat_port=18081,
+        llamacpp_embedding_port=18082,
+    )
+
+    async def fake_ensure(
+        manifest: ModelManifest,
+        models_dir: Path,
+        **kwargs: object,
+    ) -> Path:
+        return model
+
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.ensure_model_file", fake_ensure
+    )
+    _chat_manifest, chat = await build_llamacpp_chat_spec(
+        settings, shared_llamacpp_runtime(settings)
+    )
+    _embedding_manifest, embedding = await build_llamacpp_embedding_spec(
+        settings, shared_llamacpp_runtime(settings)
+    )
+
+    assert chat.port == 18081
+    assert "--jinja" in chat.command
+    assert "--ctx-size" in chat.command
+    assert embedding.port == 18082
+    assert "--embedding" in embedding.command
+    assert shared_llamacpp_runtime(settings) is shared_llamacpp_runtime(settings)
+
+
+async def test_process_factory_supports_selector_loop_without_async_subprocess() -> None:
+    from app.infrastructure.llamacpp_runtime import _create_process
+
+    executable = (
+        Path(__file__).parents[1] / ".llamacpp" / "llama-server.exe"
+    )
+    process = await _create_process(
+        RuntimeSpec(key="version", command=(str(executable), "--version"))
+    )
+    code = await process.wait()
+    assert code == 0
+    assert process.returncode == 0
+
+
+def test_process_factory_works_when_uvicorn_uses_selector_loop() -> None:
+    """run-api 的 Windows Selector loop 不能 create_subprocess_exec。"""
+
+    from app.infrastructure.llamacpp_runtime import _create_process
+
+    executable = Path(__file__).parents[1] / ".llamacpp" / "llama-server.exe"
+    policy = asyncio.WindowsSelectorEventLoopPolicy()
+    previous = asyncio.get_event_loop_policy()
+    asyncio.set_event_loop_policy(policy)
+    try:
+
+        async def run() -> int:
+            process = await _create_process(
+                RuntimeSpec(key="selector", command=(str(executable), "--version"))
+            )
+            return await process.wait()
+
+        assert asyncio.run(run()) == 0
+    finally:
+        asyncio.set_event_loop_policy(previous)
+
+
+async def test_application_can_shutdown_shared_runtime() -> None:
+    settings = Settings(llamacpp_runtime_exe="unused")
+    runtime = shared_llamacpp_runtime(settings)
+    process = FakeProcess(RuntimeSpec(key="probe", command=("fake",)))
+    monitor = asyncio.create_task(runtime._monitor("probe", process))
+    runtime._states["probe"] = (process, monitor)
+
+    await shutdown_llamacpp_runtime()
+
+    assert process.terminated
+    assert process.waited
+
+
+async def test_knowledge_factories_select_llamacpp_without_ollama_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "llama-server.exe"
+    executable.write_bytes(b"runtime")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"weights")
+    settings = Settings(
+        knowledge_llm_provider="llamacpp",
+        knowledge_embedding_provider="llamacpp",
+        llamacpp_runtime_exe=str(executable),
+        llamacpp_models_dir=str(tmp_path / "models"),
+    )
+    monkeypatch.setattr("app.boundaries.http.knowledge.get_settings", lambda: settings)
+
+    async def fake_ensure(
+        manifest: ModelManifest,
+        models_dir: Path,
+        **kwargs: object,
+    ) -> Path:
+        return model
+
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.ensure_model_file", fake_ensure
+    )
+    chat = _chat_model()
+    embedder = _embedder()
+
+    from app.infrastructure.llamacpp_runtime import (
+        SettingsLlamaCppChat,
+        SettingsLlamaCppEmbedding,
+    )
+
+    assert isinstance(chat, SettingsLlamaCppChat)
+    assert chat.execution_location == "local"
+    assert isinstance(embedder, SettingsLlamaCppEmbedding)
+    assert embedder.name == "quentinz/bge-small-zh-v1.5"
+    await shutdown_llamacpp_runtime()
+
+
+async def test_policy_factory_selects_llamacpp_without_remote_resilience(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "llama-server.exe"
+    executable.write_bytes(b"runtime")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"weights")
+    settings = Settings(
+        knowledge_llm_provider="llamacpp",
+        knowledge_llm_base_url="http://127.0.0.1:11434/v1",
+        knowledge_llm_api_key="unused",
+        knowledge_llm_model="unused",
+        llamacpp_runtime_exe=str(executable),
+        llamacpp_models_dir=str(tmp_path / "models"),
+    )
+    monkeypatch.setattr("app.boundaries.http.policy.get_settings", lambda: settings)
+
+    async def fake_ensure(
+        manifest: ModelManifest,
+        models_dir: Path,
+        **kwargs: object,
+    ) -> Path:
+        return model
+
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.ensure_model_file", fake_ensure
+    )
+    model_port = policy_chat_model()
+    from app.infrastructure.llamacpp_runtime import SettingsLlamaCppChat
+    from app.infrastructure.resilient_chat import ResilientChatModel
+
+    assert isinstance(model_port, SettingsLlamaCppChat)
+    assert not isinstance(model_port, ResilientChatModel)
+    await shutdown_llamacpp_runtime()

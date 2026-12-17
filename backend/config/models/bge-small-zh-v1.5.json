@@ -1,0 +1,14 @@
+{
+  "model_name": "quentinz/bge-small-zh-v1.5",
+  "url": "https://registry.ollama.ai/v2/quentinz/bge-small-zh-v1.5/blobs/sha256:26f293ad974e71827252926af8a5a22ef2bb076c284eaa5b2731924484ab5e52",
+  "file_name": "bge-small-zh-v1.5-f16.gguf",
+  "offline_file": ".ollama/models/blobs/sha256-26f293ad974e71827252926af8a5a22ef2bb076c284eaa5b2731924484ab5e52",
+  "expected_bytes": 48325984,
+  "sha256": "26f293ad974e71827252926af8a5a22ef2bb076c284eaa5b2731924484ab5e52",
+  "template": "bert-cls-pooling",
+  "context_length": 512,
+  "license": "MIT",
+  "runtime_version": "llama.cpp >= 0.5.0",
+  "embedding": true,
+  "dimension": 512
+}

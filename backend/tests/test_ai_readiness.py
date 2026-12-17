@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -155,6 +158,55 @@ async def test_local_embedding_is_not_probed() -> None:
     assert payload["embedding"]["detail"] == "local"
     assert payload["embedding"]["reachable"] is True
     assert len(calls) == 1, "本地哈希不该发外部请求"
+
+
+async def test_llamacpp_assets_are_checked_without_inference(tmp_path: Path) -> None:
+    executable = tmp_path / "llama-server.exe"
+    executable.write_bytes(b"runtime")
+    models = tmp_path / "models"
+    models.mkdir()
+    manifest = {
+        "model_name": "test-chat",
+        "url": "https://models.example.test/test-chat.gguf",
+        "file_name": "test-chat.gguf",
+        "expected_bytes": 8,
+        "sha256": "0" * 64,
+        "template": "test",
+        "context_length": 512,
+        "license": "MIT",
+        "runtime_version": "llama.cpp test",
+    }
+    chat_manifest = tmp_path / "chat.json"
+    embedding_manifest = tmp_path / "embedding.json"
+    chat_manifest.write_text(json.dumps({**manifest, "embedding": False, "dimension": None}), encoding="utf-8")
+    embedding_manifest.write_text(
+        json.dumps({**manifest, "embedding": True, "dimension": 512}),
+        encoding="utf-8",
+    )
+    chat_weight = models / "test-chat.gguf"
+    embedding_weight = models / "embedding.gguf"
+    chat_weight.write_bytes(b"12345678")
+    embedding_weight.write_bytes(b"12345678")
+    embedding_data = {**manifest, "file_name": "embedding.gguf"}
+    embedding_manifest.write_text(json.dumps(embedding_data), encoding="utf-8")
+    settings = _settings(
+        knowledge_llm_provider="llamacpp",
+        knowledge_embedding_provider="llamacpp",
+        llamacpp_runtime_exe=str(executable),
+        llamacpp_models_dir=str(models),
+        llamacpp_chat_manifest=str(chat_manifest),
+        llamacpp_embedding_manifest=str(embedding_manifest),
+    )
+
+    probe, calls = _probe(lambda request: (_ for _ in ()).throw(AssertionError("no HTTP")))
+    payload = await probe.snapshot(settings)
+
+    assert payload["status"] == "ok"
+    assert payload["llm"]["mode"] == "local"
+    assert payload["llm"]["model_present"] is True
+    assert payload["embedding"]["provider"] == "llamacpp"
+    assert payload["embedding"]["model_present"] is True
+    assert calls == []
 
 
 async def test_unconfigured_llm_is_a_valid_local_mode_not_degraded() -> None:
