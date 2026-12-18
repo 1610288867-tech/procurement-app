@@ -158,5 +158,22 @@
     "seven_b": "passes frozen quality and safety gates (74/75 diag; 72/72 holdout; leaks=0; write_violations=0; fabricated=0), but uses 2.5% more tokens and is about 2.2x slower than 3B in wall time under the same llama.cpp configuration.",
     "next": "Do not switch defaults yet. Either fix 3B's fabricated-code path with generic deterministic guards and re-run the frozen checks, or keep 7B/llama.cpp as the default.",
     "manual_review_note": "Manual-review files are AI review of stored answers against done_when; they are not independent human review and no browser rerun was performed."
+  },
+  "final_full_regression": {
+    "started_at": "2026-12-18T22:23:02+08:00",
+    "exit_code": 0,
+    "backend_tests": "1354 passed in 516.18s (0:08:36)",
+    "ruff_mypy": "no issues found in 186 source files",
+    "frontend": "tsc, Vitest, production build passed",
+    "smoke": "19/19",
+    "probes": "22/22",
+    "browser": "28",
+    "m11": "6/6",
+    "narrow": "21/21",
+    "knowledge_gate": "113 passed",
+    "cleanup": "clean",
+    "log": "stage7-2026-12-18-final-regression.log",
+    "log_sha256": "d10ac350c82ddf96882b78a7d37fee6712be49099220d9cd2cc6e18e8f61799f",
+    "note": "An earlier full run at 22:00:56 also exited 0 with 1354 passed. First attempt at 21:35:49 stopped at pytest with two transient local HTTP failures (test_same_session_continue_without_missing, test_wrapper_retries_through_real_http_errors); isolated tests and the two clean full reruns passed, root cause not determined."
   }
 }
