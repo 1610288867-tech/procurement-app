@@ -43,7 +43,7 @@
 | 前端 | Node 运行环境；React/Vite/TS 版本以 `frontend/package.json` 与 lockfile 为准 |
 | 浏览器 | 验收脚本使用独立无窗口 Edge，不操作用户现有浏览器 |
 
-Ollama 已装 `qwen2.5-7b-instruct` 与 `quentinz/bge-small-zh-v1.5`，保留回退。llama.cpp 预置同一 3B Q4_K_M 与 BGE-small GGUF；大小 / SHA256 / 上下文 / 许可证 / runtime version 见 `backend/config/models/*.json`。
+Ollama 已装 `qwen2.5-7b-instruct` 与 `quentinz/bge-small-zh-v1.5`，保留回退。llama.cpp 预置同一 3B Q4_K_M、用于同引擎 A/B 的 7B Q4_K_M（`qwen2.5-7b-instruct-q4km.json`）与 BGE-small GGUF；大小 / SHA256 / 上下文 / 许可证 / runtime version 见 `backend/config/models/*.json`。7B 的 `url` 指向 ModelScope 官方分片的第一片，文件是既有 `merge_gguf.py` 合并后的单文件；自动多片下载尚未接入，本轮在同机使用已校验的合并权重。
 
 ## 四、配置
 
