@@ -273,6 +273,17 @@
             ],
             "title": "Arguments"
           },
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
           "detail": {
             "title": "Detail",
             "type": "string"
@@ -291,6 +302,21 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "model_tool_call_deltas": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Tool Call Deltas"
           },
           "round": {
             "title": "Round",
@@ -1328,6 +1354,18 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "resource_usage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Usage"
           },
           "retrieval_ms": {
             "anyOf": [

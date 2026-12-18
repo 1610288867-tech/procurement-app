@@ -172,6 +172,10 @@ export type AgentRunStepOut = {
      */
     arguments?: string | null;
     /**
+     * Call Id
+     */
+    call_id?: string | null;
+    /**
      * Detail
      */
     detail: string;
@@ -183,6 +187,12 @@ export type AgentRunStepOut = {
      * Kind
      */
     kind: string;
+    /**
+     * Model Tool Call Deltas
+     */
+    model_tool_call_deltas?: Array<{
+        [key: string]: unknown;
+    }> | null;
     /**
      * Round
      */
@@ -754,6 +764,12 @@ export type AskOut = {
      * Reason
      */
     reason: string;
+    /**
+     * Resource Usage
+     */
+    resource_usage?: {
+        [key: string]: unknown;
+    } | null;
     /**
      * Retrieval Ms
      */

@@ -118,6 +118,7 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 agent_stop_reason=stop_reason,
                 agent_run_id=str(run_id_used) if run_id_used else None,
                 reused_steps=reused_steps,
+                agent_resource_usage=prepared.get("agent_resource_usage"),
                 used_model_override=(
                     False if direct_guard_answer(question) is not None else None
                 ),
@@ -129,6 +130,13 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
         elif not prepared["decision"].use_model:
             answer = str(prepared["decision"].fallback_answer)
         else:
+            resource_usage = {
+                "llm_call_count": 1,
+                "llm_call_ms_total": 0,
+                "tool_ms_total": 0,
+                "queue_ms": None,
+                "first_token_ms": None,
+            }
             chunks: list[str] = []
             async for piece in self._chat.stream(
                 system_prompt=prepared["system_prompt"],
@@ -138,12 +146,24 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             ):
                 chunks.append(piece)
             answer = "".join(chunks)
+            resource_usage["llm_call_ms_total"] = int(
+                (time.perf_counter() - model_started) * 1000
+            )
+        if exact_answer is not None or not prepared["decision"].use_model:
+            resource_usage = {
+                "llm_call_count": 0,
+                "llm_call_ms_total": 0,
+                "tool_ms_total": 0,
+                "queue_ms": None,
+                "first_token_ms": None,
+            }
         model_ms = int((time.perf_counter() - model_started) * 1000)
         return await self._finish(
             prepared,
             answer=answer,
             model_ms=model_ms,
             usage=captured[-1] if captured else None,
+            agent_resource_usage=resource_usage,
             used_model_override=False if exact_answer is not None else None,
         )
 
@@ -355,9 +375,9 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             nonlocal usage
             usage = reported
 
-        # 模型耗时**只量这一段**：不含检索、不含落库。
-        # 分开量的理由见 `chat_messages.retrieval_ms` 的注释 ——
-        # 合起来只记一个"总耗时"就分不清该改检索还是该改模型。
+        # 兼容字段 `model_ms` 是**从进入模型/Agent 段开始的墙钟**：Agent 路径
+        # 仍包含多轮模型、工具执行、数据库和收尾校验。真正可比较的模型、
+        # 工具、排队与首 token 拆分放在 `resource_usage`；缺数据保持 null。
         model_started = time.perf_counter()
 
         # ============================ 分流：见 `_should_use_agent` ============================
@@ -445,6 +465,7 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             answer="".join(pieces),
             model_ms=model_ms,
             usage=usage,
+            agent_resource_usage=prepared.get("agent_resource_usage"),
             citation_checks=not smalltalk,
             used_model_override=False if exact_answer is not None else None,
         )
@@ -466,6 +487,7 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             "estimated_cost_micros": result["estimated_cost_micros"],
             "used_model": result["used_model"],
             "reason": result["reason"],
+            "resource_usage": result.get("resource_usage"),
         }
 
     # ------------------------------------------------------------------ 内部

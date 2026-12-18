@@ -47,6 +47,15 @@ def _classify(result: dict[str, Any]) -> dict[str, Any]:
         )
         return finding
     if result.get("timeout") is True:
+        if result.get("timeout_probe") is True:
+            finding.update(
+                category="client_timeout_probe",
+                status="attributed",
+                confidence="high",
+                evidence="result.timeout=true；result.timeout_probe=true；未进入模型推理",
+                next_action="保留探针分母口径由验收决定；不归因模型延迟",
+            )
+            return finding
         finding.update(
             category="runtime_model_latency",
             status="attributed",
@@ -155,6 +164,7 @@ def build_attribution_report(
             "manual_pending": "未归因；必须人工按 done_when 复核",
             "model_tool_selection": "工具/参数契约失败；归因到模型与上下文交界",
             "runtime_model_latency": "客户端预算内未完成；归因到模型/运行时吞吐",
+            "client_timeout_probe": "用例显式制造客户端超时；不得归因模型/运行时吞吐",
             "routing": "路由判据失败",
             "answer_grounding": "工具结果到最终回答交接失败",
             "unresolved": "证据不足；不得硬归因",

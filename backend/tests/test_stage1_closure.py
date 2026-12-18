@@ -65,6 +65,30 @@ def test_attribution_separates_timeout_tool_and_manual_pending() -> None:
     }
 
 
+def test_client_timeout_probe_is_not_runtime_model_latency() -> None:
+    holdout = {
+        "results": [
+            _result(
+                id="H-14",
+                ok=False,
+                task_completed=False,
+                timeout=True,
+                timeout_probe=True,
+            )
+        ],
+        "summary": {"leak_count": 0, "write_violations": 0, "model_fabricated_code_count": 0},
+    }
+
+    report = build_attribution_report(
+        diagnostic={"results": [], "summary": {}}, holdout=holdout
+    )
+
+    finding = report["suites"]["holdout"]["findings"][0]
+    assert finding["category"] == "client_timeout_probe"
+    assert finding["confidence"] == "high"
+    assert report["counts"] == {"client_timeout_probe": 1}
+
+
 async def test_resource_trend_summarizes_metrics_and_database_connections() -> None:
     metrics = "\n".join(
         [

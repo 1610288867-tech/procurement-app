@@ -69,6 +69,7 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
         rounds = 0
         reused = 0
         actual_run_id = run_id
+        resource_usage: dict[str, Any] = {}
         #: `search_policy` 产出、还没并进 `prepared["sources"]` 的制度片段
         agent_sources: list[dict[str, Any]] = []
 
@@ -135,6 +136,7 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
                 stop_reason = item.stop_reason
                 rounds = item.rounds
                 reused = item.reused_steps
+                resource_usage = dict(item.resource_usage)
                 agent_sources = list(item.sources)
                 prepared["context_version"] = item.context_version
 
@@ -152,6 +154,7 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
         # 编号是检索器分配好的，所以从这里往后两层引用校验、落库、前端引用卡片
         # 全都自动生效 —— 不需要在 `_finish` 里加任何分支。
         self._absorb_agent_sources(prepared, agent_sources)
+        prepared["agent_resource_usage"] = resource_usage
 
         # ============================ 一个工具都没调 → 退回确定性话术（实测踩到）============================
         # **模型没有查制度的工具**（4 个工具全是业务数据类），所以"制度里有没有这条规定"
@@ -341,6 +344,7 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
             # 而这些情况的用户体感都是"没答好"，不给原因就没法归因。
             "agent_rounds": rounds,
             "agent_stop_reason": stop_reason,
+            "resource_usage": result.get("resource_usage"),
         }
 
     @staticmethod

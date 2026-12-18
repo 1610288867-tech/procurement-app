@@ -154,6 +154,8 @@ class AgentResult:
     sources: list[dict[str, Any]] = field(default_factory=list)
     #: 实际生效的历史上下文契约；证据不能沿用与运行无关的全局常量。
     context_version: str = ""
+    #: Agent 内部耗时拆分；当前协议拿不到排队和首 token 时保持 None。
+    resource_usage: dict[str, Any] = field(default_factory=dict)
 
 
 def rebuild_messages(
@@ -351,6 +353,8 @@ async def run_agent(
     model_request_seq = 0
     model_retry_count = 0
     model_cached_tokens: int | None = None
+    model_call_durations: list[float] = []
+    tool_execution_durations: list[float] = []
 
     def collect_sources(rows: list[dict[str, Any]]) -> None:
         for row in rows:
@@ -452,6 +456,7 @@ async def run_agent(
                     calls = calls + turn.tool_calls
                     raw_tool_call_deltas = raw_tool_call_deltas + turn.model_tool_call_deltas
         except TimeoutError:
+            model_call_durations.append((time.perf_counter() - round_started) * 1000.0)
             # 已经吐出的半截内容**保留**（用户看到的就是这些），
             # 但必须有一条明确的"没答完"，不能把半截答案伪装成完整答案。
             if turn_text.strip():
@@ -477,15 +482,26 @@ async def run_agent(
         )
         messages.append(ChatMessage(role="assistant", content=turn_text, tool_calls=calls))
 
+        # 模型耗时只记这一轮真实模型调用；工具与后续数据库/引用校验分开。
+        round_ms = (time.perf_counter() - round_started) * 1000.0
+        model_call_durations.append(round_ms)
+        round_tokens = _delta_tokens(usage, tokens_before)
+
         if not calls:
             answer = turn_text.strip()
+            final_step = AgentStep(
+                round_no,
+                "answer",
+                "生成最终回答",
+                duration_ms=round_ms,
+                total_tokens=round_tokens,
+            )
+            trace.append(record(final_step))
+            await persist()
             break
 
         # 这一轮要调工具：把本轮的模型耗时 / token 记在第一个 `tool_call` 上。
-        # （直接回答的轮次没有工具步 —— 不为此新增一种 step kind，
-        #   那会改变轨迹形状，续跑与既有界面都要跟着动。）
-        round_ms = (time.perf_counter() - round_started) * 1000.0
-        round_tokens = _delta_tokens(usage, tokens_before)
+        # （直接回答轮的模型耗时持久化在 answer 步，不实时推给界面。）
 
         if turn_text.strip():
             # 模型既说了话又要调工具：把那句话留着，最后回答时一起给用户
@@ -562,6 +578,7 @@ async def run_agent(
                     except TimeoutError:
                         outcome = None
                     tool_ms = (time.perf_counter() - tool_started) * 1000.0
+                    tool_execution_durations.append(tool_ms)
 
             if outcome is None:
                 stop_reason = AgentStopReason.TIMEOUT.value
@@ -660,6 +677,13 @@ async def run_agent(
     answer = build_grounded_agent_answer(question=question, answer=answer, trace=trace)
     answer = deduplicate_answer_paragraphs(answer)
 
+    resource_usage = {
+        "llm_call_count": len(model_call_durations),
+        "llm_call_ms_total": int(sum(model_call_durations)),
+        "tool_ms_total": int(sum(tool_execution_durations)),
+        "queue_ms": None,
+        "first_token_ms": None,
+    }
     yield AgentResult(
         answer=answer,
         rounds=round_no,
@@ -668,6 +692,7 @@ async def run_agent(
         reused_steps=reused_steps,
         sources=collected_sources,
         context_version=context_contract,
+        resource_usage=resource_usage,
     )
 
 

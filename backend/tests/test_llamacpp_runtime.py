@@ -91,6 +91,39 @@ async def test_manifest_offline_seed_is_verified_once_and_reused(tmp_path: Path)
     assert again.read_bytes() == source
 
 
+async def test_existing_model_hash_is_cached_until_file_or_manifest_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = b"weights!"
+    target = await ensure_model_file(
+        _manifest(tmp_path), tmp_path, offline_source=lambda: source
+    )
+
+    import app.infrastructure.llamacpp_runtime as runtime_module
+
+    verify_calls = 0
+    real_verify = runtime_module._verify_model
+
+    def counted_verify(path: Path, manifest: ModelManifest) -> None:
+        nonlocal verify_calls
+        verify_calls += 1
+        real_verify(path, manifest)
+
+    monkeypatch.setattr(runtime_module, "_verify_model", counted_verify)
+    reused = await ensure_model_file(
+        _manifest(tmp_path), tmp_path, offline_source=lambda: source
+    )
+    assert reused == target
+    assert verify_calls == 0, "同一文件与清单重复 ensure 不得再做全文件 SHA256"
+
+    target.write_bytes(b"weights@")
+    with pytest.raises(ValueError, match="SHA256"):
+        await ensure_model_file(
+            _manifest(tmp_path), tmp_path, offline_source=lambda: b"changed!"
+        )
+    assert verify_calls == 2, "损坏目标与新离线源都必须重新校验"
+
+
 async def test_model_install_singleflights_and_cleans_failed_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -335,6 +368,39 @@ async def test_runtime_specs_use_verified_weights_and_local_server(
     assert embedding.port == 18082
     assert "--embedding" in embedding.command
     assert shared_llamacpp_runtime(settings) is shared_llamacpp_runtime(settings)
+
+
+async def test_shared_runtime_key_changes_with_model_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "llama-server.exe"
+    executable.write_bytes(b"runtime")
+    chat_a = tmp_path / "chat-a.json"
+    chat_b = tmp_path / "chat-b.json"
+    embedding = tmp_path / "embedding.json"
+    chat_a.write_text("{}", encoding="utf-8")
+    chat_b.write_text("different", encoding="utf-8")
+    embedding.write_text("embedding", encoding="utf-8")
+
+    def settings_for(chat_manifest: Path, port: int) -> Settings:
+        return Settings(
+            llamacpp_runtime_exe=str(executable),
+            llamacpp_models_dir=str(tmp_path / "models"),
+            llamacpp_chat_manifest=str(chat_manifest),
+            llamacpp_embedding_manifest=str(embedding),
+            llamacpp_chat_port=port,
+            llamacpp_embedding_port=port + 1,
+        )
+
+    runtime_a = shared_llamacpp_runtime(settings_for(chat_a, 19081))
+    runtime_b = shared_llamacpp_runtime(settings_for(chat_b, 19081))
+    try:
+        assert runtime_a is not runtime_b, (
+            "换模型清单后不得复用旧模型进程的 runtime"
+        )
+        assert runtime_a is shared_llamacpp_runtime(settings_for(chat_a, 19081))
+    finally:
+        await shutdown_llamacpp_runtime()
 
 
 async def test_process_factory_supports_selector_loop_without_async_subprocess() -> None:

@@ -420,6 +420,41 @@ async def test_steps_carry_their_own_duration_and_tokens() -> None:
     assert result_step.total_tokens is None, "工具步不产生 token"
 
 
+async def test_final_model_round_is_traced_and_agent_time_is_split() -> None:
+    """最终模型轮也要进持久 trace；Agent 的墙钟要拆出模型与工具耗时。"""
+    events: list[list[dict[str, Any]]] = []
+
+    async def record_events(event: list[dict[str, Any]]) -> None:
+        events.append(event)
+
+    chat = UsageChat(
+        [
+            ("", [("list_my_purchase_requests", {"limit": 2})]),
+            ("你提过 1 张单。", []),
+        ],
+        per_round=(40, 15),
+    )
+    _steps, result = await collect(
+        [],
+        chat_model=chat,
+        purchase=FakePurchase([{"code": "REQ-2026-0009", "title": "买打印机"}]),
+        on_step=record_events,
+        question="q",
+    )
+
+    records = [record for event in events for record in event]
+    assert [record["kind"] for record in records][-1] == "answer"
+    assert records[-1]["model_request_seq"] == 2
+    assert records[-1]["duration_ms"] is not None
+
+    resource = result.resource_usage
+    assert resource["llm_call_count"] == 2
+    assert resource["llm_call_ms_total"] >= 0
+    assert resource["tool_ms_total"] >= 0
+    assert resource["queue_ms"] is None, "当前协议拿不到排队耗时，必须保持未知"
+    assert resource["first_token_ms"] is None, "当前协议拿不到首 token，必须保持未知"
+
+
 async def test_tool_call_trace_keeps_raw_deltas_and_normalized_calls() -> None:
     """评测证据必须能逐帧复盘原始 SSE，也能看到归一化后的调用。"""
     events: list[list[dict[str, Any]]] = []

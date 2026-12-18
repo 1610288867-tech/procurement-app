@@ -390,6 +390,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
         actual_run_id: uuid.UUID | None = run_id
         reused_steps = 0
         agent_sources: list[dict[str, Any]] = []
+        resource_usage: dict[str, Any] = {}
 
         agent_prompt = select_prompt("agent")
         prepared["prompt_version"] = agent_prompt.version
@@ -444,6 +445,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
                 pieces.append(item.answer)
                 usage = item.usage
                 stop_reason = item.stop_reason
+                resource_usage = dict(item.resource_usage)
                 prepared["context_version"] = item.context_version
                 agent_sources = list(item.sources)
 
@@ -457,6 +459,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
         answer = "".join(pieces)
         # 与流式那条路**同一个动作**：把 `search_policy` 查到的原文接进 `prepared["sources"]`
         self._absorb_agent_sources(prepared, agent_sources)
+        prepared["agent_resource_usage"] = resource_usage
         # ============================ 与流式那条路**同源**的回落 ============================
         # 一个工具都没调时：
         #   · 有依据（弱依据）**且 Agent 没给出实质回答** → 用制度片段生成回答

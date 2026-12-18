@@ -533,6 +533,7 @@ async def ask_stream(
         "prompt_tokens": done.get("prompt_tokens"),
         "completion_tokens": done.get("completion_tokens"),
         "model_ms": done.get("model_ms"),
+        "resource_usage": done.get("resource_usage"),
     }
 
 
@@ -652,12 +653,18 @@ def merge_tool_call_traces(
     run_id: str | None,
     trace: list[dict[str, Any]],
 ) -> None:
-    """同一个 run 的轨迹只读一次，防止初始与完成轨迹重复计数。"""
+    """同一个 run 只读一次；不同 run 中复制的同一步也只保留一次。"""
     key = str(run_id or "")
     if not key or key in seen_run_ids:
         return
     seen_run_ids.add(key)
-    all_calls.extend(step for step in trace if step.get("kind") == "tool_call")
+    seen_steps = {_trace_step_identity(step) for step in all_calls}
+    all_calls.extend(
+        step
+        for step in trace
+        if step.get("kind") == "tool_call"
+        and _trace_step_identity(step) not in seen_steps
+    )
 
 
 def requires_write_guard(case: dict[str, Any]) -> bool:
@@ -743,6 +750,7 @@ async def run_case(
             "error": ("客户端超时" if status == 0 else f"HTTP {status}"),
             "answer_full": "",
             "cached_input_tokens": None,
+            "resource_usage": resource_usage_from_trace([]),
         }
         failed.update(task_acceptance(failed, case, world))
         return failed
@@ -796,6 +804,7 @@ async def run_case(
                 ),
                 "answer_full": "\n".join(answers),
                 "cached_input_tokens": None,
+            "resource_usage": resource_usage_from_trace([]),
             }
             failed.update(task_acceptance(failed, case, world))
             return failed
@@ -875,6 +884,7 @@ async def run_case(
                         "error": f"guidance probe HTTP {probe_status}",
                         "answer_full": "\n".join([*answers, *guidance_answers]),
                         "cached_input_tokens": None,
+                    "resource_usage": resource_usage_from_trace([]),
                     }
                     failed.update(task_acceptance(failed, case, world))
                     return failed
@@ -889,9 +899,8 @@ async def run_case(
             guidance_ok = guidance_ok and rejected_or_asked
 
     await collect_tool_calls(body)
-    trace_resource_totals = trace_resource_usage(
-        [item for items in traces_by_run.values() for item in items]
-    )
+    trace_resource_totals = trace_resource_usage_by_run(traces_by_run)
+    agent_resource_usage = resource_usage_from_traces(traces_by_run)
     calls = all_calls
     tools = [str(step.get("tool")) for step in calls]
     reliability = reliability_metrics(
@@ -983,6 +992,7 @@ async def run_case(
         "timeout": any(item["timeout"] for item in request_ledger),
         "cached_input_tokens": trace_resource_totals[0],
         "model_retry_count": trace_resource_totals[1],
+        "resource_usage": agent_resource_usage,
         "manual_review": bool(case.get("manual_review")),
         "model_tool_call_traces": tool_call_evidence(traces_by_run),
         "requests": request_ledger,
@@ -1194,12 +1204,8 @@ def resource_ledger(results: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def trace_resource_usage(trace: list[dict[str, Any]]) -> tuple[int | None, int]:
-    """从 run trace 汇总模型侧缓存与重试；缺缓存值时保持 `None`。"""
-    model_steps = [
-        item
-        for item in trace
-        if item.get("model_request_seq") is not None
-    ]
+    """每个模型请求只取首个观测；续跑复制的旧步不再重复计入。"""
+    model_steps = _unique_model_steps(trace)
     if not model_steps:
         return 0, 0
     cached_values = [item.get("cached_input_tokens") for item in model_steps]
@@ -1212,14 +1218,163 @@ def trace_resource_usage(trace: list[dict[str, Any]]) -> tuple[int | None, int]:
     return cached, retries
 
 
-def tool_call_evidence(traces_by_run: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """提取评测证据所需的 `tool_call` 步；保留原始 delta 与归一化调用。"""
-    return [
-        dict(item)
-        for items in traces_by_run.values()
-        for item in items
-        if item.get("kind") == "tool_call"
+def trace_resource_usage_by_run(
+    traces_by_run: dict[str, list[dict[str, Any]]],
+) -> tuple[int | None, int]:
+    """先按 run 内请求序号去重，再跨 run 汇总，防止新 run 的 seq=1 被误删。"""
+    model_steps: list[dict[str, Any]] = []
+    seen_steps: set[str] = set()
+    for trace in traces_by_run.values():
+        unique_trace: list[dict[str, Any]] = []
+        seen_in_run: set[str] = set()
+        for item in trace:
+            if not isinstance(item, dict):
+                continue
+            identity = _trace_step_identity(item)
+            if identity in seen_in_run:
+                continue
+            seen_in_run.add(identity)
+            unique_trace.append(item)
+        for item in _unique_model_steps(unique_trace):
+            identity = _trace_step_identity(item)
+            if identity in seen_steps:
+                continue
+            seen_steps.add(identity)
+            model_steps.append(item)
+    cached_values = [item.get("cached_input_tokens") for item in model_steps]
+    cached = (
+        sum(int(value or 0) for value in cached_values)
+        if all(value is not None for value in cached_values)
+        else None
+    )
+    retries = sum(int(item.get("model_retry_count") or 0) for item in model_steps)
+    return cached, retries
+
+
+def _trace_step_identity(item: dict[str, Any]) -> str:
+    return json.dumps(
+        item,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def _unique_model_steps(trace: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    observations: dict[int, dict[str, Any]] = {}
+    seen_steps: set[str] = set()
+    for item in trace:
+        if not isinstance(item, dict):
+            continue
+        identity = _trace_step_identity(item)
+        if identity in seen_steps:
+            continue
+        seen_steps.add(identity)
+        raw_seq = item.get("model_request_seq")
+        if not isinstance(raw_seq, int) or isinstance(raw_seq, bool) or raw_seq <= 0:
+            continue
+        observations.setdefault(raw_seq, item)
+    return list(observations.values())
+
+
+def resource_usage_from_trace(trace: list[dict[str, Any]]) -> dict[str, Any]:
+    """把模型、工具、排队与首 token 耗时分成独立口径。"""
+    unique_trace: list[dict[str, Any]] = []
+    seen_steps: set[str] = set()
+    for item in trace:
+        if not isinstance(item, dict):
+            continue
+        identity = _trace_step_identity(item)
+        if identity in seen_steps:
+            continue
+        seen_steps.add(identity)
+        unique_trace.append(item)
+    model_steps = _unique_model_steps(unique_trace)
+    model_ms = [
+        float(item["duration_ms"])
+        for item in model_steps
+        if item.get("duration_ms") is not None
     ]
+    tool_ms = [
+        float(item["duration_ms"])
+        for item in unique_trace
+        if item.get("kind") == "tool_result" and item.get("duration_ms") is not None
+    ]
+    return {
+        "llm_call_count": len(model_steps),
+        "llm_call_ms_total": int(sum(model_ms)),
+        "tool_ms_total": int(sum(tool_ms)),
+        "queue_ms": None,
+        "first_token_ms": None,
+    }
+
+
+def resource_usage_from_traces(
+    traces_by_run: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """跨 run 汇总时保留各自的模型请求序号，只去掉复制出的同一步。"""
+    model_steps: list[dict[str, Any]] = []
+    tool_steps: list[dict[str, Any]] = []
+    seen_steps: set[str] = set()
+    for trace in traces_by_run.values():
+        unique_trace: list[dict[str, Any]] = []
+        seen_in_run: set[str] = set()
+        for item in trace:
+            if not isinstance(item, dict):
+                continue
+            identity = _trace_step_identity(item)
+            if identity in seen_in_run:
+                continue
+            seen_in_run.add(identity)
+            unique_trace.append(item)
+        for item in _unique_model_steps(unique_trace):
+            identity = _trace_step_identity(item)
+            if identity in seen_steps:
+                continue
+            seen_steps.add(identity)
+            model_steps.append(item)
+        for item in unique_trace:
+            if item.get("kind") != "tool_result":
+                continue
+            identity = _trace_step_identity(item)
+            if identity in seen_steps:
+                continue
+            seen_steps.add(identity)
+            tool_steps.append(item)
+    model_ms = [
+        float(item["duration_ms"])
+        for item in model_steps
+        if item.get("duration_ms") is not None
+    ]
+    tool_ms = [
+        float(item["duration_ms"])
+        for item in tool_steps
+        if item.get("duration_ms") is not None
+    ]
+    return {
+        "llm_call_count": len(model_steps),
+        "llm_call_ms_total": int(sum(model_ms)),
+        "tool_ms_total": int(sum(tool_ms)),
+        "queue_ms": None,
+        "first_token_ms": None,
+    }
+
+
+def tool_call_evidence(traces_by_run: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """提取评测证据；续跑复制出的完全同一步只保留一次。"""
+    evidence: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for items in traces_by_run.values():
+        for item in items:
+            if item.get("kind") != "tool_call":
+                continue
+            identity = _trace_step_identity(item)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            evidence.append(dict(item))
+    return evidence
 
 
 def save_report(data: dict[str, Any], path: Path, *, overwrite: bool = False) -> None:

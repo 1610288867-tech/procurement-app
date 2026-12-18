@@ -148,9 +148,13 @@ async def ensure_model_file(
             raise previous_error
 
         if target.exists():
+            stamp = _model_stamp(target)
+            manifest_stamp = (stamp, manifest.expected_bytes, manifest.sha256)
+            if _verified_models.get(str(target)) == manifest_stamp:
+                return target
             try:
                 await asyncio.to_thread(_verify_model, target, manifest)
-                _verified_models[str(target)] = _model_stamp(target)
+                _verified_models[str(target)] = manifest_stamp
                 return target
             except ModelManifestError:
                 quarantine = target.with_name(f"{target.name}.invalid-{uuid.uuid4().hex}")
@@ -171,7 +175,11 @@ async def ensure_model_file(
                 await downloader(manifest.url, temp)
             await asyncio.to_thread(_verify_model, temp, manifest)
             await asyncio.to_thread(os.replace, temp, target)
-            _verified_models[str(target)] = _model_stamp(target)
+            _verified_models[str(target)] = (
+                _model_stamp(target),
+                manifest.expected_bytes,
+                manifest.sha256,
+            )
             _failed_installs.pop(str(target), None)
             return target
         except Exception as exc:
@@ -183,7 +191,7 @@ async def ensure_model_file(
 
 _install_locks: dict[str, asyncio.Lock] = {}
 _failed_installs: dict[str, Exception] = {}
-_verified_models: dict[str, tuple[int, int]] = {}
+_verified_models: dict[str, tuple[tuple[int, int], int, str]] = {}
 
 
 def _install_lock(key: str) -> asyncio.Lock:
@@ -370,7 +378,19 @@ async def _probe_process(process: Any, spec: RuntimeSpec) -> None:
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-_runtime_by_config: dict[tuple[str, str, int, int], LlamaCppRuntime] = {}
+_runtime_by_config: dict[tuple[str, str, int, int, str, str], LlamaCppRuntime] = {}
+
+
+def _manifest_fingerprint(configured: str) -> str:
+    """把清单内容纳入 runtime 缓存键；文件缺失仍交给模型工厂显式报错。"""
+
+    path = Path(configured)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return f"missing:{configured}"
 
 
 def shared_llamacpp_runtime(settings: Settings) -> LlamaCppRuntime:
@@ -381,6 +401,8 @@ def shared_llamacpp_runtime(settings: Settings) -> LlamaCppRuntime:
         settings.llamacpp_models_dir,
         settings.llamacpp_chat_port,
         settings.llamacpp_embedding_port,
+        _manifest_fingerprint(settings.llamacpp_chat_manifest),
+        _manifest_fingerprint(settings.llamacpp_embedding_manifest),
     )
     runtime = _runtime_by_config.get(key)
     if runtime is None:

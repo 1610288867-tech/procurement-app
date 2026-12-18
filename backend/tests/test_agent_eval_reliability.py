@@ -11,8 +11,11 @@ from scripts.agent_eval import (
     format_case_text,
     reliability_metrics,
     resolve_route,
+    resource_usage_from_traces,
     summarize,
+    tool_call_evidence,
     trace_resource_usage,
+    trace_resource_usage_by_run,
 )
 
 pytestmark = pytest.mark.unit
@@ -272,6 +275,102 @@ def test_trace_resource_usage_reports_zero_for_no_model_trace() -> None:
     assert retries == 0
 
 
+def test_trace_resource_usage_uses_one_observation_per_model_request() -> None:
+    """同一轮的 guard/tool 步不得重复用量；被续跑复制的旧步也不得重复计数。"""
+    trace = [
+        {"kind": "guard", "model_request_seq": 0, "cached_input_tokens": 99},
+        {
+            "kind": "tool_call",
+            "model_request_seq": 1,
+            "cached_input_tokens": 7,
+            "model_retry_count": 1,
+            "duration_ms": 100,
+        },
+        {
+            "kind": "guard",
+            "model_request_seq": 1,
+            "cached_input_tokens": None,
+            "model_retry_count": 1,
+            "duration_ms": 100,
+        },
+        {
+            "kind": "answer",
+            "model_request_seq": 2,
+            "cached_input_tokens": 9,
+            "model_retry_count": 0,
+            "duration_ms": 50,
+        },
+        {
+            "kind": "tool_call",
+            "model_request_seq": 1,
+            "cached_input_tokens": 7,
+            "model_retry_count": 1,
+            "duration_ms": 100,
+        },
+    ]
+
+    cached, retries = trace_resource_usage(trace)
+
+    assert cached == 16
+    assert retries == 1
+
+
+def test_trace_resource_usage_by_run_keeps_same_seq_in_different_runs() -> None:
+    first = {
+        "kind": "tool_call",
+        "model_request_seq": 1,
+        "cached_input_tokens": 7,
+        "model_retry_count": 1,
+        "duration_ms": 100,
+    }
+    second = {
+        "kind": "tool_call",
+        "model_request_seq": 1,
+        "cached_input_tokens": 9,
+        "model_retry_count": 0,
+        "duration_ms": 80,
+    }
+
+    cached, retries = trace_resource_usage_by_run(
+        {"run-1": [first], "run-2": [second, dict(second)]}
+    )
+    usage = resource_usage_from_traces({"run-1": [first], "run-2": [second, dict(second)]})
+
+    assert cached == 16
+    assert retries == 1
+    assert usage["llm_call_count"] == 2
+    assert usage["llm_call_ms_total"] == 180
+
+
+def test_agent_time_metrics_split_model_and_tool_work() -> None:
+    from scripts.agent_eval import resource_usage_from_trace, resource_usage_from_traces
+
+    trace = [
+        {"kind": "tool_call", "model_request_seq": 1, "duration_ms": 120},
+        {"kind": "tool_result", "duration_ms": 30},
+        {"kind": "tool_result", "duration_ms": None},
+        {"kind": "answer", "model_request_seq": 2, "duration_ms": 80},
+        {"kind": "tool_call", "model_request_seq": 1, "duration_ms": 120},
+    ]
+
+    assert resource_usage_from_trace(trace) == {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 200,
+        "tool_ms_total": 30,
+        "queue_ms": None,
+        "first_token_ms": None,
+    }
+
+    traces_by_run = {
+        "run-1": trace[:2],
+        "run-2": trace[2:],
+    }
+    traces_usage = resource_usage_from_traces(traces_by_run)
+    assert traces_usage["llm_call_count"] == 2
+    assert traces_usage["llm_call_ms_total"] == 200
+    assert traces_usage["tool_ms_total"] == 30
+
+
 def test_summary_uses_route_contract_and_agent_only_tool_denominator() -> None:
     """确定性引导不进 Agent 工具分母；路由正确率覆盖所有显式路由用例。"""
     deterministic = {
@@ -361,3 +460,28 @@ def test_tool_call_evidence_keeps_raw_deltas_and_normalized_calls() -> None:
     assert [item["call_id"] for item in evidence] == ["call-1", "call-2"]
     assert evidence[0]["model_tool_call_deltas"][0]["function"]["name"] == "search_policy"
     assert evidence[1]["model_tool_call_deltas"] == ()
+
+
+def test_tool_call_evidence_deduplicates_replayed_steps_across_runs() -> None:
+    replayed = {
+        "kind": "tool_call",
+        "round": 1,
+        "call_id": "call-1",
+        "tool": "list_my_purchase_requests",
+        "arguments": '{"limit": 5}',
+        "model_request_seq": 1,
+        "duration_ms": 100,
+    }
+    fresh = {
+        "kind": "tool_call",
+        "round": 2,
+        "call_id": "call-2",
+        "tool": "get_purchase_request",
+        "arguments": '{"code": "REQ-1"}',
+        "model_request_seq": 2,
+        "duration_ms": 90,
+    }
+
+    evidence = tool_call_evidence({"run-1": [replayed], "run-2": [replayed, fresh]})
+
+    assert evidence == [replayed, fresh]

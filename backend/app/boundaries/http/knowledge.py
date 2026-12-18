@@ -283,6 +283,8 @@ class AskOut(BaseModel):
     #: 这次**复用了多少步**已记录的结果（0 = 全新执行）。
     #: 要暴露出来：续跑到底有没有生效，判据就是它非零。
     agent_reused_steps: int = 0
+    #: Agent 内部耗时拆分；排队与首 token 当前协议拿不到时为 None。
+    resource_usage: dict[str, Any] | None = None
 
 
 class SessionOut(BaseModel):

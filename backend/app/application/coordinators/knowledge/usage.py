@@ -43,6 +43,7 @@ class UsageOpsMixin(KnowledgeOpsCore):
         agent_stop_reason: str | None = None,
         agent_run_id: str | None = None,
         reused_steps: int = 0,
+        agent_resource_usage: dict[str, Any] | None = None,
         agent_used: bool | None = None,
         used_model_override: bool | None = None,
         citation_checks: bool = True,
@@ -138,6 +139,8 @@ class UsageOpsMixin(KnowledgeOpsCore):
         # 避免回答末尾出现两行几乎一样的免责声明（那会让提示贬值成噪音）。
         final = answer + (CITATION_WARNING if (problems or support_problems) else "")
         top_score = max((source.score for source in sources), default=None)
+        if agent_resource_usage is None:
+            agent_resource_usage = prepared.get("agent_resource_usage")
 
         session = prepared["session"]
         seq = await self._knowledge.next_seq(session.id)
@@ -232,6 +235,14 @@ class UsageOpsMixin(KnowledgeOpsCore):
             #: （客户端不知道该拿什么 id 回来）。
             "agent_run_id": agent_run_id,
             "agent_reused_steps": reused_steps,
+            "resource_usage": agent_resource_usage
+            or {
+                "llm_call_count": 0,
+                "llm_call_ms_total": 0,
+                "tool_ms_total": 0,
+                "queue_ms": None,
+                "first_token_ms": None,
+            },
         }
 
     def _price_for_remote(self, used_remote: bool) -> ModelPrice | None:
