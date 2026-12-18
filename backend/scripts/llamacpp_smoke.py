@@ -39,10 +39,10 @@ from app.infrastructure.llamacpp_runtime import (  # noqa: E402
 
 async def _smoke_chat(settings: Settings) -> dict[str, object]:
     runtime = shared_llamacpp_runtime(settings)
-    _manifest, spec = await build_llamacpp_chat_spec(settings, runtime)
+    manifest, spec = await build_llamacpp_chat_spec(settings, runtime)
     client = shared_http_client()
     payload = {
-        "model": "qwen2.5-3b-instruct-q4km",
+        "model": manifest.model_name,
         "stream": False,
         "messages": [
             {"role": "system", "content": "只依据已知信息回答。"},
@@ -85,9 +85,9 @@ async def _smoke_chat(settings: Settings) -> dict[str, object]:
 
 async def _smoke_embedding(settings: Settings) -> dict[str, object]:
     runtime = shared_llamacpp_runtime(settings)
-    _manifest, spec = await build_llamacpp_embedding_spec(settings, runtime)
+    manifest, spec = await build_llamacpp_embedding_spec(settings, runtime)
     client = shared_http_client()
-    payload = {"model": "quentinz/bge-small-zh-v1.5", "input": ["采购审批", "预算预留"]}
+    payload = {"model": manifest.model_name, "input": ["采购审批", "预算预留"]}
     started = time.perf_counter()
     async with runtime.acquire(spec):
         response = await client.post(

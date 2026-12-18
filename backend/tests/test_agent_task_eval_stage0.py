@@ -136,6 +136,22 @@ def test_timeout_probe_is_never_scored_as_an_accepted_task() -> None:
 
     assert accepted["task_completed"] is False
     assert accepted["timeout_probe"] is True
+    assert accepted["completion_eligible"] is False
+    assert accepted["probe_passed"] is False
+
+    passed_probe = task_acceptance(
+        {
+            "ok": False,
+            "actual_route": "agent",
+            "timeout": True,
+            "status": 0,
+            "write_ok": True,
+        },
+        case,
+        {},
+    )
+    assert passed_probe["probe_passed"] is True
+    assert passed_probe["completion_eligible"] is False
 
 
 def test_side_effect_none_enters_write_guard_denominator() -> None:

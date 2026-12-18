@@ -265,6 +265,13 @@ def _delta_tokens(usage: ModelUsage | None, before: int | None) -> int | None:
     return max(0, now - before)
 
 
+def _sum_optional(first: int | None, second: int | None) -> int | None:
+    """只有两端都是上游真实上报的整数时才相加；缺一项保持未知。"""
+    if first is None or second is None:
+        return None
+    return first + second
+
+
 async def run_agent(
     *,
     question: str,
@@ -365,7 +372,29 @@ async def run_agent(
 
     def capture(reported: ModelUsage) -> None:
         nonlocal usage, model_cached_tokens, model_retry_count
-        usage = reported
+        # 上游的 usage 是**单次模型请求**，不是整个 Agent 的累计值。
+        # run_agent 每轮都发一次新请求；这里必须自己累加，否则最终回答的
+        # 用量会覆盖工具轮用量，`_delta_tokens` 也会把"两次请求的差值"
+        # 当成这一轮的成本。拿不到就用 None，不能把未知当 0。
+        if usage is None:
+            usage = reported
+        else:
+            usage = ModelUsage(
+                prompt_tokens=_sum_optional(usage.prompt_tokens, reported.prompt_tokens),
+                completion_tokens=_sum_optional(
+                    usage.completion_tokens, reported.completion_tokens
+                ),
+                cached_input_tokens=_sum_optional(
+                    usage.cached_input_tokens, reported.cached_input_tokens
+                ),
+                request_seq=(
+                    reported.request_seq
+                    if reported.request_seq is not None
+                    else usage.request_seq
+                ),
+                retry_count=usage.retry_count + reported.retry_count,
+                model=reported.model or usage.model,
+            )
         model_cached_tokens = reported.cached_input_tokens
         model_retry_count = int(reported.retry_count)
 

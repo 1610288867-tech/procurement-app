@@ -318,6 +318,9 @@ async def test_embedding_adapter_uses_same_model_name_and_batch_endpoint(
 def test_bundled_model_manifests_pin_3b_and_bge_assets() -> None:
     root = Path(__file__).parents[1] / "config" / "models"
     chat = load_manifest(json.loads((root / "qwen2.5-3b-instruct-q4km.json").read_text("utf-8")))
+    chat_7b = load_manifest(
+        json.loads((root / "qwen2.5-7b-instruct-q4km.json").read_text("utf-8"))
+    )
     embedding = load_manifest(
         json.loads((root / "bge-small-zh-v1.5.json").read_text("utf-8"))
     )
@@ -326,6 +329,13 @@ def test_bundled_model_manifests_pin_3b_and_bge_assets() -> None:
     assert chat.context_length == 16_384
     assert chat.url.startswith("https://")
     assert len(chat.sha256) == 64
+    assert chat_7b.model_name == "qwen2.5-7b-instruct-q4km"
+    assert chat_7b.expected_bytes == 4_683_073_472
+    assert chat_7b.sha256 == (
+        "0893e4b23aa0c989bb33e8c3351e1d2517d70374bc9bfe0ab2fc9f5300848e78"
+    )
+    assert chat_7b.context_length == 16_384
+    assert chat_7b.url.startswith("https://")
     assert embedding.embedding is True
     assert embedding.dimension == 512
     assert embedding.model_name == "quentinz/bge-small-zh-v1.5"

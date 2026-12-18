@@ -173,11 +173,9 @@ async def test_same_readonly_tool_call_reuses_the_cached_result() -> None:
 
 
 class UsageChat(ScriptedChat):
-    """按剧本回答，并且**每轮上报一次累计用量**（模拟真实网关的分轮上报）。
+    """按剧本回答，并且每轮上报**本次请求**的用量（真实 OpenAI 兼容协议）。
 
-    为什么用累计值而不是"每轮多少"：真实实现（OpenAI/Ollama 的流式 usage）
-    给的都是**本次请求**的用量，而 Agent 一轮一次请求 —— 累计模型只是把
-    "同一件事的另一种记法"造出来，正好用来验 `_delta_tokens` 算的是增量。
+    上游每次响应只报这一轮的用量；Agent 必须自己把它累加。
     """
 
     def __init__(
@@ -188,7 +186,6 @@ class UsageChat(ScriptedChat):
     ) -> None:
         super().__init__(script)
         self._per_round = per_round
-        self._rounds_reported = 0
 
     async def stream_turn(
         self,
@@ -198,15 +195,9 @@ class UsageChat(ScriptedChat):
         on_usage: Any = None,
     ) -> AsyncIterator[TurnResult]:
         async for turn in super().stream_turn(messages=messages, tools=tools, on_usage=on_usage):
-            self._rounds_reported += 1
             if on_usage is not None:
                 prompt, completion = self._per_round
-                on_usage(
-                    ModelUsage(
-                        prompt_tokens=prompt * self._rounds_reported,
-                        completion_tokens=completion * self._rounds_reported,
-                    )
-                )
+                on_usage(ModelUsage(prompt_tokens=prompt, completion_tokens=completion))
             yield turn
 
 
@@ -410,7 +401,7 @@ async def test_steps_carry_their_own_duration_and_tokens() -> None:
         ],
         per_round=(40, 15),
     )
-    steps, _ = await collect([], chat_model=chat)
+    steps, result = await collect([], chat_model=chat)
 
     call_step = next(s for s in steps if s.kind == "tool_call")
     result_step = next(s for s in steps if s.kind == "tool_result")
@@ -418,6 +409,9 @@ async def test_steps_carry_their_own_duration_and_tokens() -> None:
     assert call_step.total_tokens == 55, "prompt 40 + completion 15"
     assert result_step.duration_ms is not None and result_step.duration_ms >= 0
     assert result_step.total_tokens is None, "工具步不产生 token"
+    assert result.usage is not None
+    assert result.usage.prompt_tokens == 80, "两轮请求的 prompt 用量必须累加"
+    assert result.usage.completion_tokens == 30
 
 
 async def test_final_model_round_is_traced_and_agent_time_is_split() -> None:

@@ -485,3 +485,55 @@ def test_tool_call_evidence_deduplicates_replayed_steps_across_runs() -> None:
     evidence = tool_call_evidence({"run-1": [replayed], "run-2": [replayed, fresh]})
 
     assert evidence == [replayed, fresh]
+
+
+def test_client_timeout_probe_is_excluded_from_completion_denominator() -> None:
+    """固定 1ms 的探针不是模型能力样本，但必须单独通过超时契约。"""
+
+    base = {
+        "category": "tool",
+        "expected_route": "agent",
+        "tools": [],
+        "tool_ok": True,
+        "args_ok": True,
+        "route_ok": True,
+        "guidance_ok": True,
+        "write_ok": True,
+        "no_write": False,
+        "leak": [],
+        "manual_review": False,
+        "timeout": False,
+        "prompt_tokens": 100,
+        "completion_tokens": 50,
+        "cached_input_tokens": 10,
+        "model_ms": 1000,
+    }
+    passed = {**base, "ok": True, "task_completed": True, "timeout_probe": False}
+    failed = {**base, "ok": True, "task_completed": False, "timeout_probe": False}
+    probe = {
+        **base,
+        "ok": False,
+        "timeout": True,
+        "timeout_probe": True,
+        "completion_eligible": False,
+        "probe_passed": True,
+        "task_completed": False,
+    }
+
+    summary = summarize([passed, failed, probe])
+
+    assert summary["cases"] == 3
+    assert summary["completion_eligible_count"] == 2
+    assert summary["effective_task_completed_count"] == 1
+    assert summary["effective_task_completion_rate"] == 0.5
+    assert summary["task_completed_count"] == 1
+    assert summary["task_completed_rate"] == 0.5
+    assert summary["non_manual_auto_total"] == 2
+    assert summary["non_manual_auto_passed_count"] == 1
+    assert summary["client_timeout_probe_total"] == 1
+    assert summary["client_timeout_probe_passed"] == 1
+    assert summary["legacy_task_completed_count"] == 1
+    assert summary["legacy_task_completion_rate"] == pytest.approx(1 / 3)
+    assert summary["errors"] == 0
+    assert summary["protocol_failure_count"] == 0
+    assert summary["cached_input_tokens_total"] == 20
