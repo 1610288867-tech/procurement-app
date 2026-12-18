@@ -87,6 +87,7 @@ from app.infrastructure.records.purchase import (  # noqa: E402
     PurchaseRequestRecord,
 )
 from app.infrastructure.security import hash_password  # noqa: E402
+from app.infrastructure.token_quota import token_quota  # noqa: E402
 from app.main import app  # noqa: E402
 
 CASES_FILE = Path(__file__).parent / "eval" / "agent_eval_cases.json"
@@ -1537,6 +1538,12 @@ def parse_args() -> argparse.Namespace:
 
 async def main() -> int:
     args = parse_args()
+    # 同一评测用户连续跑多轮，正常生产配额（20 万 token）会在第 3 轮误伤
+    # 注入组 429。只放宽当前评测进程的内存配置，不改生产默认值与数据库。
+    token_quota.configure(
+        max_tokens_per_window=50_000_000,
+        min_interval_seconds=0.0,
+    )
     prompt_token = (
         set_prompt_version_override(args.prompt_version)
         if args.prompt_version
