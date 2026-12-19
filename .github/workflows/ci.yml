@@ -2,7 +2,7 @@ name: CI
 
 # 三道门：后端（含数据库迁移可回滚）、前端、镜像可构建。
 # 说明（写给面试官也写给未来的自己）：
-#   - 这里**不跑知识库评测门禁**：门禁依赖本机 Ollama 真模型，GitHub runner 上没有。
+#   - 这里**不跑知识库评测门禁**：门禁依赖本机 llama.cpp 运行时与真模型权重，GitHub runner 上没有。
 #     假装跑会让"绿色"变成假信号，所以宁可不跑，并在 README 里写明"评测门禁只在
 #     有模型的机器上跑"（RUNBOOK 第 2.1 节）。
 #   - 迁移要验证**可回滚**（downgrade -1 再 upgrade head），只验证"能升"是不够的：
@@ -47,7 +47,7 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://app:devpassword@127.0.0.1:5432/procurement
       JWT_SECRET: ci-only-secret-not-for-real-use
       UPLOAD_DIR: uploads
-      # 没有 Ollama：强制离线哈希 embedding，测试不依赖外网/模型
+      # 没有本地模型权重：强制离线哈希 embedding，测试不依赖外网/模型
       KNOWLEDGE_EMBEDDING_PROVIDER: local
       LOG_LEVEL: WARNING
 

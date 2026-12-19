@@ -67,7 +67,7 @@ from app.domain.permissions import ROLE_ADMIN
 from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
 from app.infrastructure.circuit_breaker_store import shared_breaker
-from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
+from app.infrastructure.embeddings import LocalHashEmbedding, OpenAiCompatibleEmbedding
 from app.infrastructure.llamacpp_runtime import (
     SettingsLlamaCppChat,
     SettingsLlamaCppEmbedding,
@@ -139,17 +139,20 @@ def _embedder() -> EmbeddingPort:
         return LocalHashEmbedding()
     if provider == "llamacpp":
         return SettingsLlamaCppEmbedding(settings)
-    if provider == "ollama":
-        # 用**embedding 自己的地址**（默认就指向本机 Ollama），
-        # 不借用对话模型的地址 —— 对话可以用云端而 embedding 用本地，反之亦然。
-        # 这里**不再做"没配地址就报错"的校验**：默认值一定存在，
-        # 而"地址写错了"这件事由调用时更具体的连接错误来报（带模型名与 URL）。
-        return OllamaEmbedding(
+    if provider == "openai":
+        if not settings.knowledge_embedding_base_url:
+            raise BusinessError(
+                "embedding provider=openai 缺少 knowledge_embedding_base_url",
+                status_code=500,
+                code="KNOWLEDGE_EMBEDDING_CONFIG",
+            )
+        return OpenAiCompatibleEmbedding(
             base_url=settings.knowledge_embedding_base_url,
+            api_key=settings.knowledge_llm_api_key,
             model=settings.knowledge_embedding_model,
         )
     raise BusinessError(
-        f"未知的 embedding 提供方：{provider!r}（可用值：local / ollama）",
+        f"未知的 embedding 提供方：{provider!r}（可用值：local / llamacpp / openai）",
         status_code=500,
         code="KNOWLEDGE_EMBEDDING_CONFIG",
     )

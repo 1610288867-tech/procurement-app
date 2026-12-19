@@ -86,8 +86,17 @@ class AgentTaskRepository:
         await self.session.flush()
         return record
 
-    async def get(self, task_id: uuid.UUID) -> AgentTaskRecord | None:
-        return await self.session.get(AgentTaskRecord, task_id)
+    async def get(
+        self, task_id: uuid.UUID, *, populate_existing: bool = False
+    ) -> AgentTaskRecord | None:
+        if not populate_existing:
+            return await self.session.get(AgentTaskRecord, task_id)
+        statement = (
+            select(AgentTaskRecord)
+            .where(AgentTaskRecord.id == task_id)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(statement)).one_or_none()
 
     async def active_count(self, *, actor_id: uuid.UUID) -> int:
         statement = (

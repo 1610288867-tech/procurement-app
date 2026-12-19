@@ -376,15 +376,6 @@ class ChatMessage:
     content: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     tool_call_id: str | None = None
-    #: 工具结果消息要带的**工具名**。
-    #:
-    #: ⚠️ **Ollama 要求 `tool` 消息同时带 `tool_name` 与 `tool_call_id`** ——
-    #: 只给 `tool_call_id` 是我的实现里真实存在过的一个 bug
-    #: （实测 3B 模型容错没暴露出来，但换模型/换版本就可能开始报错，
-    #: 而那种失败看起来像"模型不会用工具"）。
-    #: 参考：Ollama 官方 tool calling 文档的 `{"role": "tool", "tool_name": ..., "content": ...}`，
-    #: 以及 microsoft/agent-framework 的修复 PR「send the tool name on tool result messages」。
-    tool_name: str | None = None
 
 
 @dataclass(frozen=True)

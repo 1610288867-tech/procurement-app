@@ -1,7 +1,6 @@
 """OpenAI 兼容工具回合的协议契约。
 
-此前 `stream_turn()` 固定走 Ollama 原生 `/api/chat`；云端 OpenAI 兼容服务
-（例如智谱）不提供该路径。这里用本地 HTTP 服务锁定真正的协议行为，
+这里用本地 HTTP 服务锁定真正的协议行为，
 避免只测内部转换函数而漏掉 URL、鉴权、分片聚合和用量上报。
 """
 
@@ -117,7 +116,6 @@ async def test_stream_turn_uses_openai_tool_protocol() -> None:
                         role="tool",
                         content='{"ok":true}',
                         tool_call_id="call_0",
-                        tool_name="search_policy",
                     ),
                 ],
                 tools=tools,
@@ -351,13 +349,11 @@ async def test_stream_turn_aggregates_interleaved_tool_calls_by_index() -> None:
                     role="tool",
                     content='{"ok":true}',
                     tool_call_id="call_policy",
-                    tool_name="search_policy",
                 ),
                 ChatMessage(
                     role="tool",
                     content='{"items":[]}',
                     tool_call_id="call_request",
-                    tool_name="list_requests",
                 ),
             ],
         )

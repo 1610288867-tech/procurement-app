@@ -270,12 +270,10 @@ class AgentOpsMixin(KnowledgeOpsCore):
                     payload={"error": "检索词里没有可检索的内容"},
                     summary="查制度：空向量",
                 )
-            rows = await self._knowledge.search_chunks(
+            rows = await self._retrieve_rows(
+                query_text=text,
                 query_embedding=embedding,
                 top_k=wanted,
-                # 与 `_prepare` 同一个过滤：只查当前模型算的向量
-                embedding_model=self._embedder.name,
-                source_key_prefix=self._source_prefix or None,
             )
             if not rows:
                 return ToolOutcome(
@@ -423,6 +421,7 @@ class AgentOpsMixin(KnowledgeOpsCore):
                 search_policy=searcher,
                 system_prompt=agent_prompt.text,
                 run_id=str(this_run_id),
+                context_note=str(prepared.get("memory_note") or ""),
             ):
                 if isinstance(item, AgentStep):
                     steps.append(

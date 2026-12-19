@@ -41,7 +41,7 @@ import httpx
 # ⚠️ 它崩在 `check()` 里的 print 上，也就是**第一条断言打印结果的时候** ——
 # 表现是"探针跑了一半突然抛编码错"，与探针要查的东西毫无关系（实测撞到）。
 # ⚠️ **同一个坑在本项目已出现三次**：`knowledge_eval.py`（报告符号）、
-# `merge_gguf.py`（合并对账 ✅）、这里。所以每个往终端打字的脚本都要加这一段，
+# `agent_eval.py`、这里。所以每个往终端打字的脚本都要加这一段，
 # 而不是逐个换符号 —— 换符号只是把问题推给下一个符号。
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -73,7 +73,7 @@ def check(ok: bool, title: str, evidence: str = "") -> None:
 
 
 def client() -> httpx.Client:
-    # Ollama + CUDA 的 Agent 响应会随缓存/显存波动（实测超过 60 秒）。
+    # 本地模型的 Agent 响应会随缓存/显存波动（实测可能超过 60 秒）。
     # 探针对齐应用自身的 180 秒熔断总限，只放宽读等待，不放宽业务断言。
     return httpx.Client(base_url=BASE, timeout=180.0)
 

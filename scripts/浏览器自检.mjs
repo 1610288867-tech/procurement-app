@@ -320,6 +320,7 @@ async function main() {
       (jar.cookies || []).length === 0, "cookie 数=" + (jar.cookies || []).length);
 
     // ---------- 密码框：常驻的显示/隐藏开关 ----------
+    await waitFor(page, "!!byLabel('密码')", "登录页表单出现");
     // 注意：React 的状态更新是异步的，点完不能立刻读 DOM —— 要等它渲染完。
     const toggleBtn = "var btn=[].slice.call(document.querySelectorAll('button'))"
       + ".filter(function(b){return /显示|隐藏/.test(b.textContent)})[0];";

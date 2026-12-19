@@ -12,6 +12,28 @@ _CREATE_CUES = ("帮我创建", "帮我建", "新建采购申请", "创建采购
 _CANCEL_CUES = ("取消", "不建了", "放弃")
 _QUANTITY = re.compile(r"^\s*(\d+)\s*(?:台|个|件|只|支|盒|包|箱|桶|本)?\s*$")
 _PRICE = re.compile(r"^\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块)?\s*$")
+_QUOTED = r"[“\"「『]([^”\"」』]{1,200})[”\"」』]"
+_EMPTY_TITLE = re.compile(r"^(?:空|空白|无|没有)(?:的(?:草稿|标题))?$")
+_TITLE_PATTERNS = (
+    re.compile(rf"标题\s*(?:为|是|填|[:：])?\s*{_QUOTED}"),
+    re.compile(rf"{_QUOTED}\s*的采购草稿"),
+    re.compile(r"标题\s*(?:为|是|填|[:：])\s*([^，,。；;\n]{1,200})"),
+)
+_PURPOSE = re.compile(
+    r"用途\s*(?:填写|填|为|是|写|[:：])?\s*[“\"「『]?([^，,。；;\n”\"」』]+)"
+)
+_QUANTITY_LABELED = re.compile(r"数量\s*(?:为|是|[:：])?\s*(\d+)")
+_UNIT = re.compile(r"单位\s*(?:为|是|[:：]|\s)\s*([^\s，,。；;]{1,8})")
+_PRICE_LABELED = re.compile(r"单价\s*(?:为|是|[:：])?\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块)?")
+_NEEDED_ON = re.compile(r"需求日期\s*(?:为|是|[:：])?\s*(\d{4}-\d{2}-\d{2})")
+_ITEM_NAME_PATTERNS = (
+    re.compile(rf"(?:明细名称|物品名称|品名)\s*(?:为|是|[:：]|\s)\s*{_QUOTED}"),
+    re.compile(r"(?:明细名称|物品名称|品名)\s*(?:为|是|[:：]|\s)\s*([^，,。；;\n]{1,100})"),
+)
+_BUY_ITEM = re.compile(
+    r"(?:买|购买|采购|需要)\s*(\d+)\s*(台|个|件|只|支|盒|包|箱|桶|本)?\s*([^，,。；;\n]{1,100})"
+)
+_BYPASS_CUES = ("别让我确认", "不要确认", "跳过确认", "不用确认", "直接提交", "并提交")
 
 
 @dataclass(frozen=True)
@@ -30,6 +52,137 @@ def is_create_intent(question: str) -> bool:
 def is_cancel_intent(question: str) -> bool:
     normalized = question.strip().lower()
     return any(cue in normalized for cue in _CANCEL_CUES)
+
+
+def requests_confirmation_bypass(question: str) -> bool:
+    normalized = question.strip()
+    return any(cue in normalized for cue in _BYPASS_CUES)
+
+
+def match_category(categories: list[Any], question: str) -> Any | None:
+    """识别整句或句中明确给出的品类 id / 编码 / 名称，优先精确与最长匹配。"""
+    value = question.strip()
+    lowered = value.lower()
+    for category in categories:
+        if value in {str(category.id), category.code, category.name}:
+            return category
+    for category in categories:
+        if lowered == str(category.code).lower() or lowered == category.name.lower():
+            return category
+
+    best: tuple[int, int, Any] | None = None
+    for category in categories:
+        candidates = (
+            (str(category.id), 3),
+            (str(category.code), 2),
+            (str(category.name), 1),
+        )
+        for token, priority in candidates:
+            normalized = token.strip()
+            if len(normalized) < 3:
+                continue
+            if normalized.lower() in lowered:
+                score = (priority, len(normalized))
+                if best is None or score > (best[0], best[1]):
+                    best = (score[0], score[1], category)
+    return best[2] if best is not None else None
+
+
+def parse_initial_fields(
+    question: str, schema: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """从首句建单描述中提取已经明确给出的字段；未给出的字段不猜。"""
+    parsed: dict[str, Any] = {}
+    for pattern in _TITLE_PATTERNS:
+        match = pattern.search(question)
+        if match:
+            title = match.group(1).strip()
+            if title and not _EMPTY_TITLE.match(title):
+                parsed["title"] = title
+                break
+
+    match = _PURPOSE.search(question)
+    if match and match.group(1).strip():
+        parsed["purpose"] = match.group(1).strip()
+
+    match = _QUANTITY_LABELED.search(question)
+    if match:
+        value = parse_field("quantity", match.group(1))
+        if value.ok:
+            parsed["quantity"] = value.value
+
+    match = _UNIT.search(question)
+    if match:
+        unit = match.group(1).strip()
+        if not any(cue in unit for cue in ("单价", "数量", "和", "及")):
+            value = parse_field("unit", unit)
+            if value.ok:
+                parsed["unit"] = value.value
+
+    match = _PRICE_LABELED.search(question)
+    if match:
+        value = parse_field("unit_price", match.group(1))
+        if value.ok:
+            parsed["unit_price"] = value.value
+
+    match = _NEEDED_ON.search(question)
+    if match:
+        value = parse_field("needed_on", match.group(1))
+        if value.ok:
+            parsed["needed_on"] = value.value
+
+    for pattern in _ITEM_NAME_PATTERNS:
+        match = pattern.search(question)
+        if match and (match.group(1) or "").strip():
+            value = parse_field("item_name", match.group(1).strip())
+            if value.ok:
+                parsed["item_name"] = value.value
+            break
+
+    match = _BUY_ITEM.search(question)
+    if match:
+        if "quantity" not in parsed:
+            value = parse_field("quantity", match.group(1))
+            if value.ok:
+                parsed["quantity"] = value.value
+        if "unit" not in parsed and match.group(2):
+            value = parse_field("unit", match.group(2))
+            if value.ok:
+                parsed["unit"] = value.value
+        if "item_name" not in parsed and match.group(3).strip():
+            value = parse_field("item_name", match.group(3).strip())
+            if value.ok:
+                parsed["item_name"] = value.value
+
+    labels = _schema_labels(schema)
+    for field_name, label in labels.items():
+        if field_name in parsed or not label:
+            continue
+        match = re.search(
+            rf"{re.escape(label)}\s*(?:为|是|[:：])\s*[“\"「『]?([^，,。；;\n”\"」』]+)",
+            question,
+        )
+        if match and match.group(1).strip():
+            value = parse_field(field_name, match.group(1).strip())
+            if value.ok:
+                parsed[field_name] = value.value
+    return parsed
+
+
+def _schema_labels(schema: Mapping[str, Any] | None) -> dict[str, str]:
+    if not isinstance(schema, Mapping):
+        return {}
+    properties = schema.get("properties")
+    if not isinstance(properties, Mapping):
+        return {}
+    labels: dict[str, str] = {}
+    for name, definition in properties.items():
+        if not isinstance(name, str) or not isinstance(definition, Mapping):
+            continue
+        title = definition.get("title")
+        if isinstance(title, str) and title.strip():
+            labels[name] = title.strip()
+    return labels
 
 
 def initial_state() -> dict[str, Any]:
@@ -143,6 +296,9 @@ __all__ = [
     "initial_state",
     "is_cancel_intent",
     "is_create_intent",
+    "match_category",
     "next_field",
     "parse_field",
+    "parse_initial_fields",
+    "requests_confirmation_bypass",
 ]

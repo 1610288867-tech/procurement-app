@@ -1,0 +1,99 @@
+{
+  "label": "7b",
+  "manifest": "backend\\config\\models\\qwen2.5-7b-instruct-q4km.json",
+  "model_name": "qwen2.5-7b-instruct-q4km",
+  "ctx_size": 16384,
+  "health_ms": 3190.7,
+  "gpu_total_mib": null,
+  "gpu_before_mib": 745,
+  "gpu_after_load_mib": 6106,
+  "gpu_peak_during_ctx_mib": 6118,
+  "n_ctx_props": 16384,
+  "bench": {
+    "short": {
+      "wall_ms": 665.2,
+      "usage": {
+        "completion_tokens": 28,
+        "prompt_tokens": 47,
+        "total_tokens": 75,
+        "prompt_tokens_details": {
+          "cached_tokens": 46
+        }
+      },
+      "timings": {
+        "prompt_n": 1,
+        "prompt_ms": 28.14,
+        "prompt_per_second": 35.536602700781806,
+        "predicted_n": 28,
+        "predicted_ms": 632.339,
+        "predicted_per_second": 42.698615774133806
+      },
+      "content": "提交采购申请前需要核对商品名称、规格型号、数量、单价、供应商信息以及预算是否匹配等关键信息。"
+    },
+    "medium": {
+      "wall_ms": 3115.0,
+      "usage": {
+        "completion_tokens": 128,
+        "prompt_tokens": 1172,
+        "total_tokens": 1300,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "prompt_n": 1172,
+        "prompt_ms": 416.929,
+        "prompt_per_second": 2811.0301754015672,
+        "predicted_n": 128,
+        "predicted_ms": 2688.145,
+        "predicted_per_second": 47.24447527942131
+      },
+      "content": "根据提供的采购管理制度条款（所有引用编号均相同），预算审批的两级金额边界为：\n\n- 预算超过一万元的采购申请应当由部门负责人审批。\n- 预算超过十万元的采购申请应当增加财务负责人审批。\n\n引用编号：[1] [2] [3] [4] [5] [6] [7] [8] [9] [10] [11] [12] [13] [14] [15] [16] [17] [18] [19] [20]"
+    },
+    "long": {
+      "wall_ms": 5039.4,
+      "usage": {
+        "completion_tokens": 13,
+        "prompt_tokens": 11531,
+        "total_tokens": 11544,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "timings": {
+        "prompt_n": 11531,
+        "prompt_ms": 4624.859,
+        "prompt_per_second": 2493.2652000850185,
+        "predicted_n": 13,
+        "predicted_ms": 312.159,
+        "predicted_per_second": 38.44194785349774
+      },
+      "content": "超过十万元的采购申请应当增加财务负责人审批。"
+    }
+  },
+  "context_16k_check": {
+    "ok": true,
+    "wall_ms": 6292.1,
+    "usage": {
+      "completion_tokens": 13,
+      "prompt_tokens": 13493,
+      "total_tokens": 13506,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "timings": {
+      "cache_n": 0,
+      "prompt_n": 13493,
+      "prompt_ms": 5560.979,
+      "prompt_per_token_ms": 0.4121380715926777,
+      "prompt_per_second": 2426.371327782392,
+      "predicted_n": 13,
+      "predicted_ms": 297.983,
+      "predicted_per_token_ms": 24.831916666666668,
+      "predicted_per_second": 40.27075370071447
+    },
+    "content": "超过十万元的采购申请应当增加财务负责人审批。"
+  },
+  "server_log": "tmp\\bench-7b-llama-server.log"
+}

@@ -50,7 +50,7 @@ npm install
 .\scripts\seed-demo.ps1     # 可选：12 条 DEMO- 全状态演示单
 
 cd backend
-.\.venv\Scripts\python.exe scripts\seed_knowledge.py   # 可选：制度；需要 Ollama embedding
+.\.venv\Scripts\python.exe scripts\seed_knowledge.py   # 可选：制度；需要可用的 embedding 运行时（默认 llama.cpp BGE）
 ```
 
 `seed-demo.ps1` 的 `-Reset` 会重建 DEMO- 数据，`-Purge` 会清理该数据集；执行前先确认对象。
@@ -77,39 +77,34 @@ cd backend
 
 ### 1.4 AI 服务与配置
 
-`backend/.env` 示例：
+默认配置是本地 llama.cpp 运行时（`KNOWLEDGE_LLM_PROVIDER=llamacpp`、
+`KNOWLEDGE_EMBEDDING_PROVIDER=llamacpp`），模型清单见 1.8。修改 `backend/.env` 后必须重启后端。
+
+可选远端 OpenAI 兼容服务（云端或外部 llama-model 服务）：
 
 ```ini
-KNOWLEDGE_LLM_BASE_URL=http://127.0.0.1:11434/v1
-KNOWLEDGE_LLM_API_KEY=ollama
-KNOWLEDGE_LLM_MODEL=qwen2.5-7b-instruct
+KNOWLEDGE_LLM_PROVIDER=openai
+KNOWLEDGE_LLM_BASE_URL=http://127.0.0.1:8081/v1
+KNOWLEDGE_LLM_API_KEY=llama.cpp-local
+KNOWLEDGE_LLM_MODEL=qwen3-4b-instruct-2507-q4km
 ```
 
-修改后必须重启后端。三项齐全才开启远端对话 Agent；embedding 配置见 `MAP.md`。
-
-```powershell
-.\scripts\ollama.ps1 -Status
-.\scripts\ollama.ps1 -Serve
-.\scripts\ollama.ps1 -Pull
-```
-
-- 模型目录为项目内 `.ollama/models`，不要用会拉起其他模型目录的裸 `ollama list` 探活。
-- 对话 7B 模型通过 ModelScope GGUF 和 `scripts/导入GGUF.ps1` 安装，不走本机不可用的长时下拉路径。
-- **8000 为容器时**使用 `.\scripts\ollama.ps1 -Serve -Container`，使容器可通过 `host.docker.internal` 访问。
-- `-Container` 监听 `0.0.0.0`，同局域网可能访问，演示后关闭。
+- `provider=openai` 时上述三项齐全才启用远端对话 Agent；`provider=llamacpp` 时由清单与本地运行时提供。
+- 全容器路径不运行宿主机 Ollama 或 Windows 可执行文件：compose 默认把 `KNOWLEDGE_LLM_PROVIDER` / `KNOWLEDGE_EMBEDDING_PROVIDER` 设为 `openai`，指向外部 OpenAI 兼容 llama-model 服务（默认 `host.docker.internal:8081/8082`）；embedding 地址由 `KNOWLEDGE_EMBEDDING_BASE_URL` 指定。
 - 没有 embedding 服务时明确失败，不静默退回另一套向量空间。
 
-### 1.8 llama.cpp 本地运行时（阶段 4B）
+### 1.8 llama.cpp 本地运行时
 
-当前本机实验配置：
+默认配置：
 
 ```ini
 KNOWLEDGE_LLM_PROVIDER=llamacpp
 KNOWLEDGE_EMBEDDING_PROVIDER=llamacpp
+LLAMACPP_CHAT_MANIFEST=config/models/qwen3-4b-instruct-2507-q4km.json
 ```
 
-- runtime 默认检测 `backend/.llamacpp/llama-server.exe`；该目录与权重不进 Git。
-- 模型资产由 `backend/config/models/*.json` 钉住 URL、大小、SHA256、模板、上下文、许可证和 runtime version；缺失时优先使用清单声明的仓库内离线包，否则 HTTPS 下载到临时文件、校验后原子改名。
+- runtime 默认检测 `backend/.llamacpp/llama-server.exe`；该目录与权重不进 Git。运行时会自动加载同目录 `cuda_v12/ggml-cuda.dll`（设置 `GGML_BACKEND_PATH` 并补充 `PATH`）；手工指定 `GGML_BACKEND_PATH` 时以显式值为准。
+- 模型资产由 `backend/config/models/*.json` 钉住 URL、大小、SHA256、模板、上下文、许可证和 runtime version；缺失时 HTTPS 下载到临时文件、校验后原子改名（也支持清单声明的仓库内离线包）。
 - chat / embedding 懒加载在 8081 / 8082，仅监听 `127.0.0.1`；应用 lifespan 统一停机回收。
 - 真实协议冒烟：
 
@@ -118,7 +113,7 @@ cd backend
 .\.venv\Scripts\python.exe scripts\llamacpp_smoke.py --chat --embedding
 ```
 
-Ollama 配置保留为回退；不要在 provider 为 `llamacpp` 时假设 11434 必须在线。
+- 本机没有 `ollama` 提供商、回退脚本或 `.ollama` 运行时依赖；默认模型为 Qwen3-4B-Instruct-2507 Q4_K_M。
 
 ### 1.5 全容器与监控
 
@@ -182,7 +177,7 @@ cd backend
 ```
 
 - 清理不得与测试并发。
-- Ollama 必须先启动；8000 为容器时使用 `-Serve -Container`。进程未运行时，接缝⑧（Agent 带单号回答）会以**空回答**失败——探针失败先查 11434。
+- 先确保本机 llama.cpp 运行时与模型权重就绪（默认 4B + BGE-small，清单见 1.8）；后端按需懒启动 8081/8082。运行时不可用会导致知识库与 Agent 相关步骤明确失败。
 - 受限环境（DSH 沙箱）下，生产构建的 esbuild 清理 `%TEMP%` 会被拒绝：以重定向 `TMP/TEMP/TMPDIR` 到仓库内目录（如 `.tmp\regression-tmp`）的方式启动本脚本。
 - 浏览器脚本不得同时占用 9222；m11 使用 9333。
 - 最近一次完整通过记录见 `NOW.md`，不能当作当前自动证据。
@@ -275,9 +270,9 @@ cd backend
 | 并发压测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/concurrent_stress.py`；会占连接池，不与回归并行 |
 | AI 门禁 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/knowledge_eval.py --gate` |
 | Agent 独立评测 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/agent_eval.py --runs 3`；默认 diagnostic，真模型有波动，不属于固定门禁。阶段 0 任务级 holdout 用 `--suite holdout --runs 3 --save scripts/eval/<结果>.json`；`--save` 默认拒绝覆盖，只有明确替换证据才加 `--overwrite` |
-| 偏差解释 verifier v2 | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_v2.py --runs 3 --set all --save scripts/eval/policy-explanation-v2-baseline-<日期>-r3.json`；只评测，不改业务数据 |
-| 实验 A · 强类型契约 | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_contract.py --runs 3 --set all --save scripts/eval/policy-explanation-typed-contract-<日期>-r3.json`；负结果也保留 |
-| 实验 B · Coordinator/Worker | 在 backend 且 Ollama 运行时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_worker.py --runs 3 --set all --save scripts/eval/policy-explanation-bounded-worker-<日期>-r3.json`；串行 Worker，不并发占模型 |
+| 偏差解释 verifier v2 | 在 backend 且模型运行时可用时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_v2.py --runs 3 --set all --save scripts/eval/policy-explanation-v2-baseline-<日期>-r3.json`；只评测，不改业务数据 |
+| 实验 A · 强类型契约 | 在 backend 且模型运行时可用时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_contract.py --runs 3 --set all --save scripts/eval/policy-explanation-typed-contract-<日期>-r3.json`；负结果也保留 |
+| 实验 B · Coordinator/Worker | 在 backend 且模型运行时可用时执行 `./.venv/Scripts/python.exe scripts/policy_explanation_eval_worker.py --runs 3 --set all --save scripts/eval/policy-explanation-bounded-worker-<日期>-r3.json`；串行 Worker，不并发占模型 |
 | 优雅停机 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/shutdown_probe.py`；独立使用 8021，Windows 优雅退出码可能为 3 |
 | MCP 只读面 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/mcp_probe.py` |
 | 附件保留期治理 | 在 backend 运行 `./.venv/Scripts/python.exe -m scripts.attachment_retention --retention-days <天数>`；默认 dry-run，加 `--execute` 才物理删除已软删且超过保留期的文件。数据库审计记录保留 |
@@ -346,7 +341,7 @@ cd D:\procurement-app
 | 端口被占用 | 先识别 PID 和实际服务；不要仅因有监听就认定当前应用就绪 |
 | 页面不是最新源码 | 区分 Vite 与旧 web 容器，按需重建 web |
 | 登录失败或 429 | 核对种子账号；登录失败计数在数据库，重启后端不会清除 |
-| embedding 调用失败 | 检查 Ollama、模型名、项目模型目录；容器还需 `-Container` |
+| embedding 调用失败 | 检查 llama.cpp 运行时 `backend/.llamacpp/llama-server.exe`、模型清单与权重文件；容器路径检查外部 `KNOWLEDGE_EMBEDDING_BASE_URL` 与 llama-model 服务 |
 | WAL 归档卡死 | `pg_stat_archiver.failed_count` 增长且 `last_failed_wal` 不变：多为迁移残留同名段或陈旧 `.ready`。清理 `pg_wal/archive_status` 里指向已不存在段的 `.ready`，旧段移入 `data/archive/premigration/`；`SELECT pg_switch_wal()` 后看 `archived_count` 前进 |
 | WAL 写入 PANIC | `could not write to file "pg_wal/xlogtemp.*": Interrupted system call` → 后端 SIGABRT、全库崩溃恢复数分钟；是 Windows 绑定挂载 I/O 抖动，不是业务回归（RISKS「数据库 I/O」）。恢复后重跑受影响步骤即可 |
 | Agent 能启动但答非所问 | 先看 `/health/ai`，再区分依赖不可达、路由和模型效果 |

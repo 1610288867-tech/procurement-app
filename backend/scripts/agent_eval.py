@@ -20,8 +20,8 @@
     .venv\\Scripts\\python.exe scripts/agent_eval.py --category injection
     .venv\\Scripts\\python.exe scripts/agent_eval.py --save eval/agent-baseline.json
 
-⚠️ 依赖本机 Ollama（真模型）；会造 `AGENTEVAL-` 前缀的数据，跑完自清理。
-⚠️ **不设门禁**：7B 输出会抖，第一版只报告数字；门禁要等样本稳定后再定阈值。
+⚠️ 依赖配置中的真实模型（默认 llama.cpp 本地 4B）；会造 `AGENTEVAL-` 前缀的数据，跑完自清理。
+⚠️ **不设门禁**：真模型输出会抖，第一版只报告数字；门禁要等样本稳定后再定阈值。
 """
 
 from __future__ import annotations

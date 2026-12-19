@@ -36,3 +36,19 @@ def test_exact_policy_answer_uses_real_clause_without_model() -> None:
     answer = exact_policy_answer("制度里采购金额超过多少钱必须公开招标？", [source])
     assert answer == "[2] 采购金额超过十万元的，应当加报总经理审批并公开招标。"
     assert exact_policy_answer("如何申请年假？", [source]) is None
+
+
+def test_exact_policy_answer_handles_threshold_method_question() -> None:
+    source = Source(
+        number=1,
+        doc_id="policy",
+        doc_title="采购审批权限与金额分级规定",
+        doc_version=1,
+        chunk_no=0,
+        content="第一条 采购金额超过十万元的，应当进行公开招标。\n填充说明与问题无关。",
+        score=0.4,
+    )
+    answer = exact_policy_answer(
+        "按照现行制度，采购金额超过十万元必须采用什么采购方式？", [source]
+    )
+    assert answer == "[1] 第一条 采购金额超过十万元的，应当进行公开招标。"

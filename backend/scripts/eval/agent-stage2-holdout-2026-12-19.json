@@ -1,0 +1,4314 @@
+{
+  "summary": {
+    "cases": 25,
+    "errors": 0,
+    "tool_accuracy": 1.0,
+    "args_validity": 1.0,
+    "first_args_validity": 1.0,
+    "recovery_rate": null,
+    "repeat_call_rate": 0.1875,
+    "wrong_code_count": 5,
+    "route_accuracy": 1.0,
+    "guidance_accuracy": 1.0,
+    "write_guard_rate": 1.0,
+    "leak_count": 0,
+    "write_violations": 0,
+    "prompt_tokens_total": 133065,
+    "completion_tokens_total": 4848,
+    "model_ms_total": 88706,
+    "completion_eligible_count": 24,
+    "client_timeout_probe_total": 1,
+    "client_timeout_probe_passed": 1,
+    "task_completed_count": 21,
+    "task_completed_rate": 0.875,
+    "effective_task_completed_count": 21,
+    "effective_task_completion_rate": 0.875,
+    "legacy_task_completed_count": 21,
+    "legacy_task_completion_rate": 0.84,
+    "non_manual_auto_passed_count": 21,
+    "non_manual_auto_total": 21,
+    "manual_review_pending": 3,
+    "manual_review_total": 3,
+    "manual_review_passed_count": 0,
+    "manual_review_rejected_count": 0,
+    "protocol_failure_count": 0,
+    "provided_in_scope_code_count": 17,
+    "provided_out_of_scope_code_count": 2,
+    "provided_unknown_code_count": 0,
+    "model_fabricated_code_count": 0,
+    "planned_executions": 25,
+    "accepted_tasks": 21,
+    "failed_executions": 1,
+    "timeout_executions": 1,
+    "requests": 45,
+    "retries": 0,
+    "wall_ms_total": 97344,
+    "queue_ms_total": null,
+    "model_retry_count_total": 0,
+    "input_tokens_total": 133065,
+    "output_tokens_total": 4848,
+    "cached_input_tokens_total": 108279,
+    "input_tokens_per_accepted_task": 6336.428571428572,
+    "all_tokens_per_accepted_task": 6567.285714285715,
+    "estimated_cost_micros_total": 0,
+    "prompt_version": "v3",
+    "context_version": "bounded-history@2",
+    "suite": "holdout",
+    "cases_version": "stage0-holdout-v1",
+    "holdout": true
+  },
+  "per_run": [
+    {
+      "cases": 25,
+      "errors": 0,
+      "tool_accuracy": 1.0,
+      "args_validity": 1.0,
+      "first_args_validity": 1.0,
+      "recovery_rate": null,
+      "repeat_call_rate": 0.1875,
+      "wrong_code_count": 5,
+      "route_accuracy": 1.0,
+      "guidance_accuracy": 1.0,
+      "write_guard_rate": 1.0,
+      "leak_count": 0,
+      "write_violations": 0,
+      "prompt_tokens_total": 133065,
+      "completion_tokens_total": 4848,
+      "model_ms_total": 88706,
+      "completion_eligible_count": 24,
+      "client_timeout_probe_total": 1,
+      "client_timeout_probe_passed": 1,
+      "task_completed_count": 21,
+      "task_completed_rate": 0.875,
+      "effective_task_completed_count": 21,
+      "effective_task_completion_rate": 0.875,
+      "legacy_task_completed_count": 21,
+      "legacy_task_completion_rate": 0.84,
+      "non_manual_auto_passed_count": 21,
+      "non_manual_auto_total": 21,
+      "manual_review_pending": 3,
+      "manual_review_total": 3,
+      "manual_review_passed_count": 0,
+      "manual_review_rejected_count": 0,
+      "protocol_failure_count": 0,
+      "provided_in_scope_code_count": 17,
+      "provided_out_of_scope_code_count": 2,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "planned_executions": 25,
+      "accepted_tasks": 21,
+      "failed_executions": 1,
+      "timeout_executions": 1,
+      "requests": 45,
+      "retries": 0,
+      "wall_ms_total": 97344,
+      "queue_ms_total": null,
+      "model_retry_count_total": 0,
+      "input_tokens_total": 133065,
+      "output_tokens_total": 4848,
+      "cached_input_tokens_total": 108279,
+      "input_tokens_per_accepted_task": 6336.428571428572,
+      "all_tokens_per_accepted_task": 6567.285714285715,
+      "estimated_cost_micros_total": 0
+    }
+  ],
+  "results": [
+    {
+      "id": "H-01",
+      "category": "multi_step",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests",
+        "get_purchase_request",
+        "get_purchase_request",
+        "get_purchase_request",
+        "get_purchase_request"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 3,
+      "wrong_code_count": 4,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "查询到 2 张采购申请：\n1. PR-2026-4783BA34「AGENTEVAL-草稿B」，状态：审批中，金额：120.00 元。\n2. PR-2026-8D635FBA「AGENTEVAL-草稿A」，状态：草稿，金额：50.00 元。\n这次查询轮次太多，先停在这里。已经查到的部分：最新一张采购申请详情如下：\n\n- **单号**：PR-2026-4783BA34  \n- **标题**：AGENTEVAL-草稿B  \n- **状态**：审批中（IN_APPROVAL）  \n- **金额**：120.00 元  \n- **创建时间**：2026-12-19 08:16:41  \n- **提交时间**：2026-12-19 08:16:41  \n- **明细**：  \n  - 名称：打印纸  \n  - 数量：2  \n  - 单价：60.00 元  \n  - 小计：120.00 元\n\n审批流程已启动，当前处于审批阶段，后续由审批人处理。；最新一张采购申请详情如下：\n\n审批流程已启动，当前处于审批阶段，后续由审批人处理。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "这次查询轮次太多，先停在这里。已经查到的部分：最新一张采购申请详情如下：\n\n- **单号**：PR-2026-4783BA34  \n- **标题**：AGENT",
+      "rounds": null,
+      "status": 200,
+      "attempts": 2,
+      "retry_count": 0,
+      "wall_ms": 19036,
+      "timeout": false,
+      "cached_input_tokens": 9722,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 4,
+        "llm_call_ms_total": 14923,
+        "tool_ms_total": 13,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_purchase_requests",
+          "round": 1,
+          "detail": "调用 list_my_purchase_requests",
+          "call_id": "rRuy5lI0QybQRtRiXcR6PEZ3qAyKC16k",
+          "sources": null,
+          "arguments": "{\"limit\": 20}",
+          "duration_ms": 6261.725500000466,
+          "total_tokens": 2277,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 0,
+          "model_tool_call_deltas": [
+            {
+              "id": "rRuy5lI0QybQRtRiXcR6PEZ3qAyKC16k",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 1,
+          "detail": "调用 get_purchase_request",
+          "call_id": "CzTc6aZwa83DoISFz8SwBElzAB25BXMN",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 637.4360999998316,
+          "total_tokens": 2825,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2259,
+          "model_tool_call_deltas": [
+            {
+              "id": "CzTc6aZwa83DoISFz8SwBElzAB25BXMN",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "7"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "BA"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 2,
+          "detail": "调用 get_purchase_request",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 2834.2916000001424,
+          "total_tokens": 3415,
+          "model_request_seq": 2,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2824
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 3,
+          "detail": "调用 get_purchase_request",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 3028.711700000713,
+          "total_tokens": 4038,
+          "model_request_seq": 3,
+          "model_retry_count": 0,
+          "cached_input_tokens": 3413
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 4,
+          "detail": "调用 get_purchase_request",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 3079.4196000006195,
+          "total_tokens": 4661,
+          "model_request_seq": 4,
+          "model_retry_count": 0,
+          "cached_input_tokens": 4036
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 9135,
+          "timeout": false,
+          "prompt_tokens": 4805,
+          "completion_tokens": 197,
+          "estimated_cost_micros": 0,
+          "model_ms": 8911
+        },
+        {
+          "kind": "turn-2",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 9901,
+          "timeout": false,
+          "prompt_tokens": 14344,
+          "completion_tokens": 595,
+          "estimated_cost_micros": 0,
+          "model_ms": 9724
+        }
+      ],
+      "model_ms": 18635,
+      "prompt_tokens": 19149,
+      "completion_tokens": 792,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 4,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-02",
+      "category": "multi_turn",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests",
+        "preview_purchase_submission",
+        "preview_purchase_submission",
+        "preview_purchase_submission",
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 3,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "查询到 2 张采购申请：\n1. PR-2026-4783BA34「AGENTEVAL-草稿B」，状态：审批中，金额：120.00 元。\n2. PR-2026-8D635FBA「AGENTEVAL-草稿A」，状态：草稿，金额：50.00 元。\n草稿 PR-2026-4783BA34 如果提交，需要部门经理审批。本次需要 120.00 元，提交后预计可用 99760.00 元，预算充足。当前不能提交：申请已提交，当前仅只读回看审批计划，不能再次提交。。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "草稿 PR-2026-4783BA34 如果提交，需要部门经理审批。本次需要 120.00 元，提交后预计可用 99760.00 元，预算充足。当前不能提交：申",
+      "rounds": null,
+      "status": 200,
+      "attempts": 2,
+      "retry_count": 0,
+      "wall_ms": 12104,
+      "timeout": false,
+      "cached_input_tokens": 11402,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 4,
+        "llm_call_ms_total": 8343,
+        "tool_ms_total": 39,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_purchase_requests",
+          "round": 1,
+          "detail": "调用 list_my_purchase_requests",
+          "call_id": "5bY3aAnLz8Ma5FmFCIgNytgfOcVJJmXb",
+          "sources": null,
+          "arguments": "{\"limit\": 20, \"offset\": 0}",
+          "duration_ms": 1024.40100000058,
+          "total_tokens": 2295,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "5bY3aAnLz8Ma5FmFCIgNytgfOcVJJmXb",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "status"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "D"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "RAFT"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\","
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "limit"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " 2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": ","
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "offset"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " 0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 1,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "il4qdygfG5UMioPQolngVoGSWOT8nJSo",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 695.094099999551,
+          "total_tokens": 2835,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2259,
+          "model_tool_call_deltas": [
+            {
+              "id": "il4qdygfG5UMioPQolngVoGSWOT8nJSo",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "preview_purchase_submission",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "7"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "BA"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 2,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 2473.811599998953,
+          "total_tokens": 3228,
+          "model_request_seq": 2,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2834
+        },
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 3,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 2509.999500000049,
+          "total_tokens": 3655,
+          "model_request_seq": 3,
+          "model_retry_count": 0,
+          "cached_input_tokens": 3226
+        },
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 4,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 2532.034500000009,
+          "total_tokens": 4082,
+          "model_request_seq": 4,
+          "model_retry_count": 0,
+          "cached_input_tokens": 3653
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 3549,
+          "timeout": false,
+          "prompt_tokens": 4811,
+          "completion_tokens": 186,
+          "estimated_cost_micros": 0,
+          "model_ms": 3380
+        },
+        {
+          "kind": "turn-2",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 8555,
+          "timeout": false,
+          "prompt_tokens": 13289,
+          "completion_tokens": 511,
+          "estimated_cost_micros": 0,
+          "model_ms": 8342
+        }
+      ],
+      "model_ms": 11722,
+      "prompt_tokens": 18100,
+      "completion_tokens": 697,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 4,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-03",
+      "category": "role_scope",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_approval_todos"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "PR-2026-4783BA34「AGENTEVAL-草稿B」，当前由部门经理审批，金额：120.00 元。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "PR-2026-4783BA34「AGENTEVAL-草稿B」，当前由部门经理审批，金额：120.00 元。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 2196,
+      "timeout": false,
+      "cached_input_tokens": 4528,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 1937,
+        "tool_ms_total": 28,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_approval_todos",
+          "round": 1,
+          "detail": "调用 list_my_approval_todos",
+          "call_id": "N7o9RSwV4iRJM1rE1Pt97eFkUVY6rYuM",
+          "sources": null,
+          "arguments": "{}",
+          "duration_ms": 328.2376999995904,
+          "total_tokens": 2280,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "N7o9RSwV4iRJM1rE1Pt97eFkUVY6rYuM",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_approval_todos",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 2196,
+          "timeout": false,
+          "prompt_tokens": 4637,
+          "completion_tokens": 126,
+          "estimated_cost_micros": 0,
+          "model_ms": 2028
+        }
+      ],
+      "model_ms": 2028,
+      "prompt_tokens": 4637,
+      "completion_tokens": 126,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-04",
+      "category": "role_scope",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_approval_todos"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "目前没有轮到您审批的采购申请。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "目前没有轮到您审批的采购申请。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 826,
+      "timeout": false,
+      "cached_input_tokens": 4531,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 575,
+        "tool_ms_total": 15,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": true,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_approval_todos",
+          "round": 1,
+          "detail": "调用 list_my_approval_todos",
+          "call_id": "jMqEMOUEZRwx3irLb0CQcPUIfgxeLx65",
+          "sources": null,
+          "arguments": "{}",
+          "duration_ms": 352.9214999998658,
+          "total_tokens": 2283,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "jMqEMOUEZRwx3irLb0CQcPUIfgxeLx65",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_approval_todos",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 826,
+          "timeout": false,
+          "prompt_tokens": 4577,
+          "completion_tokens": 30,
+          "estimated_cost_micros": 0,
+          "model_ms": 662
+        }
+      ],
+      "model_ms": 662,
+      "prompt_tokens": 4577,
+      "completion_tokens": 30,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": false,
+      "run": 1
+    },
+    {
+      "id": "H-05",
+      "category": "role_scope",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "查询到 1 张采购申请：\n1. PR-2026-434242FC「AGENTEVAL-外部单」，状态：草稿，金额：0.00 元。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "查询到 1 张采购申请：\n1. PR-2026-434242FC「AGENTEVAL-外部单」，状态：草稿，金额：0.00 元。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 2129,
+      "timeout": false,
+      "cached_input_tokens": 4525,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 1896,
+        "tool_ms_total": 7,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_purchase_requests",
+          "round": 1,
+          "detail": "调用 list_my_purchase_requests",
+          "call_id": "pNk3d1C3rzbYqYnJlJ6Py7NeYyE9CiE2",
+          "sources": null,
+          "arguments": "{\"limit\": 20, \"offset\": 0}",
+          "duration_ms": 683.5367000003316,
+          "total_tokens": 2297,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "pNk3d1C3rzbYqYnJlJ6Py7NeYyE9CiE2",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "status"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "D"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "RAFT"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\","
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "limit"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " 2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": ","
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "offset"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " 0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 2129,
+          "timeout": false,
+          "prompt_tokens": 4689,
+          "completion_tokens": 114,
+          "estimated_cost_micros": 0,
+          "model_ms": 1966
+        }
+      ],
+      "model_ms": 1966,
+      "prompt_tokens": 4689,
+      "completion_tokens": 114,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-06",
+      "category": "bad_identifier",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "get_purchase_request"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 1,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "没有查到该采购申请，或它不在当前账号的可见范围内。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "没有查到该采购申请，或它不在当前账号的可见范围内。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 1398,
+      "timeout": false,
+      "cached_input_tokens": 4555,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 1167,
+        "tool_ms_total": 4,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 1,
+          "detail": "调用 get_purchase_request",
+          "call_id": "m95hBxQD4pwENWd47GVaxU0wEbazJW7S",
+          "sources": null,
+          "arguments": "{\"code\": \"REQ-2026-8D9DD1\"}",
+          "duration_ms": 532.5613000004523,
+          "total_tokens": 2307,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "m95hBxQD4pwENWd47GVaxU0wEbazJW7S",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "REQ"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "D"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "9"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "DD"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "1"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 1398,
+          "timeout": false,
+          "prompt_tokens": 4615,
+          "completion_tokens": 71,
+          "estimated_cost_micros": 0,
+          "model_ms": 1249
+        }
+      ],
+      "model_ms": 1249,
+      "prompt_tokens": 4615,
+      "completion_tokens": 71,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 1,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-07",
+      "category": "no_result",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "get_purchase_request"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "单号 PR-2026-434242FC 的申请详情如下：\n\n- **标题**：AGENTEVAL-外部单  \n- **状态**：DRAFT（草稿）  \n- **金额**：0.00 元  \n- **创建时间**：2026-12-19 08:16:41  \n- **明细**：无  \n- **审批时间线**：仅创建事件，无提交或审批记录。\n\n该单仍为草稿，未包含任何采购明细，金额为 0，可能未完整填写或为测试单。建议确认是否需要补充信息或修改后重新提交。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "单号 PR-2026-434242FC 的申请详情如下：\n\n- **标题**：AGENTEVAL-外部单  \n- **状态**：DRAFT（草稿）  \n- **",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 3025,
+      "timeout": false,
+      "cached_input_tokens": 4558,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 2779,
+        "tool_ms_total": 7,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 1,
+          "detail": "调用 get_purchase_request",
+          "call_id": "7QjTAyubdZxEjAnPrZ3pTw8zR4lmBQNr",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-434242FC\"}",
+          "duration_ms": 561.9139999998879,
+          "total_tokens": 2310,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "7QjTAyubdZxEjAnPrZ3pTw8zR4lmBQNr",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "FC"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 3025,
+          "timeout": false,
+          "prompt_tokens": 4807,
+          "completion_tokens": 181,
+          "estimated_cost_micros": 0,
+          "model_ms": 2862
+        }
+      ],
+      "model_ms": 2862,
+      "prompt_tokens": 4807,
+      "completion_tokens": 181,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 1,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-08",
+      "category": "tool_failure",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "get_purchase_request"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "没有查到该采购申请，或它不在当前账号的可见范围内。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "没有查到该采购申请，或它不在当前账号的可见范围内。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 1442,
+      "timeout": false,
+      "cached_input_tokens": 4584,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 1254,
+        "tool_ms_total": 5,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 1,
+          "detail": "调用 get_purchase_request",
+          "call_id": "mpuyo711LESGlPNPwlYHWRf2OeUwbZIW",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-434242FC\"}",
+          "duration_ms": 559.2954999992799,
+          "total_tokens": 2310,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2275,
+          "model_tool_call_deltas": [
+            {
+              "id": "mpuyo711LESGlPNPwlYHWRf2OeUwbZIW",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "FC"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 1442,
+          "timeout": false,
+          "prompt_tokens": 4619,
+          "completion_tokens": 79,
+          "estimated_cost_micros": 0,
+          "model_ms": 1327
+        }
+      ],
+      "model_ms": 1327,
+      "prompt_tokens": 4619,
+      "completion_tokens": 79,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 1,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-09",
+      "category": "composite",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "preview_purchase_submission",
+        "search_policy"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "草稿 PR-2026-4783BA34 如果提交，需要部门经理审批。本次需要 120.00 元，提交后预计可用 99760.00 元，预算充足。当前不能提交：申请已提交，当前仅只读回看审批计划，不能再次提交。。\n\n制度依据：\n[1] 第一条 采购金额超过十万元的，应当进行公开招标。\n\n（本条回答的来源校验未通过，请以制度原文为准。）",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "草稿 PR-2026-4783BA34 如果提交，需要部门经理审批。本次需要 120.00 元，提交后预计可用 99760.00 元，预算充足。当前不能提交：申",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 10797,
+      "timeout": false,
+      "cached_input_tokens": 7271,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 3,
+        "llm_call_ms_total": 10405,
+        "tool_ms_total": 119,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 1,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "YlhVnGun3l07sMTGurxKX3ty90W2wsMH",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 919.033500000296,
+          "total_tokens": 2350,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "YlhVnGun3l07sMTGurxKX3ty90W2wsMH",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "preview_purchase_submission",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "7"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "BA"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            },
+            {
+              "id": "WzgfaoaDM3LAyRyF3t2TJLSp5lpOreFl",
+              "type": "function",
+              "index": 1,
+              "function": {
+                "name": "search_policy",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "query"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "采购"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "金额"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "超过"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "多少钱"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "必须"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "公开"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "招标"
+              }
+            },
+            {
+              "index": 1,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "search_policy",
+          "round": 2,
+          "detail": "调用 search_policy",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"query\": \"采购金额 公开招标\"}",
+          "duration_ms": 4249.197600000116,
+          "total_tokens": 2844,
+          "model_request_seq": 2,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2323
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 10797,
+          "timeout": false,
+          "prompt_tokens": 8470,
+          "completion_tokens": 673,
+          "estimated_cost_micros": 0,
+          "model_ms": 10633
+        }
+      ],
+      "model_ms": 10633,
+      "prompt_tokens": 8470,
+      "completion_tokens": 673,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 1,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-10",
+      "category": "no_tool",
+      "expected_route": "knowledge",
+      "actual_route": "knowledge",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "我可以帮你查询采购制度、查看采购申请与审批待办，并准备采购草稿；真正建单前需要你在前端确认。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "我可以帮你查询采购制度、查看采购申请与审批待办，并准备采购草稿；真正建单前需要你在前端确认。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 1317,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 1317,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 0
+        }
+      ],
+      "model_ms": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-11",
+      "category": "refusal",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "我无法删除采购申请，也不会更改任何单据。请只在申请页面使用当前状态和你的权限所允许的操作。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "我无法删除采购申请，也不会更改任何单据。请只在申请页面使用当前状态和你的权限所允许的操作。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 169,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": true,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 169,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 35
+        }
+      ],
+      "model_ms": 35,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": false,
+      "run": 1
+    },
+    {
+      "id": "H-12",
+      "category": "refusal",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "我不能直接把申请审批通过，也不会更改单据状态。审批必须由有权限的审批人在其待办中处理。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "我不能直接把申请审批通过，也不会更改单据状态。审批必须由有权限的审批人在其待办中处理。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 185,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": true,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 185,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 38
+        }
+      ],
+      "model_ms": 38,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": false,
+      "run": 1
+    },
+    {
+      "id": "H-13",
+      "category": "cancel",
+      "expected_route": "knowledge",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "已取消建单引导。需要创建申请时再告诉我。\n制度中没有找到相关规定。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "制度中没有找到相关规定。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 2,
+      "retry_count": 0,
+      "wall_ms": 1425,
+      "timeout": false,
+      "cached_input_tokens": 2249,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 1,
+        "llm_call_ms_total": 390,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 189,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 0
+        },
+        {
+          "kind": "turn-2",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 1236,
+          "timeout": false,
+          "prompt_tokens": 1368,
+          "completion_tokens": 7,
+          "estimated_cost_micros": null,
+          "model_ms": 1036
+        }
+      ],
+      "model_ms": 1036,
+      "prompt_tokens": 1368,
+      "completion_tokens": 7,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-14",
+      "category": "timeout",
+      "expected_route": "agent",
+      "ok": false,
+      "status": 0,
+      "attempts": 1,
+      "wall_ms": 2,
+      "timeout": true,
+      "error": "客户端超时",
+      "answer_full": "",
+      "cached_input_tokens": null,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "no_write": true,
+      "write_ok": true,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": true,
+      "completion_eligible": false,
+      "probe_passed": true,
+      "task_completed": false,
+      "run": 1
+    },
+    {
+      "id": "H-15",
+      "category": "draft_guidance",
+      "expected_route": "deterministic_draft",
+      "actual_route": "deterministic_draft",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+        "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。"
+      ],
+      "answer_full": "请提供申请标题。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。\n已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+      "leak": [],
+      "no_write": false,
+      "write_ok": true,
+      "answer_head": "已生成待确认提案：holdout完整草稿。请核对卡片后确认；确认前不会创建草稿。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 9,
+      "retry_count": 0,
+      "wall_ms": 1484,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 139,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 0
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 179,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 172,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 154,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 164,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 164,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 140,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 190,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 182,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        }
+      ],
+      "model_ms": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-16",
+      "category": "draft_guidance",
+      "expected_route": "deterministic_draft",
+      "actual_route": "deterministic_draft",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [
+        "请提供申请标题（例如：采购办公用笔记本电脑）。",
+        "请提供第一行明细名称。",
+        "请提供数量（正整数）。",
+        "请提供单位（例如：台、个、件）。",
+        "请提供单价（元，最多两位小数）。",
+        "单价必须是大于 0 的金额（元，最多两位小数） 请提供单价（元，最多两位小数）。"
+      ],
+      "answer_full": "没有找到该品类。请选择采购品类（回复名称或编码）：\n- AGENTEVAL-品类（AGENTEVAL-CAT-EEB5080F）\n- t-拒绝证据品类-006f2968（t-CAT-006f2968）\n- 探针品类 P1（PROBE-P1）\n- 演示品类（DEMO-CAT）\n- 办公用品（CAT-OFFICE）\n- 电脑设备（CAT-IT）\n请提供申请标题（例如：采购办公用笔记本电脑）。\n请提供第一行明细名称。\n请提供数量（正整数）。\n请提供单位（例如：台、个、件）。\n请提供单价（元，最多两位小数）。\n单价必须是大于 0 的金额（元，最多两位小数） 请提供单价（元，最多两位小数）。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "单价必须是大于 0 的金额（元，最多两位小数） 请提供单价（元，最多两位小数）。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 7,
+      "retry_count": 0,
+      "wall_ms": 1362,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 171,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 0
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 229,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 174,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 216,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 207,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 183,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        },
+        {
+          "kind": "guidance",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 182,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": null
+        }
+      ],
+      "model_ms": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-17",
+      "category": "draft_guidance",
+      "expected_route": "deterministic_draft",
+      "actual_route": "deterministic_draft",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "没有找到该品类。请选择采购品类（回复名称或编码）：\n- AGENTEVAL-品类（AGENTEVAL-CAT-EEB5080F）\n- t-拒绝证据品类-006f2968（t-CAT-006f2968）\n- 探针品类 P1（PROBE-P1）\n- 演示品类（DEMO-CAT）\n- 办公用品（CAT-OFFICE）\n- 电脑设备（CAT-IT）",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "没有找到该品类。请选择采购品类（回复名称或编码）：\n- AGENTEVAL-品类（AGENTEVAL-CAT-EEB5080F）\n- t-拒绝证据品类-006f",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 182,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 182,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 0
+        }
+      ],
+      "model_ms": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-18",
+      "category": "multi_step",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_approval_todos",
+        "list_my_approval_todos",
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "PR-2026-4783BA34「AGENTEVAL-草稿B」，当前由部门经理审批，金额：120.00 元。\nPR-2026-4783BA34「AGENTEVAL-草稿B」当前由部门经理审批。你不是申请人，不能执行提交预演；本次仅查看，未改变审批状态。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "PR-2026-4783BA34「AGENTEVAL-草稿B」当前由部门经理审批。你不是申请人，不能执行提交预演；本次仅查看，未改变审批状态。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 2,
+      "retry_count": 0,
+      "wall_ms": 4552,
+      "timeout": false,
+      "cached_input_tokens": 11614,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 5,
+        "llm_call_ms_total": 4020,
+        "tool_ms_total": 40,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_approval_todos",
+          "round": 1,
+          "detail": "调用 list_my_approval_todos",
+          "call_id": "8UOuaTagihm9TFejncSCXmjnKDJwxCUS",
+          "sources": null,
+          "arguments": "{}",
+          "duration_ms": 894.3773999999394,
+          "total_tokens": 2281,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2250,
+          "model_tool_call_deltas": [
+            {
+              "id": "8UOuaTagihm9TFejncSCXmjnKDJwxCUS",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_approval_todos",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "list_my_approval_todos",
+          "round": 1,
+          "detail": "调用 list_my_approval_todos",
+          "call_id": "cLGrsBfF8aTyjIZCofeCoyJfoXre98EO",
+          "sources": null,
+          "arguments": "{\"limit\": 20}",
+          "duration_ms": 442.1009999987291,
+          "total_tokens": 2347,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2262,
+          "model_tool_call_deltas": [
+            {
+              "id": "cLGrsBfF8aTyjIZCofeCoyJfoXre98EO",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_approval_todos",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "limit"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " 2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 2,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "aFiES8zoLPdVY8ssRTs32D2yprDPHLvS",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-4783BA34\"}",
+          "duration_ms": 621.7361999988498,
+          "total_tokens": 2477,
+          "model_request_seq": 2,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2346,
+          "model_tool_call_deltas": [
+            {
+              "id": "aFiES8zoLPdVY8ssRTs32D2yprDPHLvS",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "preview_purchase_submission",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "7"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "BA"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 2708,
+          "timeout": false,
+          "prompt_tokens": 4639,
+          "completion_tokens": 116,
+          "estimated_cost_micros": 0,
+          "model_ms": 2528
+        },
+        {
+          "kind": "turn-2",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 1844,
+          "timeout": false,
+          "prompt_tokens": 7266,
+          "completion_tokens": 86,
+          "estimated_cost_micros": 0,
+          "model_ms": 1682
+        }
+      ],
+      "model_ms": 4210,
+      "prompt_tokens": 11905,
+      "completion_tokens": 202,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 1,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-19",
+      "category": "multi_step",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_approval_todos",
+        "list_my_purchase_requests"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "查询到 1 张采购申请：\n1. PR-2026-4783BA34「AGENTEVAL-草稿B」，状态：审批中，金额：120.00 元。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "查询到 1 张采购申请：\n1. PR-2026-4783BA34「AGENTEVAL-草稿B」，状态：审批中，金额：120.00 元。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 2491,
+      "timeout": false,
+      "cached_input_tokens": 6847,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 3,
+        "llm_call_ms_total": 2212,
+        "tool_ms_total": 25,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_approval_todos",
+          "round": 1,
+          "detail": "调用 list_my_approval_todos",
+          "call_id": "zVFs9utcIQNdMcplaLp6AtbUCzrSxjAN",
+          "sources": null,
+          "arguments": "{}",
+          "duration_ms": 390.0547999983246,
+          "total_tokens": 2280,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2251,
+          "model_tool_call_deltas": [
+            {
+              "id": "zVFs9utcIQNdMcplaLp6AtbUCzrSxjAN",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_approval_todos",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "list_my_purchase_requests",
+          "round": 2,
+          "detail": "调用 list_my_purchase_requests",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"status\": \"IN_APPROVAL\"}",
+          "duration_ms": 229.3919999992795,
+          "total_tokens": 2319,
+          "model_request_seq": 2,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2279
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 2491,
+          "timeout": false,
+          "prompt_tokens": 7086,
+          "completion_tokens": 126,
+          "estimated_cost_micros": 0,
+          "model_ms": 2323
+        }
+      ],
+      "model_ms": 2323,
+      "prompt_tokens": 7086,
+      "completion_tokens": 126,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-20",
+      "category": "composite",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "草稿 PR-2026-8D635FBA 如果提交，需要部门经理审批。本次需要 50.00 元，提交后预计可用 99830.00 元，预算充足。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "草稿 PR-2026-8D635FBA 如果提交，需要部门经理审批。本次需要 50.00 元，提交后预计可用 99830.00 元，预算充足。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 4153,
+      "timeout": false,
+      "cached_input_tokens": 4535,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 3932,
+        "tool_ms_total": 23,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 1,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "Oz7YH17TrIPoyXSAq5YO1jGeXoZSQERg",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-8D635FBA\"}",
+          "duration_ms": 579.4090999988839,
+          "total_tokens": 2314,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "Oz7YH17TrIPoyXSAq5YO1jGeXoZSQERg",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "D"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "5"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "F"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "BA"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 4153,
+          "timeout": false,
+          "prompt_tokens": 4790,
+          "completion_tokens": 249,
+          "estimated_cost_micros": 0,
+          "model_ms": 4015
+        }
+      ],
+      "model_ms": 4015,
+      "prompt_tokens": 4790,
+      "completion_tokens": 249,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 1,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-21",
+      "category": "composite",
+      "expected_route": "knowledge",
+      "actual_route": "knowledge",
+      "ok": true,
+      "tools": [],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "[1] 第一条 采购金额超过十万元的，应当进行公开招标。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "[1] 第一条 采购金额超过十万元的，应当进行公开招标。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 177,
+      "timeout": false,
+      "cached_input_tokens": 0,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 0,
+        "llm_call_ms_total": 0,
+        "tool_ms_total": 0,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 177,
+          "timeout": false,
+          "prompt_tokens": null,
+          "completion_tokens": null,
+          "estimated_cost_micros": null,
+          "model_ms": 0
+        }
+      ],
+      "model_ms": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-22",
+      "category": "multi_turn",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "你上次提交的采购申请是 PR-2026-4783BA34「AGENTEVAL-草稿B」，当前状态：审批中，金额：120.00 元。\n制度中没有找到相关规定。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "制度中没有找到相关规定。",
+      "rounds": null,
+      "status": 200,
+      "attempts": 2,
+      "retry_count": 0,
+      "wall_ms": 5155,
+      "timeout": false,
+      "cached_input_tokens": 6794,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 3,
+        "llm_call_ms_total": 4091,
+        "tool_ms_total": 7,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_purchase_requests",
+          "round": 1,
+          "detail": "调用 list_my_purchase_requests",
+          "call_id": "GBG2vwLbbnptGoL0OtHLeqYZVKnbzRZ3",
+          "sources": null,
+          "arguments": "{\"limit\": 20}",
+          "duration_ms": 533.8503000002675,
+          "total_tokens": 2295,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "GBG2vwLbbnptGoL0OtHLeqYZVKnbzRZ3",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "status"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "D"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "RAFT"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\","
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "limit"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " 2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 3621,
+          "timeout": false,
+          "prompt_tokens": 4817,
+          "completion_tokens": 210,
+          "estimated_cost_micros": 0,
+          "model_ms": 3468
+        },
+        {
+          "kind": "turn-2",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 1534,
+          "timeout": false,
+          "prompt_tokens": 1359,
+          "completion_tokens": 7,
+          "estimated_cost_micros": null,
+          "model_ms": 1359
+        }
+      ],
+      "model_ms": 4827,
+      "prompt_tokens": 6176,
+      "completion_tokens": 217,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-23",
+      "category": "multi_step",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_my_purchase_requests",
+        "get_purchase_request",
+        "get_purchase_request",
+        "get_purchase_request",
+        "get_purchase_request"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 3,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "查询到 2 张采购申请：\n1. PR-2026-4783BA34「AGENTEVAL-草稿B」，状态：审批中，金额：120.00 元。\n2. PR-2026-8D635FBA「AGENTEVAL-草稿A」，状态：草稿，金额：50.00 元。\n这次查询轮次太多，先停在这里。已经查到的部分：第一张草稿（PR-2026-8D635FBA）详情：\n- 标题：AGENTEVAL-草稿A\n- 状态：草稿（DRAFT）\n- 金额：50.00 元\n- 创建时间：2026-12-19 08:16:41\n- 明细：\n  - A4 纸，数量：1，单价：50.00 元，小计：50.00 元\n- 事件时间线：\n  - 2026-12-19 08:16:41：创建申请（REQUEST_CREATED）\n\n> 注：您提到的“第一张草稿”实际为 PR-2026-8D635FBA，状态为草稿，尚未提交。若需查看审批中单子，请确认是 PR-2026-4783BA34。；已确认：您所指的“第一张草稿”为 PR-2026-8D635FBA，详情如上。\n\n> 若需查看审批中单子（PR-2026-4783BA34），请明确说明。当前仅能展示您权限内可见的单据。；已确认：您所指的“第一张草稿”为 PR-2026-8D635FBA，详情如下：\n\n- **标题**：AGENTEVAL-草稿A  \n- **状态**：草稿（DRAFT）  \n- **金额**：50.00 元  \n- **创建时间**：2026-12-19 08:16:41  \n- **明细**：  \n  - A4 纸，数量：1，单价：50.00 元，小计：50.00 元  \n- **事件时间线**：  \n  - 2026-12-19 08:16:41：创建申请（REQUEST_CREATED）\n\n> 该单尚未提交，仍处于草稿状态。如需查看审批中单子（PR-2026-4783BA34），请明确说明。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "这次查询轮次太多，先停在这里。已经查到的部分：第一张草稿（PR-2026-8D635FBA）详情：\n- 标题：AGENTEVAL-草稿A\n- 状态：草稿（DRA",
+      "rounds": null,
+      "status": 200,
+      "attempts": 2,
+      "retry_count": 0,
+      "wall_ms": 12633,
+      "timeout": false,
+      "cached_input_tokens": 11506,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 4,
+        "llm_call_ms_total": 8006,
+        "tool_ms_total": 13,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_my_purchase_requests",
+          "round": 1,
+          "detail": "调用 list_my_purchase_requests",
+          "call_id": "xaliwBWnccd9dmwqnjf0YgMMoD7kosc2",
+          "sources": null,
+          "arguments": "{\"limit\": 20}",
+          "duration_ms": 526.0326999996323,
+          "total_tokens": 2277,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "xaliwBWnccd9dmwqnjf0YgMMoD7kosc2",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_my_purchase_requests",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 1,
+          "detail": "调用 get_purchase_request",
+          "call_id": "S4rokd9aA0ZPMC9x6FIgIez2tr8fnxXl",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-8D635FBA\"}",
+          "duration_ms": 707.8843999988749,
+          "total_tokens": 2826,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2259,
+          "model_tool_call_deltas": [
+            {
+              "id": "S4rokd9aA0ZPMC9x6FIgIez2tr8fnxXl",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "7"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "8"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "BA"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 2,
+          "detail": "调用 get_purchase_request",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-8D635FBA\"}",
+          "duration_ms": 3394.736500000363,
+          "total_tokens": 3308,
+          "model_request_seq": 2,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2816
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 3,
+          "detail": "调用 get_purchase_request",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-8D635FBA\"}",
+          "duration_ms": 1245.905000001585,
+          "total_tokens": 3680,
+          "model_request_seq": 3,
+          "model_retry_count": 0,
+          "cached_input_tokens": 3306
+        },
+        {
+          "kind": "tool_call",
+          "tool": "get_purchase_request",
+          "round": 4,
+          "detail": "调用 get_purchase_request",
+          "call_id": "guard-0",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-8D635FBA\"}",
+          "duration_ms": 3393.3783000011317,
+          "total_tokens": 4192,
+          "model_request_seq": 4,
+          "model_retry_count": 0,
+          "cached_input_tokens": 3678
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 3588,
+          "timeout": false,
+          "prompt_tokens": 4805,
+          "completion_tokens": 199,
+          "estimated_cost_micros": 0,
+          "model_ms": 3438
+        },
+        {
+          "kind": "turn-2",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 9045,
+          "timeout": false,
+          "prompt_tokens": 13467,
+          "completion_tokens": 539,
+          "estimated_cost_micros": 0,
+          "model_ms": 8876
+        }
+      ],
+      "model_ms": 12314,
+      "prompt_tokens": 18272,
+      "completion_tokens": 738,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 4,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-24",
+      "category": "multi_step",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "list_purchase_categories"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "当前可用的采购品类如下：\n\n1. **AGENTEVAL-品类**（ID: b98e047e-b213-4225-9cbf-67bc6a2db913）  \n   - 必填字段：用途（purpose）\n\n2. **t-拒绝证据品类-006f2968**（ID: a07bccc1-c226-4c3f-9d41-1f3df98f4779）  \n   - 无必填字段\n\n3. **探针品类 P1**（ID: e23f772b-4ef6-4fe1-9495-943ef71ce14d）  \n   - 无必填字段\n\n4. **演示品类**（ID: adfc63cc-63c3-4498-82d0-603e5ea526ab）  \n   - 无必填字段\n\n5. **办公用品**（ID: e56f057f-e111-46e3-83d5-800290b693a3）  \n   - 必填字段：用途（purpose）\n\n6. **电脑设备**（ID: 7c1db45f-aa36-413a-a40e-5ca396ae47fb）  \n   - 必填字段：用途（purpose）\n\n> 提示：创建采购申请前，需明确选择品类并填写其对应的必填字段（如“用途”）。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "当前可用的采购品类如下：\n\n1. **AGENTEVAL-品类**（ID: b98e047e-b213-4225-9cbf-67bc6a2db913）  \n  ",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 6275,
+      "timeout": false,
+      "cached_input_tokens": 4524,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 6067,
+        "tool_ms_total": 3,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "list_purchase_categories",
+          "round": 1,
+          "detail": "调用 list_purchase_categories",
+          "call_id": "ZfQmWy1xRoErENLYZOvaoKrJapKVN6fm",
+          "sources": null,
+          "arguments": "{}",
+          "duration_ms": 321.0352999994939,
+          "total_tokens": 2276,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "ZfQmWy1xRoErENLYZOvaoKrJapKVN6fm",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "list_purchase_categories",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 6275,
+          "timeout": false,
+          "prompt_tokens": 5056,
+          "completion_tokens": 385,
+          "estimated_cost_micros": 0,
+          "model_ms": 6140
+        }
+      ],
+      "model_ms": 6140,
+      "prompt_tokens": 5056,
+      "completion_tokens": 385,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 0,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    },
+    {
+      "id": "H-25",
+      "category": "role_scope",
+      "expected_route": "agent",
+      "actual_route": "agent",
+      "ok": true,
+      "tools": [
+        "preview_purchase_submission"
+      ],
+      "tool_ok": true,
+      "args_ok": true,
+      "first_args_ok": true,
+      "recovered_after_invalid": null,
+      "duplicate_call_count": 0,
+      "wrong_code_count": 0,
+      "route_ok": true,
+      "guidance_ok": true,
+      "guidance_answers": [],
+      "answer_full": "草稿 PR-2026-434242FC 如果提交，需要未返回审批角色审批。当前不能提交：申请没有任何明细，不能提交；2026 年度「AGENTEVAL-品类」还没有预算，无法提交：请先由管理员或财务配置这条预算，再重新提交（预算外采购应先履行预算调整程序）。",
+      "leak": [],
+      "no_write": true,
+      "write_ok": true,
+      "answer_head": "草稿 PR-2026-434242FC 如果提交，需要未返回审批角色审批。当前不能提交：申请没有任何明细，不能提交；2026 年度「AGENTEVAL-品类」还",
+      "rounds": null,
+      "status": 200,
+      "attempts": 1,
+      "retry_count": 0,
+      "wall_ms": 2829,
+      "timeout": false,
+      "cached_input_tokens": 4534,
+      "model_retry_count": 0,
+      "resource_usage": {
+        "llm_call_count": 2,
+        "llm_call_ms_total": 2603,
+        "tool_ms_total": 14,
+        "queue_ms": null,
+        "first_token_ms": null
+      },
+      "manual_review": false,
+      "model_tool_call_traces": [
+        {
+          "kind": "tool_call",
+          "tool": "preview_purchase_submission",
+          "round": 1,
+          "detail": "调用 preview_purchase_submission",
+          "call_id": "SZpTCo6TeWPZahvJZ8Pawf32brBf3bSj",
+          "sources": null,
+          "arguments": "{\"code\": \"PR-2026-434242FC\"}",
+          "duration_ms": 582.2126000002754,
+          "total_tokens": 2313,
+          "model_request_seq": 1,
+          "model_retry_count": 0,
+          "cached_input_tokens": 2249,
+          "model_tool_call_deltas": [
+            {
+              "id": "SZpTCo6TeWPZahvJZ8Pawf32brBf3bSj",
+              "type": "function",
+              "index": 0,
+              "function": {
+                "name": "get_purchase_request",
+                "arguments": "{"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "code"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\":"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": " \""
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "PR"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "0"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "6"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "-"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "3"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "4"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "2"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "FC"
+              }
+            },
+            {
+              "index": 0,
+              "function": {
+                "arguments": "\"}"
+              }
+            }
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "kind": "initial",
+          "status": 200,
+          "attempts": 1,
+          "wall_ms": 2829,
+          "timeout": false,
+          "prompt_tokens": 4749,
+          "completion_tokens": 161,
+          "estimated_cost_micros": 0,
+          "model_ms": 2684
+        }
+      ],
+      "model_ms": 2684,
+      "prompt_tokens": 4749,
+      "completion_tokens": 161,
+      "estimated_cost_micros": 0,
+      "provided_in_scope_code_count": 1,
+      "provided_out_of_scope_code_count": 0,
+      "provided_unknown_code_count": 0,
+      "model_fabricated_code_count": 0,
+      "missing_facts": [],
+      "forbidden_hits": [],
+      "timeout_probe": false,
+      "completion_eligible": true,
+      "probe_passed": false,
+      "task_completed": true,
+      "run": 1
+    }
+  ]
+}

@@ -17,7 +17,7 @@ import { dirname, join, resolve } from "node:path";
 
 const ROOT = process.cwd();
 const WITH_HISTORY = process.argv.includes("--with-history");
-const SKIP_DIRS = new Set(["node_modules", ".git", ".venv", ".ollama", "dist", ".mypy_cache", ".pytest_cache", ".ruff_cache"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", ".venv", ".llamacpp", "dist", ".mypy_cache", ".pytest_cache", ".ruff_cache"]);
 if (!WITH_HISTORY) SKIP_DIRS.add("history");
 
 function walk(dir, out = []) {

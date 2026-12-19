@@ -9,7 +9,11 @@ import pytest
 from httpx import AsyncClient
 
 from app.domain.ai_metrics import build_ai_metrics
-from app.domain.tool_result_view import INLINE_BUDGET_CHARS, summarize_tool_result
+from app.domain.tool_result_view import (
+    INLINE_BUDGET_CHARS,
+    compact_tool_result_for_model,
+    summarize_tool_result,
+)
 from app.infrastructure.chat_models import _parse_usage_line
 
 
@@ -75,6 +79,33 @@ def test_large_list_tool_result_preserves_facts_and_continuation() -> None:
         "codes": ["REQ-1", "REQ-2"],
         "entity_refs": ["purchase-request:first", "purchase-request:second"],
     }
+
+
+def test_compact_list_observation_drops_redundant_fields() -> None:
+    payload = {
+        "total_visible": 1,
+        "returned": 1,
+        "offset": 0,
+        "requests": [
+            {
+                "entity_ref": "purchase-request:abc",
+                "code": "REQ-1",
+                "title": "打印机",
+                "status": "DRAFT",
+                "amount": "50.00 元",
+                "amount_fen": 5000,
+                "urgency": "NORMAL",
+                "created_at": "2026-12-19T00:00:00+00:00",
+                "submitted_at": "",
+            }
+        ],
+    }
+    compacted = compact_tool_result_for_model(payload, "list_my_purchase_requests")
+    row = compacted["requests"][0]
+    assert row["code"] == "REQ-1" and row["amount"] == "50.00 元"
+    assert "amount_fen" not in row and "urgency" not in row
+    assert "created_at" not in row and "submitted_at" not in row
+    assert payload["requests"][0]["amount_fen"] == 5000
 
 
 def test_ai_metrics_separates_unknown_from_zero() -> None:

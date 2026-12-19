@@ -65,7 +65,7 @@ def test_long_text_is_split_into_overlapping_chunks() -> None:
 
 
 def test_default_chunk_size_stays_within_bge_512_token_runtime_limit() -> None:
-    """llama.cpp 不会像 Ollama 一样静默截断；600 中文字实测 664 token。"""
+    """llama.cpp 不会静默截断；600 中文字实测 664 token。"""
 
     text = "安全" * 500
     chunks = chunk_text(text)

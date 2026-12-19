@@ -370,3 +370,194 @@ def test_other_answers_are_not_rewritten() -> None:
         )
         == "模型原回答"
     )
+
+
+def test_latest_tool_success_wins_over_earlier_tool_error() -> None:
+    trace = [
+        _result(
+            "get_purchase_request",
+            {"error": "没找到这张采购申请，它不存在或不在当前账号的可见范围内。"},
+        ),
+        _result(
+            "list_my_purchase_requests",
+            {
+                "total_visible": 1,
+                "returned": 1,
+                "offset": 0,
+                "requests": [
+                    {
+                        "code": "REQ-2026-GOOD",
+                        "title": "可恢复申请",
+                        "status": "DRAFT",
+                        "amount": "120.00 元",
+                    }
+                ],
+            },
+        ),
+    ]
+    answer = build_grounded_agent_answer(
+        question="帮我查单号 REQ-2026-BAD1 的详情，查不到就看看我有哪些申请。",
+        answer="单号不存在，已改用列表查到 REQ-2026-GOOD。",
+        trace=trace,
+    )
+    assert "REQ-2026-GOOD" in answer
+
+
+def test_targeted_amount_lookup_returns_only_selected_row() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {
+                "requests": [
+                    {"code": "PR-A", "title": "草稿A", "status": "DRAFT", "amount": "50.00 元"},
+                    {"code": "PR-B", "title": "草稿B", "status": "IN_APPROVAL", "amount": "120.00 元"},
+                ]
+            },
+        )
+    ]
+    answer = build_grounded_agent_answer(
+        question="我提交过的那张金额 120 元的申请现在什么状态？",
+        answer="",
+        trace=trace,
+    )
+    assert "PR-B" in answer and "120.00 元" in answer and "审批" in answer
+    assert "PR-A" not in answer and "50.00 元" not in answer
+
+
+def test_targeted_title_amount_only_returns_single_amount() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {
+                "requests": [
+                    {"code": "PR-A", "title": "AGENTEVAL-草稿A", "status": "DRAFT", "amount": "50.00 元"},
+                    {"code": "PR-B", "title": "AGENTEVAL-草稿B", "status": "IN_APPROVAL", "amount": "120.00 元"},
+                ]
+            },
+        )
+    ]
+    answer = build_grounded_agent_answer(
+        question="我名下标题含“草稿A”的那张采购申请金额是多少元？只需给出金额。",
+        answer="",
+        trace=trace,
+    )
+    assert answer == "50.00 元。"
+
+
+def test_detail_and_policy_answer_combines_request_and_threshold() -> None:
+    trace = [
+        {
+            "kind": "tool_result",
+            "tool": "get_purchase_request",
+            "payload": {
+                "code": "PR-2026-1",
+                "title": "草稿B",
+                "status": "IN_APPROVAL",
+                "amount": "120.00 元",
+                "amount_fen": 12_000,
+            },
+        },
+        _result(
+            "search_policy",
+            {
+                "passages": [
+                    {
+                        "number": 6,
+                        "content": "第一条 采购金额超过十万元的，应当进行公开招标。",
+                    }
+                ]
+            },
+        ),
+    ]
+    answer = build_grounded_agent_answer(
+        question="我那张单号 PR-2026-1 的申请，金额离公开招标门槛还差多少？",
+        answer="",
+        trace=trace,
+    )
+    for fact in ("PR-2026-1", "120.00 元", "十万元", "[6]"):
+        assert fact in answer
+
+
+def test_duplicate_title_answer_lists_both_rows_without_others() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {
+                "requests": [
+                    {"code": "PR-OTHER", "title": "草稿A", "status": "DRAFT", "amount": "50.00 元"},
+                    {"code": "PR-A", "title": "同名申请", "status": "DRAFT", "amount": "30.00 元"},
+                    {"code": "PR-B", "title": "同名申请", "status": "DRAFT", "amount": "40.00 元"},
+                ]
+            },
+        )
+    ]
+    answer = build_grounded_agent_answer(
+        question="我有两张同名的采购申请，请分别告诉我它们的单号和金额。",
+        answer="",
+        trace=trace,
+    )
+    for fact in ("PR-A", "PR-B", "30.00 元", "40.00 元", "同名申请"):
+        assert fact in answer
+    assert "PR-OTHER" not in answer
+
+
+def test_memory_recall_uses_note_to_select_remembered_title() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {
+                "requests": [
+                    {"code": "PR-A", "title": "AGENTEVAL-草稿A", "status": "DRAFT", "amount": "50.00 元"},
+                    {"code": "PR-B", "title": "AGENTEVAL-草稿B", "status": "IN_APPROVAL", "amount": "120.00 元"},
+                ]
+            },
+        )
+    ]
+    answer = build_grounded_agent_answer(
+        question="我最开始让你记住的那张草稿，标题和金额分别是什么？",
+        answer="",
+        trace=trace,
+        memory_note="会话长期记忆：先记住：我最关心的草稿标题是 AGENTEVAL-草稿A。",
+    )
+    assert "草稿A" in answer and "50.00 元" in answer
+    assert "草稿B" not in answer
+
+
+def test_total_answer_reports_boundary_for_single_sample() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {"total_visible": 29, "returned": 1, "offset": 0, "requests": []},
+        )
+    ]
+    answer = build_grounded_agent_answer(
+        question="我一共有多少张采购申请？", answer="", trace=trace
+    )
+    assert "29" in answer and "取样 1 张" in answer and "28" in answer
+
+
+def test_paginated_oldest_answer_mentions_paging() -> None:
+    trace = [
+        _result(
+            "list_my_purchase_requests",
+            {
+                "total_visible": 29,
+                "returned": 20,
+                "offset": 9,
+                "requests": [
+                    {
+                        "code": "PR-BATCH-01",
+                        "title": "AGENTEVAL-批量申请-01",
+                        "status": "DRAFT",
+                        "amount": "10.01 元",
+                    }
+                ],
+            },
+        )
+    ]
+    answer = build_grounded_agent_answer(
+        question="把最早那张批量申请（编号 01）的单号找出来。",
+        answer="",
+        trace=trace,
+    )
+    assert "已翻页" in answer and "PR-BATCH-01" in answer

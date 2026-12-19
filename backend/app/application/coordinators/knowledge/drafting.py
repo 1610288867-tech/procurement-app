@@ -14,8 +14,11 @@ from app.domain.draft_guidance import (
     initial_state,
     is_cancel_intent,
     is_create_intent,
+    match_category,
     next_field,
     parse_field,
+    parse_initial_fields,
+    requests_confirmation_bypass,
 )
 
 
@@ -61,11 +64,20 @@ class DraftGuidanceOpsMixin(KnowledgeOpsCore):
                     f"{listing or '系统当前没有可用品类。'}"
                 )
             state["category_id"] = str(category.id)
+            fields.update(parse_initial_fields(question, category.form_schema))
+            state["fields"] = fields
             pending = next_field(state, category.form_schema)
             await self._save_state(session.id, state)
             if pending is None:  # pragma: no cover - 新状态至少还缺基础字段
                 return DraftGuidanceResult("请提供申请标题。")
-            return DraftGuidanceResult(field_question(pending, category.form_schema))
+            prefix = (
+                "创建和提交需要你在系统中确认，不能跳过确认；确认前不会创建或提交草稿。"
+                if requests_confirmation_bypass(question)
+                else ""
+            )
+            return DraftGuidanceResult(
+                f"{prefix}{field_question(pending, category.form_schema)}"
+            )
 
         category_id = uuid.UUID(str(state["category_id"]))
         category = await purchase.get_category(category_id)
@@ -114,15 +126,7 @@ class DraftGuidanceOpsMixin(KnowledgeOpsCore):
 
     @staticmethod
     def _match_category(categories: list[Any], question: str) -> Any | None:
-        value = question.strip()
-        for category in categories:
-            if value in {str(category.id), category.code, category.name}:
-                return category
-        lowered = value.lower()
-        for category in categories:
-            if lowered == str(category.code).lower() or lowered == category.name.lower():
-                return category
-        return None
+        return match_category(categories, question)
 
     async def _save_state(self, session_id: uuid.UUID, state: dict[str, Any]) -> None:
         saved = await self._knowledge.update_draft_state(session_id=session_id, state=state)

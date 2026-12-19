@@ -65,7 +65,7 @@ MODEL_DIMENSIONS: dict[str, int] = {
     # 本地哈希（离线回退，见文件头）
     "local-hash-256": 256,
     "local-hash-512": 512,
-    # 真模型（Ollama）
+    # 真模型（BGE 系列）
     "quentinz/bge-small-zh-v1.5": 512,
     "bge-m3": 1024,
     "nomic-embed-text": 768,

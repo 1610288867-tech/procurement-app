@@ -2,11 +2,11 @@
 
 只回答一个问题：**配置里的对话模型 / embedding 现在能不能用**。
 它不调用推理端点，只做一次带超时的 HTTP 可达性探测；
-Ollama 场景额外读 `/api/tags` 判断模型是否已安装。
+本地 llama.cpp 只做清单/运行时/权重静态检查，远端 OpenAI 兼容服务读 `/models` 判断模型是否存在。
 
 三条硬约束：
 
-1. **不产生模型调用**：只 GET `base URL` / `/api/tags`，不发 `/chat` 或 `/api/embed`。
+1. **不产生模型调用**：只 GET 模型清单，不发 `/chat/completions` 或 `/embeddings`。
    演示现场每 30 秒轮询一次，若每次轮询都推理一次，慢且可能花钱。
 2. **不吐敏感配置**：返回值只有布尔、模型名、枚举原因与耗时；**不含 URL 与密钥**。
    这个接口是公开的（未登录的“环境自检”也要能看）。
@@ -149,9 +149,10 @@ class AiReadinessProbe:
                 "detail": "not_configured",
                 "latency_ms": None,
             }
-        return await self._probe_tags(
+        return await self._probe_remote_models(
             client,
             base_url=settings.knowledge_llm_base_url,
+            api_key=settings.knowledge_llm_api_key,
             model=settings.knowledge_llm_model,
             extra={"configured": True, "mode": "remote"},
         )
@@ -185,32 +186,35 @@ class AiReadinessProbe:
                 "detail": detail,
                 "latency_ms": None,
             }
-        if provider != "ollama":
-            return {
-                **base,
-                "reachable": False,
-                "model_present": None,
-                "detail": "invalid_provider",
-                "latency_ms": None,
-            }
-        return await self._probe_tags(
-            client,
-            base_url=settings.knowledge_embedding_base_url,
-            model=settings.knowledge_embedding_model,
-            extra=base,
-        )
+        if provider == "openai":
+            return await self._probe_remote_models(
+                client,
+                base_url=settings.knowledge_embedding_base_url,
+                api_key=settings.knowledge_llm_api_key,
+                model=settings.knowledge_embedding_model,
+                extra=base,
+            )
+        return {
+            **base,
+            "reachable": False,
+            "model_present": None,
+            "detail": "invalid_provider",
+            "latency_ms": None,
+        }
 
-    async def _probe_tags(
+    async def _probe_remote_models(
         self,
         client: httpx.AsyncClient,
         *,
         base_url: str | None,
+        api_key: str | None,
         model: str | None,
         extra: dict[str, Any],
     ) -> dict[str, Any]:
-        """探测 Ollama 风格 `/api/tags`；非 Ollama 服务只看“有没有 HTTP 响应”。"""
-        origin = _origin(base_url or "")
-        if origin is None:
+        """探测 OpenAI 兼容服务的 `/models`；只判断可达与模型是否存在。"""
+        url = (base_url or "").strip().rstrip("/")
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
             return {
                 **extra,
                 "model": model or None,
@@ -222,7 +226,10 @@ class AiReadinessProbe:
 
         started = time.perf_counter()
         try:
-            response = await client.get(f"{origin}/api/tags")
+            response = await client.get(
+                f"{url}/models",
+                headers={"Authorization": f"Bearer {api_key or ''}"},
+            )
         except httpx.TimeoutException:
             return {
                 **extra,
@@ -267,24 +274,13 @@ class AiReadinessProbe:
                 "latency_ms": latency_ms,
             }
         if status in (401, 403):
-            # 没带密钥访问 tags 会 401；能收到响应就说明“服务可达”，
-            # 模型是否存在交给真实调用去判断（这里不猜）。
+            # 能收到响应就说明“服务可达”，模型是否存在交给真实调用去判断。
             return {
                 **extra,
                 "model": model or None,
                 "reachable": True,
                 "model_present": None,
                 "detail": "auth_required",
-                "latency_ms": latency_ms,
-            }
-        if status == 404:
-            # 云端 OpenAI 兼容服务通常没有 `/api/tags`。404 = 主机可达。
-            return {
-                **extra,
-                "model": model or None,
-                "reachable": True,
-                "model_present": None,
-                "detail": "reachable",
                 "latency_ms": latency_ms,
             }
         if status >= 500:
@@ -304,14 +300,6 @@ class AiReadinessProbe:
             "detail": "reachable",
             "latency_ms": latency_ms,
         }
-
-
-def _origin(base_url: str) -> str | None:
-    """`http://h:11434/v1` → `http://h:11434`（tags 在根路径，不在 `/v1` 下）。"""
-    parts = urlsplit((base_url or "").strip())
-    if parts.scheme not in ("http", "https") or not parts.netloc:
-        return None
-    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _llamacpp_asset_state(
@@ -353,19 +341,18 @@ def _model_names(response: httpx.Response) -> list[str] | None:
         return None
     if not isinstance(payload, dict):
         return None
-    rows = payload.get("models")
+    rows = payload.get("data")
     if not isinstance(rows, list):
         return None
     names: list[str] = []
     for row in rows:
-        if isinstance(row, dict) and isinstance(row.get("name"), str):
-            # `:latest` 只是标签；配置里通常不写它。
-            names.append(row["name"].split(":", 1)[0])
+        if isinstance(row, dict) and isinstance(row.get("id"), str):
+            names.append(row["id"])
     return names
 
 
 def _model_in(names: list[str], model: str) -> bool:
-    wanted = (model or "").split(":", 1)[0]
+    wanted = (model or "").strip()
     return bool(wanted) and wanted in names
 
 

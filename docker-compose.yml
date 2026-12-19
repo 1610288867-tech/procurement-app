@@ -79,8 +79,10 @@ services:
 # 端口可覆盖（本机 8000/5173 已被开发服务器占用时）：
 #   $env:API_PORT=8010; $env:WEB_PORT=5174; docker compose up -d --build api web
 #
-# 关于 host.docker.internal：模型（Ollama）跑在**宿主机**上，容器里的
-# 127.0.0.1 是容器自己。Linux 上必须显式加 host-gateway，Windows/macOS 自带。
+# 关于模型服务：容器内不能直接运行宿主机 Windows 的 llama-server.exe，
+# 全容器路径使用外部 OpenAI 兼容 llama-model 服务（默认指向宿主机 llama.cpp
+# 8081 chat / 8082 embedding）；容器里的 127.0.0.1 是容器自己。
+# Linux 上如果容器连不到宿主机，需显式加 host-gateway（见下方说明）。
 # ---------------------------------------------------------------------------
 
   # 一次性迁移任务：先于 api 启动，跑完即退出。
@@ -108,10 +110,15 @@ services:
       DATABASE_URL: postgresql+asyncpg://app:devpassword@db:5432/procurement
       UPLOAD_DIR: /data/uploads
       LOG_LEVEL: INFO
-      # 模型在宿主机上：默认值指向 host.docker.internal，本机 .env 若写了
-      # 127.0.0.1 会被这里覆盖（否则容器内会连不到模型）
-      KNOWLEDGE_EMBEDDING_BASE_URL: ${KNOWLEDGE_EMBEDDING_BASE_URL:-http://host.docker.internal:11434}
-      KNOWLEDGE_LLM_BASE_URL: ${KNOWLEDGE_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      # 模型服务在宿主机或独立 llama-model 服务上：容器内显式走 OpenAI 兼容协议，
+      # 不依赖宿主机 Ollama；宿主机 .env 里的 127.0.0.1 地址会被这里覆盖。
+      KNOWLEDGE_LLM_PROVIDER: ${KNOWLEDGE_LLM_PROVIDER:-openai}
+      KNOWLEDGE_LLM_BASE_URL: ${KNOWLEDGE_LLM_BASE_URL:-http://host.docker.internal:8081/v1}
+      KNOWLEDGE_LLM_API_KEY: ${KNOWLEDGE_LLM_API_KEY:-llama.cpp-local}
+      KNOWLEDGE_LLM_MODEL: ${KNOWLEDGE_LLM_MODEL:-qwen3-4b-instruct-2507-q4km}
+      KNOWLEDGE_EMBEDDING_PROVIDER: ${KNOWLEDGE_EMBEDDING_PROVIDER:-openai}
+      KNOWLEDGE_EMBEDDING_BASE_URL: ${KNOWLEDGE_EMBEDDING_BASE_URL:-http://host.docker.internal:8082/v1}
+      KNOWLEDGE_EMBEDDING_MODEL: ${KNOWLEDGE_EMBEDDING_MODEL:-quentinz/bge-small-zh-v1.5}
     # 注意：**不要**在这里加 extra_hosts: host-gateway —— Docker Desktop
     # (Windows/macOS) 自带 host.docker.internal，显式映射成网关 IP 反而会
     # "Network is unreachable"（本机实测）。Linux 上如果容器连不到宿主机，

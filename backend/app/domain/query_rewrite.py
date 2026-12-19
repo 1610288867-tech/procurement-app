@@ -81,6 +81,36 @@ _BUSINESS_INTENT_CUES = ("申请", "单号", "待办", "订单", "付款", "发�
 _POLICY_INTENT_CUES = ("制度", "规定", "流程", "门槛", "审批权限")
 _COMPOUND_CUES = ("再", "同时", "并且", "然后", "另外", "还有")
 
+#: 长输入中的“真正问题”标记：只取最后一个标记之后的尾句。
+_FOCUS_MARKERS = (
+    "请只回答制度问题：",
+    "请只回答问题：",
+    "请回答：",
+    "请问：",
+    "问题：",
+    "问题:",
+)
+_FOCUS_MIN_SOURCE_CHARS = 120
+_FOCUS_MIN_TAIL_CHARS = 4
+
+
+def focus_question(question: str) -> str:
+    """长背景材料后提取真正问题；短问题原样返回。"""
+    stripped = question.strip()
+    if len(stripped) <= _FOCUS_MIN_SOURCE_CHARS:
+        return stripped
+    best_index = -1
+    best_tail = ""
+    for marker in _FOCUS_MARKERS:
+        index = stripped.rfind(marker)
+        if index < 0:
+            continue
+        tail = stripped[index + len(marker) :].strip()
+        if len(tail) >= _FOCUS_MIN_TAIL_CHARS and index >= best_index:
+            best_index = index
+            best_tail = tail
+    return best_tail[:MAX_QUERY_CHARS] if best_tail else stripped
+
 
 def is_smalltalk(question: str) -> bool:
     """只识别明确的问候/能力说明问句；不把普通短问题当闲聊。"""

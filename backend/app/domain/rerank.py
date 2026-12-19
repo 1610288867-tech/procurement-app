@@ -26,6 +26,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.domain.retrieval_fusion import lexical_coverage
+
 #: 标题命中的权重。为什么最高：问句里出现某份制度的标题，是最强的"这一条属于它"的信号，
 #: 而稠密检索**看不到标题**（标题不在 `knowledge_chunks.content` 里）。
 #:
@@ -40,6 +42,10 @@ CLAUSE_WEIGHT = 0.3
 
 #: 精确数量匹配（金额/期限）的权重。数字是最硬的证据，但同值也可能跨制度出现。
 QUANTITY_WEIGHT = 0.2
+
+#: 应用层中文二元组覆盖率权重。部分 PostgreSQL 的 pg_trgm 对中文返回空 trigram，
+#: SQL 词面通道会静默失效；覆盖度是确定性排序特征，不参与「是否回答」的阈值。
+LEXICAL_WEIGHT = 0.8
 
 #: 标题的常见后缀。去掉它之后剩下的"核心名"才拿来和问句比对：
 #: "服务类采购管理细则" → "服务类采购"，问句"服务类采购十万元…"才能命中。
@@ -78,6 +84,7 @@ class RerankFeatures:
     title: float
     clause: float
     quantity: float
+    lexical: float = 0.0
 
 
 def extract_clauses(text: str) -> list[str]:
@@ -133,7 +140,10 @@ def features_for(query: str, candidate: RerankCandidate) -> RerankFeatures:
         )
     else:
         quantity = 0.0
-    return RerankFeatures(title=title, clause=clause, quantity=quantity)
+    lexical = lexical_coverage(query, candidate.content)
+    return RerankFeatures(
+        title=title, clause=clause, quantity=quantity, lexical=lexical
+    )
 
 
 def rerank(
@@ -164,6 +174,7 @@ def rerank(
             + TITLE_WEIGHT * features.title
             + CLAUSE_WEIGHT * features.clause
             + QUANTITY_WEIGHT * quantity
+            + LEXICAL_WEIGHT * features.lexical
         )
         # 平手时回到原始名次（再平手用 chunk_id）—— 保证输出稳定、可复现。
         scored.append((score, candidate.rank, candidate.chunk_id, candidate))

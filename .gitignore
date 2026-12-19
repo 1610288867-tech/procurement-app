@@ -39,11 +39,10 @@ backend/gguf_diag.txt
 backend/uploads/
 
 # ---- 本地大模型的权重（AI 模块增强阶段起用）----
-# Ollama 的模型目录被指到项目内的 `.ollama/models`（`scripts\ollama.ps1` 里设
-# `OLLAMA_MODELS` 环境变量，且**只在该脚本进程内生效**，不碰用户环境）。
-# **它绝对不能进版本库**：bge-m3 一个模型就 1.1 GB、7B 对话模型 4–5 GB，
-# 而模型是**可再生的**（`ollama pull` 重新拉一次即可）。
-# 与 uploads/、pytest-of-*/ 一样属于"运行期产物"，不是交付物。
+# `backend/.llamacpp/` 放运行时、模型权重和本机缓存；模型清单在
+# `backend/config/models/*.json`，权重可由清单 HTTPS 地址重新下载。
+# **它绝对不能进版本库**：单模型 2–5 GB，属于运行期资产而不是交付物。
+# `.ollama/` 为历史资产目录，保留忽略条目直到阶段 5 清理。
 backend/.llamacpp/
 .ollama/
 

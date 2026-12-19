@@ -744,8 +744,8 @@ async def run(args: argparse.Namespace) -> int:
     # 不是"库里有多少内容"，所以分母只算自己这笔账。
     settings.knowledge_source_prefix = SOURCE_PREFIX
 
-    # 注意：**不需要**在这里补 embedding 的服务地址 —— 它有自己的配置项
-    # `KNOWLEDGE_EMBEDDING_BASE_URL`，且默认就指向本机 Ollama。
+    # 注意：**不需要**在这里补 embedding 的服务地址 —— 本地 embedding 由
+    # llama.cpp 清单与运行时管理（`LLAMACPP_EMBEDDING_MANIFEST`）。
     # （早先这里补过 `knowledge_llm_base_url`，那是 embedding 与对话模型
     #   共用地址时的遗留；现在两者解耦了，那行是死代码。）
     #
@@ -778,7 +778,7 @@ async def run(args: argparse.Namespace) -> int:
     # 但边界层每次请求都会再调一次 `get_settings()`，拿到的就是同一个对象 ——
     # 所以改动生效，不需要清缓存。
     print(f"embedding：provider={provider}", end="")
-    if provider in {"ollama", "llamacpp"}:
+    if provider == "llamacpp":
         print(f"  model={settings.knowledge_embedding_model}")
     else:
         print()
@@ -989,13 +989,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--embedding",
-        choices=["local", "ollama", "llamacpp"],
+        choices=["local", "llamacpp"],
         help="用哪套 embedding 跑这次评测（默认读 .env 里的 KNOWLEDGE_EMBEDDING_PROVIDER）。"
         "**对比实验要用它**：同一次运行里改这一项，报告里会写明是哪套算的数字",
     )
     parser.add_argument(
         "--embedding-model",
-        help="`--embedding ollama` 时用哪个模型（默认读 .env）",
+        help="embedding 模型名（默认读 .env；llamacpp 路径以清单为准）",
     )
     parser.add_argument(
         "--use-chat-model",

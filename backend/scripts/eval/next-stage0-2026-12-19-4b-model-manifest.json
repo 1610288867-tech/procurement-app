@@ -1,0 +1,83 @@
+{
+  "created_at": "2026-12-19",
+  "stage": "next-plan-stage-0-4b-selection",
+  "model_name": "qwen3-4b-instruct-2507-q4km",
+  "manifest": "backend/config/models/qwen3-4b-instruct-2507-q4km.json",
+  "source": {
+    "provider": "ModelScope",
+    "repository": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "upstream_huggingface_repository": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "revision": "master",
+    "file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "url": "https://modelscope.cn/models/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/master/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "remote_content_range": "bytes 0-0/2497281120",
+    "remote_linked_etag_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "expected_bytes": 2497281120,
+    "local_path": "backend/.llamacpp/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "local_bytes": 2497281120,
+    "local_sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "license": "Apache-2.0",
+    "architecture": "qwen3",
+    "chat_template": "GGUF embedded Qwen3 instruct template with tool-call support (verified by real tool_call smoke; non-thinking Instruct-2507 variant)",
+    "template_manifest_label": "gguf-embedded-qwen3-instruct",
+    "runtime_context_length": 16384,
+    "download_note": "Downloaded from ModelScope with resume; paused 2026-12-18 23:55:57 at 1,829,498,880 bytes (73.26%), resumed 2026-12-19, final size and SHA256 verified before atomic rename."
+  },
+  "runtime": {
+    "executable": "backend/.llamacpp/llama-server.exe",
+    "version": "0.5.0-dev (build 1, commit 631109b34)",
+    "backend_for_eval": "cuda_v12/ggml-cuda.dll via GGML_BACKEND_PATH and PATH",
+    "note": "The bundled llama-server binary is an Ollama CPU build that requires GGML_BACKEND_PATH pointing to the CUDA backend DLL file; without it llama-server reports 'no usable GPU found'."
+  },
+  "smoke": {
+    "chat_endpoint": "/v1/chat/completions",
+    "tool_call": {
+      "name": "search_policy",
+      "arguments": "{\"query\": \"公开招标\"}",
+      "prompt_tokens": 163,
+      "completion_tokens": 21,
+      "wall_ms": 2533.2
+    },
+    "embedding_endpoint": "/v1/embeddings",
+    "embedding_dimensions": [512, 512],
+    "embedding_wall_ms": 535.4
+  },
+  "microbenchmark": {
+    "evidence": "backend/scripts/eval/next-stage0-2026-12-19-4b-microbenchmark-cuda.json",
+    "ctx_size": 16384,
+    "n_ctx_props": 16384,
+    "health_ms": 1924.6,
+    "gpu_total_mib": 8188,
+    "gpu_before_mib": 835,
+    "gpu_after_load_mib": 5754,
+    "gpu_peak_during_ctx_mib": 5760,
+    "short_wall_ms": 478.6,
+    "medium_prompt_per_second": 4717.9,
+    "medium_predicted_per_second": 74.3,
+    "long_prompt_per_second": 3250.0,
+    "long_wall_ms": 3808.7,
+    "context_16k_check": {
+      "ok": true,
+      "prompt_tokens": 13493,
+      "prompt_per_second": 2969.3,
+      "predicted_per_second": 45.6,
+      "wall_ms": 5304.7
+    },
+    "comparison_7b_ref": {
+      "evidence": "backend/scripts/eval/next-stage0-2026-12-18-7b-ref-microbenchmark-cuda.json",
+      "gpu_after_load_mib": 6106,
+      "medium_prompt_per_second": 2811.0,
+      "medium_predicted_per_second": 47.2,
+      "long_wall_ms": 5039.4,
+      "context_16k_wall_ms": 6292.1
+    }
+  },
+  "evaluation_config": {
+    "prompt_version": "v3",
+    "context_version": "bounded-history@2",
+    "embedding_model": "quentinz/bge-small-zh-v1.5",
+    "embedding_compat": "unchanged 512-dim BGE-small GGUF, same chunking (480 chars)",
+    "runs_per_suite": 3,
+    "holdout_used_for_tuning": false
+  }
+}

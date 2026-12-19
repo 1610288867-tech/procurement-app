@@ -85,7 +85,6 @@ class LocalExtractiveChat:
         """
         raise NotImplementedError(
             "本地抽取式兜底不支持工具调用；Agent 路径需要配一个支持 tools 的模型"
-            "（见 scripts/ollama.ps1）"
         )
         # 让类型检查知道这是个异步生成器（函数体里必须有 yield）
         yield TurnResult()  # pragma: no cover
@@ -132,7 +131,7 @@ class OpenAiCompatibleChat:
     """远端模型：**OpenAI 兼容的流式接口**（`/chat/completions` + `stream=true`）。
 
     为什么按"OpenAI 兼容"写而不是绑某一家：这样一套代码能对接
-    DashScope 兼容模式、本地 vLLM/Ollama、以及任何同类服务，
+    云端兼容网关、本地 vLLM/llama.cpp、以及任何同类服务，
     换供应商只改 `base_url` 与模型名两个配置。
 
     ============================ 关于"没测过"这件事，如实说明 ============================
@@ -156,9 +155,6 @@ class OpenAiCompatibleChat:
         self.name = model
         root = base_url.rstrip("/")
         self._url = root + "/chat/completions"
-        #: 本地 Ollama 专用协议分支保留给 `_to_ollama_message` 的既有测试；
-        #: 真实 `stream_turn()` 现在与 `stream()` 一样统一走 OpenAI 兼容端点。
-        self._chat_url = (root[: -len("/v1")] if root.endswith("/v1") else root) + "/api/chat"
         self._api_key = api_key
         self._model = model
         #: 支持工具调用（走 OpenAI 兼容 /chat/completions，见 stream_turn）。
@@ -179,10 +175,9 @@ class OpenAiCompatibleChat:
         """走 OpenAI 兼容 `/chat/completions` 跑一个带工具的回合。
 
         工具回合与纯文本一样使用同一端点和鉴权；差异只在 SSE delta 里
-        可能携带按 `index` 分片的 `tool_calls`。云端服务（如智谱）没有
-        Ollama 的 `/api/chat`，不能为了本地实现方便继续猜另一个协议。
+        可能携带按 `index` 分片的 `tool_calls`。
 
-        ⚠️ **两种 `arguments` 形状都接受**：实测 Ollama 给对象，
+        ⚠️ **两种 `arguments` 形状都接受**：有的实现给对象，
         而文档与其它实现按约定给字符串。这里统一成"原始 JSON 字符串"，
         让下游只面对一种形状。
         """
@@ -337,26 +332,6 @@ def _parse_usage_line(line: str) -> ModelUsage | None:
     )
 
 
-def _parse_ndjson(line: str) -> dict[str, Any] | None:
-    """一行 NDJSON → 字典。**不认识的行走 `None`**（忽略，不抛）。
-
-    与 `_parse_sse_line` 的分工：SSE（`data: {...}`）用于 OpenAI 兼容端点，
-    NDJSON（一行一个 JSON）用于 Ollama 原生 `/api/chat`。
-
-    坏行忽略而不是抛异常，理由与 SSE 那边一致：
-    **宁可少一段，也不要让整条回答消失**。真正的 HTTP 错误由
-    `raise_for_status()` 在流开始前抛出，会被上层翻成明确的失败。
-    """
-    stripped = line.strip()
-    if not stripped:
-        return None
-    try:
-        parsed = json.loads(stripped)
-    except json.JSONDecodeError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
-
-
 def _parse_sse_frame(line: str) -> dict[str, Any] | None:
     """一行 SSE 数据帧 → 字典；注释、结束标记和坏 JSON 都返回 `None`。"""
     if not line or line.startswith(":") or not line.startswith("data:"):
@@ -377,7 +352,7 @@ def _merge_tool_calls(pending: dict[int, dict[str, Any]], raw: Any) -> None:
     ============================ 三处必须处理的形状差异 ============================
     ① **`index` 可能缺失**：有些实现只给一个元素、不带 index。
        缺失时按 0 处理（单工具调用是最常见的情形）；
-    ② **`arguments` 可能是对象**（实测 Ollama）**也可能是字符串**
+    ② **`arguments` 可能是对象**（部分实现如此）**也可能是字符串**
        （OpenAI 约定，且会分片）。这里统一成字符串：
        对象就 `json.dumps`，字符串就原样——**并且字符串要拼接**
        （分片到达时 `"{\\"a\\":"` + `"1}"` 必须接起来，覆盖等于丢参数）；
@@ -411,53 +386,10 @@ def _merge_tool_calls(pending: dict[int, dict[str, Any]], raw: Any) -> None:
             slot["arguments"] = str(slot["arguments"]) + arguments
 
 
-def _to_ollama_message(message: ChatMessage) -> dict[str, Any]:
-    """把协议消息翻成 Ollama `/api/chat` 的形状。
-
-    ============================ `tool` 消息必须带 `tool_name`（我漏过一次）============================
-    Ollama 官方文档给的回灌形状是：
-
-        {"role": "tool", "tool_name": "get_temperature", "content": "22°C"}
-
-    而我的第一版只发了 `tool_call_id`。实测 3B 模型容错、没暴露出来，
-    但这是**真的不合规范**：换模型或换版本就可能开始报错，
-    而那种报错看起来像"模型不会用工具"，排查方向完全错。
-    参考 microsoft/agent-framework 的修复 PR「send the tool name on tool result messages」，
-    以及 `bridle` 的要求「both ToolCallID and ToolName must be set」。
-
-    所以这里**两个都给**：`tool_name` 是 Ollama 认的，`tool_call_id` 是 OpenAI 认的 ——
-    多给一个字段不会有害，少给一个就会在某些实现上静默失败。
-    """
-    if message.role == "tool":
-        payload: dict[str, Any] = {
-            "role": "tool",
-            "content": message.content,
-            "tool_call_id": message.tool_call_id or "",
-        }
-        if message.tool_name:
-            payload["tool_name"] = message.tool_name
-        return payload
-    payload = {"role": message.role, "content": message.content}
-    if message.tool_calls:
-        payload["tool_calls"] = [
-            {
-                "id": call.id,
-                "type": "function",
-                "function": {
-                    "name": call.name,
-                    "arguments": _arguments_as_object(call.arguments),
-                },
-            }
-            for call in message.tool_calls
-        ]
-    return payload
-
-
 def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
     """把协议消息翻成 OpenAI 兼容端点要求的形状。
 
-    工具结果用 `tool_call_id` 关联；`tool_name` 是 Ollama 专用扩展，
-    严格的云端兼容实现可能把它当未知字段拒绝。回灌 assistant 调用时，
+    工具结果用 `tool_call_id` 关联。回灌 assistant 调用时，
     `arguments` 必须保持 JSON 字符串，这是 OpenAI 工具协议的约定。
     """
     if message.role == "tool":
@@ -477,32 +409,6 @@ def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
             for call in message.tool_calls
         ]
     return payload
-
-
-def _arguments_as_object(raw: str) -> Any:
-    """回灌时把参数字符串还原成对象（Ollama 期望对象）。
-
-    解析不了就**原样给字符串**：让上游自己去报错，
-    比在这里静默换成 `{}` 好 —— 后者会让模型以为"参数是空的"，
-    然后基于空参数继续推理，错误会一路传下去。
-    """
-    try:
-        return json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return raw
-
-
-def _usage_from_ollama(frame: dict[str, Any]) -> ModelUsage:
-    """从 Ollama 的帧里取用量。字段名与 OpenAI 不同，所以单独一个函数。"""
-
-    def as_int(value: Any) -> int | None:
-        return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-    return ModelUsage(
-        prompt_tokens=as_int(frame.get("prompt_eval_count")),
-        completion_tokens=as_int(frame.get("eval_count")),
-        model=frame.get("model") if isinstance(frame.get("model"), str) else None,
-    )
 
 
 def _usage_from_openai(frame: dict[str, Any]) -> ModelUsage:

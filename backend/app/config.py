@@ -132,17 +132,18 @@ class Settings(BaseSettings):
     # 远端模型（**可选**）。三个都为空时用本地兜底（抽取式：把最相关的
     # 制度原文摘出来并标引用），整条链路照样能跑 —— 这是刻意的：
     # 没密钥时助手不该整体不可用，只是答得不如模型好。
-    # 按"OpenAI 兼容"协议调用，所以 base_url 可以指向 DashScope 兼容模式、
-    # 本地 vLLM/Ollama 等任意同类服务。
+    # 按"OpenAI 兼容"协议调用，所以 base_url 可以指向云端兼容网关、
+    # 本地 vLLM 等任意同类服务。
     knowledge_llm_base_url: str | None = None
     knowledge_llm_api_key: str | None = None
-    knowledge_llm_model: str | None = None
-    # `openai` 兼容路径继续作为 Ollama / 云端路径；显式 `llamacpp` 才启动
-    # 受控 llama-server。不设置自动回落，避免“以为换了运行时”。
-    knowledge_llm_provider: str = "openai"
+    knowledge_llm_model: str | None = "qwen3-4b-instruct-2507-q4km"
+    # 默认 `llamacpp`：受控本地 llama-server + 4B Q4_K_M；
+    # `openai` 仅用于显式配置的 OpenAI 兼容远端服务。不设置自动回落，
+    # 避免“以为换了运行时”。
+    knowledge_llm_provider: str = "llamacpp"
     llamacpp_runtime_exe: str | None = None
     llamacpp_models_dir: str = ".llamacpp/models"
-    llamacpp_chat_manifest: str = "config/models/qwen2.5-3b-instruct-q4km.json"
+    llamacpp_chat_manifest: str = "config/models/qwen3-4b-instruct-2507-q4km.json"
     llamacpp_embedding_manifest: str = "config/models/bge-small-zh-v1.5.json"
     llamacpp_chat_port: int = 8081
     llamacpp_embedding_port: int = 8082
@@ -162,8 +163,9 @@ class Settings(BaseSettings):
     #
     # ============================ embedding（算向量）============================
     # 取值：
+    #     `llamacpp` → 受控 llama.cpp 本地运行时的 BGE-small GGUF（默认）
+    #     `openai`  → 外部 OpenAI 兼容 llama-model 服务的 `/embeddings`（容器路径）
     #     `local`   → 项目自带的哈希实现（离线、无需模型，但**没有语义能力**）
-    #     `ollama`  → 通过 Ollama 调真 embedding 模型
     #
     # **为什么必须显式选，而不是"模型不可用就退回哈希"**：
     # 哈希与真模型的向量**不可比**，混在同一列里会让检索静默变差；
@@ -171,34 +173,15 @@ class Settings(BaseSettings):
     # 退回哈希之后，真模型建的文档会**一条都检索不到**。
     # 那不是"差一点"，是"全没了"。所以模型坏了就报错，不偷偷换。
     #
-    # 默认 `ollama`：实测（27 条 Golden QA）真 embedding 明显更好 ——
-    #     MRR 0.879 → **1.000**、NDCG 0.910 → **1.000**、
-    #     能答却拒答 3 条 → **0 条**、实际回答成功率 0.864 → **1.000**
+    # 默认 `llamacpp`：实测（113 条 Golden QA 门禁）真 embedding 明显更好；
     # 哈希仍是受支持的配置（没有模型的机器上跑链路与 CI 用它）。
-    knowledge_embedding_provider: str = "ollama"
+    knowledge_embedding_provider: str = "llamacpp"
+    #: `provider=openai` 时的 OpenAI 兼容服务根地址（例如 `http://host.docker.internal:8082/v1`）。
+    knowledge_embedding_base_url: str | None = None
     #
-    # embedding 服务的地址。**刻意与 `knowledge_llm_base_url` 分开**：
-    # 它们常常是同一个服务（本机 Ollama 同时提供对话与 embedding），
-    # 但**不是必须**——对话可以用云端 API、embedding 用本地小模型（省钱且不出网），
-    # 反过来也成立。合成一个配置的话，"只想换 embedding"就必须把对话模型
-    # 也指到同一个地址。
-    #
-    # 默认 `127.0.0.1:11434`（Ollama 的惯例端口），**不带 `/v1`** ——
-    # embedding 走的是 Ollama 原生的 `/api/embed`，不是 OpenAI 兼容路径。
-    # 实测踩到：默认 embedding 是 ollama 而这里没有默认值，会让
-    # **默认配置直接 500**（"选了 ollama 但没配地址"）——
-    # 一个默认配置不可用的项目，等于每个新接手的人都要先猜一遍配置。
-    knowledge_embedding_base_url: str = "http://127.0.0.1:11434"
-    #
-    # 用哪个 embedding 模型（`provider=ollama` 时生效）。
+    # 当前 embedding 模型名（用于展示/评测标签；llamacpp 清单是实际资产来源）。
     # ⚠️ **换它会换掉整个向量空间**：旧文档的向量不再被检索到（按名字过滤），
     # 需要重新上传/重灌。可用值与各自维度见 `domain/embedding.py` 的 `MODEL_DIMENSIONS`。
-    #
-    # 默认选 `quentinz/bge-small-zh-v1.5`（512 维、48 MB）而不是 bge-m3：
-    # bge-m3 的模型层 1.1 GB，本机到 registry.ollama.ai 实测只有 50–210 KB/s，
-    # 拉取要数小时、且中途失败会留下**永远无法完成**的 partial 文件（实测踩到，
-    # 白占 1.1 GB）。要更好效果就 `ollama pull bge-m3` 再改这里 ——
-    # 注意 bge-m3 是 **1024 维**，列维度要一起迁移。
     knowledge_embedding_model: str = "quentinz/bge-small-zh-v1.5"
 
     log_level: str = "INFO"

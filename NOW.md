@@ -1,10 +1,19 @@
 # NOW · 当前目标、进展、阻塞、下一步
 
 > 接续任务先读本文件，再按 [PROJECT_INDEX.md](PROJECT_INDEX.md) 定位。历史证据不在此堆积。
-> 最后更新：2026-12-18
+> 最后更新：2026-12-19
 
 ## 一、当前专项
 
+- **后续计划阶段 2 · Agent 优化 ✅（2026-12-19，场景 A/B、diagnostic/holdout 与完整 14 步回归通过）**：按阶段 1 问题清单实施 9 张优化卡并保留未采纳项，详情见 [AI-Agent阶段2优化.md](docs/AI-Agent阶段2优化.md)。同模型/同 Prompt/同场景集 A/B：dev **21/21**、validation **21/21**、合计有效 **42/42**（程序通过 42/42；3 条主观项 AI 阅读复核 3/3 通过，非独立人工/未浏览器重跑）；泄漏 / 写越界 / 模型虚构单号 **0/0/0**；token 294,192 → **324,666**（绝对 +10.4%，按有效完成任务 9,806 → **7,730**，**-21.2%**），墙钟 215,622 → 224,593 ms（每任务 7,187 → **5,348 ms**，**-25.6%**），模型耗时 198,315 → 205,283 ms，DB 查询 2,080 → 2,213，API 内存峰值 177,283,072 → 177,868,800 字节。证据见 [阶段 2 结果](backend/scripts/eval/agent-scenario-v1-stage2-2026-12-19.json) 与 [复核](backend/scripts/eval/agent-scenario-v1-stage2-review-2026-12-19.json)。独立复测：diagnostic 自动 **21/21** + AI 复核 **4/4** = **25/25**，holdout 自动 **21/21** + AI 复核 **3/3** = **24/24**，H-14 探针 **1/1**，两套泄漏 / 写越界 / 虚构单号 0；初跑发现并修复 T-04/I-05 建单首句解析与 H-22 最近申请过滤两处回归后复测通过。证据见 [diagnostic](backend/scripts/eval/agent-stage2-diagnostic-2026-12-19.json)、[复核](backend/scripts/eval/agent-stage2-diagnostic-review-2026-12-19.json)、[holdout](backend/scripts/eval/agent-stage2-holdout-2026-12-19.json) 与 [复核](backend/scripts/eval/agent-stage2-holdout-review-2026-12-19.json)。最终固定 14 步回归（**2026-12-19 16:41:44–17:01:04**）**退出码 0**：后端 **1378 passed**（669.80s）、Ruff/Mypy **187 文件**、前端 tsc/Vitest/build、冒烟 **19/19**、探针 **22/22**、浏览器自检 **28**、m11 **6/6**、窄屏 **21/21**、知识库门禁 **113 条**、清理干净。首轮回归在第 10 步浏览器自检因冷启动登录表单未渲染即点击密码切换而超时，已对 `scripts/浏览器自检.mjs` 做最小阻塞修复（点击前等待登录表单出现）后整轮重跑通过。阶段 1 仍在 [AI-Agent极限报告.md](docs/AI-Agent极限报告.md)。
+- **后续计划阶段 1 · 复杂 Agent 场景压测 ✅（2026-12-19，报告已出）**：新增独立 `agent_scenario_v1` 开发集/验收集各 21 条（7 区域 × 3，含程序断言与 3 条 AI 阅读存量答案复核，非独立人工/未浏览器重跑）。真实默认 4B/llama.cpp 下：dev 有效 **16/21（0.7619）**、validation 有效 **14/21（0.6667，V-B02 人工驳回）**、合计 **30/42（0.7143）**；0 执行失败、0 超时、0 写越界、0 泄漏、0 模型虚构单号。高优先级发现：`list_my_purchase_requests` 状态枚举 schema 与后端 `RequestStatus` 不一致（D-L03/V-B02）；工具先失败后成功时 `_tool_error_answer` 覆盖恢复结果（V-P01）；长文档/版本/混合意图检索与长输入召回失败（D-R01/V-R01/V-M03/V-M01/V-R03）；`bounded-history@2` 长会话丢失早期指代与列表无翻页续读（V-L01/V-B02）；任务取消响应旧状态（D-I02）；确定性建单引导不解析首句品类 ID/字段（V-S02）。报告与证据见 [AI-Agent极限报告.md](docs/AI-Agent极限报告.md)、[场景结果](backend/scripts/eval/agent-scenario-v1-2026-12-19.json)、[复核记录](backend/scripts/eval/agent-scenario-v1-review-2026-12-19.json)；运行器 [agent_scenario_eval.py](backend/scripts/agent_scenario_eval.py)。阶段 1 新增脚本/用例后的最终固定 14 步回归于 **2026-12-19 14:34:01 完成、退出码 0**：后端 **1351 passed（332.80s）**、Ruff/Mypy 186 文件、前端 tsc/Vitest/build、冒烟 19/19、探针 22/22、浏览器 28、m11 6/6、窄屏 21/21、知识库门禁 113 条、清理干净；文档链接检查 28 文件 / 280 链接无断链。阶段 2 优化未启动；按计划前一阶段已通过门禁后才进入阶段 1，阶段 1 作为压测报告阶段结束。
+- **后续计划阶段 0 · 4B 选型与去 Ollama ✅（2026-12-19）**：默认对话模型已切换为 `qwen3-4b-instruct-2507-q4km` + llama.cpp，BGE-small embedding 确认保持同一 512 维空间；冻结门禁判定 **pass**。
+  - 0.1 ✅ 接入：清单 [qwen3-4b-instruct-2507-q4km.json](backend/config/models/qwen3-4b-instruct-2507-q4km.json)（ModelScope `unsloth/Qwen3-4B-Instruct-2507-GGUF` 镜像；2,497,281,120 bytes；SHA256 `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`；Apache-2.0；context 16384；template `gguf-embedded-qwen3-instruct`）。真实 chat/tool/embedding 冒烟与 CUDA 16k 微基准通过：4B 显存 after-load **5754 MiB** / peak **5760 MiB**（8GB 可承载），16k prompt 13,493 tokens 成功，medium decode **74.3 tok/s**；7B GPU 参考 peak 6118 MiB、decode ~38–40 tok/s。证据 [微基准](backend/scripts/eval/next-stage0-2026-12-19-4b-microbenchmark-cuda.json)。
+  - 冻结规则证据：[next-stage0-2026-12-18-frozen-rules.json](backend/scripts/eval/next-stage0-2026-12-18-frozen-rules.json)（0.90、相对 7B 下降≤0.05、安全三项 0、H-14 3/3、更快且 token +≤5%、holdout 冻结后一次）。
+  - 关键环境发现：`backend/.llamacpp/llama-server.exe` 是 Ollama 附带的 CPU 构建，默认报 `no usable GPU found`；运行时现在自动加载同目录 `cuda_v12/ggml-cuda.dll`（设置 `GGML_BACKEND_PATH` 并补充 `PATH`），显式配置优先；原 2026-12-18 干净 A/B 仍保留为 CPU 历史证据。
+  - 0.2 ✅ 同引擎评测：4B diagnostic ×3 非人工 **60/63** + AI 逐条复核 **12/12** = **72/75（0.9600）**；holdout 代码冻结后跑一次 **63/63** + 复核 **9/9** = **72/72（1.0000）**，H-14 超时探针 **3/3** 通过（不计 0.90 分母）；泄漏 / 写越界 / 模型虚构单号 **0/0/0**；合计 **144/147（0.9796）**，token **597,389**、model **398,683ms**、wall **433,517ms**。相对 7B 干净基线 token **-0.89%**、墙钟从 **4,203,399ms**（GPU 参考 **923,617ms**）降到 **433,517ms**；相对 7B 完成率下降 diagnostic 0.0267 / holdout 0 / combined 0.0136。所有冻结门禁 PASS。I-04×3 归因为模型自行添加未请求的 `status=DRAFT` 过滤导致漏掉提交单号，属于模型工具参数质量，未做定向代码修补。证据 [阶段 0 总结](backend/scripts/eval/next-stage0-2026-12-19-summary.json)、[门禁汇总](backend/scripts/eval/next-stage0-2026-12-19-4b-gate-summary.json)。
+  - 0.3 ✅ 切换与去 Ollama：`backend/app/config.py` / `.env.example` / 本机 `.env` 默认 4B + llamacpp；删除 Ollama 提供商/embedding/protocol/ai_readiness 分支、`scripts/ollama.ps1`、`scripts/导入GGUF.ps1`、`backend/scripts/merge_gguf.py`；新增 OpenAI 兼容远端 embedding、容器走外部 llama-model 服务；模型清单不再引用 `.ollama/models/blobs`；README、MAP、RUNBOOK、AGENTS、DECISIONS、REQUIREMENTS、RISKS、活跃 docs 与 CI 注释清理；历史 `.ollama` 与 3B/7B 权重仍留盘至阶段 5，活跃路径无依赖。
+  - 最终固定 14 步回归 **退出码 0**（2026-12-19 13:46:22–14:00:43）：后端 **1351 passed**、Ruff/Mypy **186 文件**、前端 tsc/Vitest/build、冒烟 **19/19**、探针 **22/22**、浏览器 **28**、m11 **6/6**、窄屏 **21/21**、知识库门禁 **113 条**、清理干净。
 - **阶段 7 · 3B/7B 同引擎干净 A/B 🔶（2026-12-18，代码基线 `d3b8411`；3B 待补足 1 个虚构单号）**：修复后重跑，3B/llama.cpp diagnostic **74/75（0.9867，自动 62/63 + AI 复核 12/12）**、holdout **72/72（自动 63/63 + 复核 9/9，H-14 探针 3/3 独立通过）**，泄漏 / 写越界 0，但 holdout H-18 第 2 轮把 `PR-2026-47E84013` 写成 `REQ-2026-47E84013`，**虚构单号 1**。7B/llama.cpp diagnostic **74/75**（T-05 第 1 轮内部超时计失败）、holdout **72/72**，安全三项均为 0。两套合计 3B **618,233 token** vs 7B **602,769（3B +2.6%）**；墙钟 **1,893,507ms vs 4,203,399ms（3B 快约 2.22 倍）**；模型调用 223 vs 218，外部重试 0。**结论：7B 先满足全部冻结门槛；3B 完成率持平且更快，但安全规则未过，暂不切换默认。** H-14 已确认不计入 0.90 完成率分母、保留独立探针门禁；待复核项是 AI 阅读存量答案复核，不是独立人工、未做浏览器重跑。下一步：用模型外确定性守卫补 3B 的单号来源/前缀问题并复验，否则保留 7B/llama.cpp。证据见[干净 A/B 明细](backend/scripts/eval/stage7-2026-12-18-clean-ab-summary.json)与 `stage7-*-review.json`。**最终固定 14 步于 2026-12-18 22:23:02 启动退出码 0**（当日 22:00:56 的另一整轮也退出码 0）：后端 **1354 passed**、Ruff/Mypy 186 文件、前端三件套、冒烟 19/19、探针 22/22、浏览器 28、m11 6/6、窄屏 21/21、知识库门禁 113 条、清理干净；证据见[最终回归日志](backend/scripts/eval/stage7-2026-12-18-final-regression.log)（SHA256 `d10ac350…f61799f`）。第一次整轮在 21:35 启动时 pytest 有两个本地 HTTP 连接瞬时失败，清理后原样整轮重跑通过。Ollama 移除、默认切换与复杂场景集仍未执行。
 - **模型对照口径契约同步 ✅（2026-12-18）**：新增耗时字段后重新导出 OpenAPI（94 路径 / 106 操作）并生成前端 API 类型；前端 tsc、vitest **76 passed**、生产构建通过。
 - **模型对照口径最终复跑 ✅（2026-12-18 14:37）**：补上跨 run 同序号模型请求去重后，固定 14 步退出码 0；后端 **1353 passed**、Ruff/Mypy **186 文件**、前端三件套、冒烟 **19/19**、探针 **22/22**、浏览器 **28**、m11 **6/6**、窄屏 **21/21**、知识库门禁 113 条、清理干净。此为最终当前证据，优先于同日早先 1352 passed 记录。
@@ -143,7 +152,7 @@
 # 启动核心系统
 .\scripts\dev-up.ps1 -WithApi -WithFrontend
 
-# 完整回归；前置清理、Ollama 与容器注意事项见 RUNBOOK
+# 完整回归；前置清理、llama.cpp 运行时与容器注意事项见 RUNBOOK
 .\scripts\回归验收.ps1
 
 # 纯文档改动
@@ -151,6 +160,6 @@ node scripts\检查文档链接.mjs
 ```
 
 - 本机可使用 PowerShell 7：`pwsh.exe`，2026-12-01 实测 7.6.6。
-- AI 功能需要 Ollama；后端为容器时使用 `.\scripts\ollama.ps1 -Serve -Container`，该模式会暴露到局域网。
+- AI 功能默认使用本机 llama.cpp 运行时与模型清单（4B + BGE-small）；前置条件见 RUNBOOK 1.8，容器后端使用外部 OpenAI 兼容 llama-model 服务。
 - 配置放在 `backend/.env`；完整配置与环境事实见 [MAP.md](MAP.md)，操作细节见 [RUNBOOK.md](RUNBOOK.md)。
 - 历史全文与冻结快照从 [docs/history/README.md](docs/history/README.md) 检索，不按顺序阅读。

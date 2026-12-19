@@ -54,6 +54,7 @@ class KnowledgeOpsCore:
     _reason: Callable[..., Any]
     _to_source: Callable[..., Any]
     _policy_searcher: Callable[..., Any]
+    _retrieve_rows: Callable[..., Any]
     _absorb_agent_sources: Callable[..., Any]
     _answer_with_agent: Callable[..., Any]
     _done_payload: Callable[..., Any]

@@ -149,7 +149,14 @@ class AgentTasksCoordinator:
         if not updated:
             raise ConflictError("任务已被其他请求处理，请刷新后重试")
         await self._uow.commit()
-        return _task_payload(await self._get_visible(record.id, actor_id=actor_id, is_admin=True))
+        return _task_payload(
+            await self._get_visible(
+                record.id,
+                actor_id=actor_id,
+                is_admin=True,
+                populate_existing=True,
+            )
+        )
 
     async def resume(
         self,
@@ -166,7 +173,14 @@ class AgentTasksCoordinator:
         ):
             raise ConflictError("任务不在等待输入状态，或已被其他请求处理")
         await self._uow.commit()
-        return _task_payload(await self._get_visible(record.id, actor_id=actor_id, is_admin=False))
+        return _task_payload(
+            await self._get_visible(
+                record.id,
+                actor_id=actor_id,
+                is_admin=False,
+                populate_existing=True,
+            )
+        )
 
     async def list_notifications(
         self, *, actor_id: uuid.UUID, after_seq: int, limit: int = 50
@@ -197,9 +211,16 @@ class AgentTasksCoordinator:
         }
 
     async def _get_visible(
-        self, task_id: uuid.UUID, *, actor_id: uuid.UUID, is_admin: bool
+        self,
+        task_id: uuid.UUID,
+        *,
+        actor_id: uuid.UUID,
+        is_admin: bool,
+        populate_existing: bool = False,
     ):
-        record = await self._tasks.get(task_id)
+        record = await self._tasks.get(
+            task_id, populate_existing=populate_existing
+        )
         if record is None or (not is_admin and record.actor_id != actor_id):
             raise NotFoundError("Agent 任务不存在")
         return record

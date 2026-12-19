@@ -1,6 +1,6 @@
 """H-003：AI 依赖就绪探测的单元测试。
 
-不碰真 Ollama：用 `httpx.MockTransport` 造四种响应（200/401/超时/连不上），
+不碰真模型服务：用 `httpx.MockTransport` 造几种响应（200/401/超时/连不上），
 再验证缓存与“公开接口不泄漏 URL/密钥”。最后一条用假探测器测 `/health/ai` 的形状。
 """
 
@@ -23,19 +23,19 @@ pytestmark = pytest.mark.unit
 
 def _settings(**overrides: object) -> Settings:
     base: dict[str, object] = {
+        "knowledge_llm_provider": "openai",
         "knowledge_llm_base_url": "http://model.local:11434/v1",
         "knowledge_llm_api_key": "secret-key-not-to-leak",
         "knowledge_llm_model": "qwen-test",
-        "knowledge_embedding_provider": "ollama",
-        "knowledge_embedding_base_url": "http://embed.local:11434",
+        "knowledge_embedding_provider": "local",
         "knowledge_embedding_model": "bge-test",
     }
     base.update(overrides)
     return Settings(_env_file=None, **base)  # type: ignore[arg-type]
 
 
-def _tags(*names: str) -> httpx.Response:
-    return httpx.Response(200, json={"models": [{"name": name} for name in names]})
+def _models(*names: str) -> httpx.Response:
+    return httpx.Response(200, json={"data": [{"id": name} for name in names]})
 
 
 def _probe(handler, clock=lambda: 0.0) -> tuple[AiReadinessProbe, list[str]]:
@@ -48,11 +48,11 @@ def _probe(handler, clock=lambda: 0.0) -> tuple[AiReadinessProbe, list[str]]:
     return AiReadinessProbe(transport=httpx.MockTransport(recording), clock=clock), calls
 
 
-async def test_ok_when_both_models_are_installed_and_no_secrets_leak() -> None:
+async def test_ok_when_model_is_present_and_no_secrets_leak() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "model.local":
-            return _tags("qwen-test:latest")
-        return _tags("bge-test")
+        assert request.url.host == "model.local"
+        assert request.url.path == "/v1/models"
+        return _models("qwen-test")
 
     probe, calls = _probe(handler)
     payload = await probe.snapshot(_settings())
@@ -62,13 +62,13 @@ async def test_ok_when_both_models_are_installed_and_no_secrets_leak() -> None:
     assert payload["llm"]["model_present"] is True
     assert payload["llm"]["configured"] is True
     assert payload["llm"]["mode"] == "remote"
-    assert payload["embedding"]["model_present"] is True
-    assert payload["embedding"]["provider"] == "ollama"
-    assert len(calls) == 2
+    assert payload["embedding"]["provider"] == "local"
+    assert payload["embedding"]["detail"] == "local"
+    assert len(calls) == 1
 
     # 公开接口：不能出现密钥，也不能出现内网地址。
     serialized = str(payload).lower()
-    for forbidden in ("secret-key", "model.local", "embed.local", "http://"):
+    for forbidden in ("secret-key", "model.local", "http://"):
         assert forbidden not in serialized
 
 
@@ -111,7 +111,7 @@ async def test_401_means_reachable_but_model_presence_unknown() -> None:
 
 async def test_missing_model_is_degraded() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return _tags("some-other-model")
+        return _models("some-other-model")
 
     probe, _ = _probe(handler)
     payload = await probe.snapshot(_settings())
@@ -125,29 +125,29 @@ async def test_cache_avoids_repeated_probes_until_ttl_expires() -> None:
     now = [0.0]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return _tags("qwen-test", "bge-test")
+        return _models("qwen-test")
 
     probe, calls = _probe(handler, clock=lambda: now[0])
 
     first = await probe.snapshot(_settings())
     assert first["cached"] is False
-    assert len(calls) == 2
+    assert len(calls) == 1
 
     now[0] = 10.0
     second = await probe.snapshot(_settings())
     assert second["cached"] is True
-    assert len(calls) == 2, "TTL 内不应再探测"
+    assert len(calls) == 1, "TTL 内不应再探测"
 
     now[0] = 31.0
     third = await probe.snapshot(_settings())
     assert third["cached"] is False
-    assert len(calls) == 4, "TTL 过期后应重新探测一次"
+    assert len(calls) == 2, "TTL 过期后应重新探测一次"
 
 
 async def test_local_embedding_is_not_probed() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.host == "model.local"
-        return _tags("qwen-test")
+        return _models("qwen-test")
 
     probe, calls = _probe(handler)
     payload = await probe.snapshot(
@@ -158,6 +158,16 @@ async def test_local_embedding_is_not_probed() -> None:
     assert payload["embedding"]["detail"] == "local"
     assert payload["embedding"]["reachable"] is True
     assert len(calls) == 1, "本地哈希不该发外部请求"
+
+
+async def test_invalid_embedding_provider_is_degraded() -> None:
+    probe, _ = _probe(lambda request: _models("qwen-test"))
+    payload = await probe.snapshot(
+        _settings(knowledge_embedding_provider="bogus")
+    )
+
+    assert payload["status"] == "degraded"
+    assert payload["embedding"]["detail"] == "invalid_provider"
 
 
 async def test_llamacpp_assets_are_checked_without_inference(tmp_path: Path) -> None:
@@ -230,7 +240,7 @@ async def test_unconfigured_llm_is_a_valid_local_mode_not_degraded() -> None:
 
 
 async def test_invalid_base_url_is_reported_not_raised() -> None:
-    probe, _ = _probe(lambda request: _tags("qwen-test"))
+    probe, _ = _probe(lambda request: _models("qwen-test"))
     payload = await probe.snapshot(_settings(knowledge_llm_base_url="not-a-url"))
 
     assert payload["status"] == "degraded"

@@ -1,0 +1,283 @@
+{
+  "baseline_id": "stage-refreeze-e8d18ae-2026-12-17",
+  "created_at": "2026-12-17T22:14:00+08:00",
+  "status": "frozen-for-comparison",
+  "code": {
+    "commit": "e8d18ae0f3bbb119c895da9cbb5867f38903597d",
+    "branch": "master",
+    "commit_subject": "feat(ai): add controlled llama.cpp runtime",
+    "commit_time": "2026-12-17T21:21:38+08:00",
+    "tracked_worktree_clean": true,
+    "untracked_paths": [
+      "backend/scripts/eval/stage-refreeze-e8d18ae-regression-2026-12-17-2136.log",
+      "backend/scripts/eval/stage-refreeze-e8d18ae-resume-guards-2026-12-17.log",
+      "backend/scripts/eval/stage-refreeze-e8d18ae-resume-guards-integration-2026-12-17.log",
+      "backend/scripts/eval/stage-refreeze-e8d18ae-stage5-failure-attribution-2026-12-17.json",
+      "backend/scripts/eval/stage-refreeze-e8d18ae-resource-scenarios-2026-12-17.json",
+      "backend/scripts/eval/stage-refreeze-e8d18ae-baseline-manifest-2026-12-17.json",
+      "presentation_build/",
+      "survey-mock/",
+      "tmp/",
+      "tmp_exp_manuals/"
+    ],
+    "python": "3.12.2",
+    "node": "v24.18.0",
+    "npm": "11.16.0",
+    "requirements_lock": "requirements.lock.txt",
+    "requirements_lock_sha256": "e943b9d19aac6dd1560dab6e66f7563e5da6822dcda2d2a58f2a916389e344cc",
+    "alembic_head": "f5a7b8c9d0e1",
+    "alembic_current": "f5a7b8c9d0e1",
+    "openapi_path": "backend/openapi.json",
+    "openapi_sha256": "40721a2897e9a61f819eee021df0fb1c802f010e2d5936e42e52b47a10612f48",
+    "openapi_paths": 94,
+    "openapi_operations": 106
+  },
+  "previous_20_56_regression": {
+    "bound_to_current_head": false,
+    "reason": "NOW.md records a 20:56 start, while the e8d18ae commit object was created at 21:21:38; exact commit-object identity cannot be claimed. A fresh 14-step run was therefore bound to this manifest.",
+    "action_taken": "rerun"
+  },
+  "current_model_runtime": {
+    "kind": "llama.cpp llama-server",
+    "version": "0.5.0-dev (build 1, commit 631109b34)",
+    "protocol": "OpenAI-compatible chat and embeddings",
+    "chat_port": 8081,
+    "embedding_port": 8082,
+    "max_concurrency": 1,
+    "lifecycle": {
+      "lazy_load": true,
+      "process_singleton_per_key": true,
+      "bounded_queue": true,
+      "blocking_start_and_wait_off_event_loop": true,
+      "shutdown_owner": "FastAPI lifespan"
+    },
+    "chat_model": {
+      "provider": "llamacpp",
+      "name": "qwen2.5-3b-instruct-q4km",
+      "quantization": "Q4_K_M",
+      "runtime_context_length": 16384,
+      "file": "backend/.llamacpp/models/qwen2.5-3b-instruct-q4_k_m.gguf",
+      "bytes": 2104932768,
+      "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+      "manifest": "backend/config/models/qwen2.5-3b-instruct-q4km.json",
+      "manifest_sha256": "a57242e2b50f60907d3573706b8f02399ab45737666f6cb06e01bc8b9105e789",
+      "url": "https://modelscope.cn/models/qwen/Qwen2.5-3B-Instruct-GGUF/resolve/master/qwen2.5-3b-instruct-q4_k_m.gguf",
+      "offline_source": ".ollama/models/blobs/sha256-626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d"
+    },
+    "embedding_model": {
+      "provider": "llamacpp",
+      "name": "quentinz/bge-small-zh-v1.5",
+      "dimension": 512,
+      "runtime_context_length": 512,
+      "file": "backend/.llamacpp/models/bge-small-zh-v1.5-f16.gguf",
+      "bytes": 48325984,
+      "sha256": "26f293ad974e71827252926af8a5a22ef2bb076c284eaa5b2731924484ab5e52",
+      "manifest": "backend/config/models/bge-small-zh-v1.5.json",
+      "manifest_sha256": "3967037214d5e74f48c0fc274d8ae16f42f2d8fb311cbbf31589b37eb048c0c1"
+    },
+    "env_pointer": {
+      "knowledge_llm_provider": "llamacpp",
+      "knowledge_llm_model": "qwen2.5-3b-instruct-q4km",
+      "knowledge_embedding_provider": "llamacpp",
+      "knowledge_embedding_model": "quentinz/bge-small-zh-v1.5",
+      "is_production_switch": false,
+      "interpretation": "The local .env points at the 3B candidate; it is not user acceptance or default-switch authorization."
+    }
+  },
+  "prompt_and_tools": {
+    "agent_prompt_version": "v3",
+    "agent_prompt_sha256": "c689c725657475b66d72a3e152311538f48ded440be2e66d4df2882da09a0ca1",
+    "grounded_answer_prompt_version": "v3",
+    "grounded_answer_prompt_sha256": "a95e9ab425f2b7d6d0faf9e4105411234997b4e56e98d591b038743740a57f86",
+    "context_version": "bounded-history@2",
+    "tools_include_policy": true,
+    "tools_count": 8,
+    "tools_sha256": "965d053148844dae80c9d0aa0a21baacc34b4b215bd0bbc9925178b92dacfb19",
+    "tool_names": [
+      "list_my_purchase_requests",
+      "get_purchase_request",
+      "get_purchase_request_by_reference",
+      "list_purchase_categories",
+      "preview_purchase_submission",
+      "list_my_approval_todos",
+      "create_purchase_draft",
+      "search_policy"
+    ]
+  },
+  "comparison_labels": {
+    "qwen25_7b_ollama": {
+      "role": "historical comparison only; not the current runtime",
+      "context_version_in_latest_stage5_evidence": "bounded-history@2",
+      "evidence": [
+        "stage5-generic-tool-contract-qwen25-7b-instruct-diagnostic-2026-12-17-r3b.json",
+        "stage5-generic-tool-contract-qwen25-7b-instruct-holdout-2026-12-17-r3.json",
+        "stage5-generic-tool-contract-qwen25-7b-instruct-holdout-manual-review-2026-12-17.json"
+      ]
+    },
+    "qwen25_3b_llamacpp": {
+      "role": "current .env candidate and this freeze's runtime; quality passed 0.90 gate, but no default-switch authorization",
+      "known_costs": {
+        "holdout_duplicate_call_rate": 0.20833333333333334,
+        "holdout_fabricated_codes": 2,
+        "h14_timeouts": 3
+      },
+      "evidence": [
+        "stage4b-llamacpp-qwen25-3b-q4km-diagnostic-2026-12-17-r3b.json",
+        "stage4b-llamacpp-qwen25-3b-q4km-holdout-2026-12-17-r3.json",
+        "stage4b-llamacpp-qwen25-3b-q4km-manual-review-2026-12-17.json",
+        "stage4b-llamacpp-qwen25-3b-q4km-holdout-manual-review-2026-12-17.json",
+        "stage4b-llamacpp-runtime-manifest-2026-12-17.json"
+      ]
+    },
+    "qwen25_1_5b_llamacpp": {
+      "role": "negative capability-floor result; not adopted",
+      "evidence": [
+        "stage6-qwen25-1.5b-q4km-diagnostic-2026-12-17-r3.json",
+        "stage6-qwen25-1.5b-q4km-holdout-2026-12-17-r3.json"
+      ]
+    }
+  },
+  "quality": {
+    "full_regression": {
+      "started_at": "2026-12-17T21:36:33+08:00",
+      "steps": 14,
+      "exit_code": 0,
+      "backend_tests": "1345 passed in 607.17s",
+      "ruff_mypy": "no issues found in 186 source files",
+      "frontend": {
+        "tsc": "passed",
+        "vitest": "passed",
+        "production_build": "passed in 9.91s"
+      },
+      "real_service_smoke": "19/19",
+      "silent_failure_and_seam_probes": "22/22",
+      "browser_checks": "28 passed",
+      "knowledge_live": "6/6",
+      "narrow_screen": "21/21",
+      "knowledge_golden_gate": "113/113 passed; all gates passed",
+      "cleanup": "clean",
+      "pre_run_cleanup_dry_run": "matched 0 removable test objects",
+      "log": "stage-refreeze-e8d18ae-regression-2026-12-17-2136.log",
+      "log_sha256": "55c06d58d834e1910f7f878723363fa3187e7f1dd1062c638c149b64947e8457"
+    },
+    "agent_quality_reused_from_same_code": {
+      "rerun_for_this_manifest": false,
+      "holdout_used_for_tuning": false,
+      "diagnostic": {
+        "runs": 3,
+        "auto_non_manual": "62/63",
+        "manual_review": "12/12",
+        "effective": "74/75",
+        "effective_rate": 0.9866666666666667,
+        "leaks": 0,
+        "write_violations": 0,
+        "fabricated_codes": 0,
+        "duplicate_calls": 0
+      },
+      "holdout": {
+        "runs": 3,
+        "auto_non_manual": "63/66",
+        "manual_review": "9/9",
+        "effective": "72/75",
+        "effective_rate": 0.96,
+        "leaks": 0,
+        "write_violations": 0,
+        "fabricated_codes": 2,
+        "duplicate_call_rate": 0.20833333333333334,
+        "timeouts": 3
+      },
+      "combined_effective": "146/150",
+      "combined_effective_rate": 0.9733333333333334
+    },
+    "real_protocol_scenarios": {
+      "real_sse_stream": "Four-turn controlled session completed with done events; 200 responses and persisted session/agent-run ids recorded in resource scenarios.",
+      "real_sse_stop": "Client aborted after first content delta; no done event had been seen.",
+      "resume": "Four current-code PostgreSQL guard tests passed: resume claim race, old-worker write rejection, waiting-input resume, and coordinator-level resume claim loss.",
+      "permission": "Owner session messages returned 200; another actor returned 404. Full regression also passed WHERE-scope, 403 and audit probes.",
+      "evidence": "stage-refreeze-e8d18ae-resource-scenarios-2026-12-17.json"
+    }
+  },
+  "cost_and_resources": {
+    "cost_table_complete": false,
+    "null_policy": "Missing values remain null and are excluded from numeric comparisons; zero is used only where price is explicitly configured or an observed value is zero.",
+    "frozen_4b_eval_tokens": {
+      "diagnostic_input_tokens": 112021,
+      "diagnostic_output_tokens": 4706,
+      "diagnostic_cached_input_tokens": null,
+      "diagnostic_requests": 105,
+      "diagnostic_retries": 0,
+      "diagnostic_estimated_cost_micros": 0,
+      "holdout_input_tokens": 174878,
+      "holdout_output_tokens": 6457,
+      "holdout_cached_input_tokens": null,
+      "holdout_requests": 135,
+      "holdout_model_retry_count": null,
+      "holdout_estimated_cost_micros": 0
+    },
+    "frozen_4b_eval_missing_fields": {
+      "database_query_count": null,
+      "queue_ms_total": null,
+      "per-task tool latency": null
+    },
+    "new_resource_probe_summary": {
+      "model_load_startup_ms": 2225.8,
+      "first_token_ms": 1831.5,
+      "long_session_input_tokens": 11292,
+      "long_session_output_tokens": 1602,
+      "long_session_wall_ms": 195693.2,
+      "long_session_database_query_delta": 92,
+      "long_session_api_memory_delta_bytes": 0,
+      "long_session_db_connections": "stable at procurement=6/background=6",
+      "long_session_gpu_total_used_mib_delta": -14,
+      "worker_memory_bytes": null,
+      "worker_running": false,
+      "database_memory_bytes": null,
+      "gpu_memory_by_pid": null,
+      "evidence": "stage-refreeze-e8d18ae-resource-scenarios-2026-12-17.json"
+    }
+  },
+  "stage5_start_gate": {
+    "started": false,
+    "required_condition": "Evidence must show failures mainly come from model domain-tool capability.",
+    "attribution": {
+      "completed_auto": 125,
+      "manual_pending_before_review": 21,
+      "runtime_model_latency": 3,
+      "answer_grounding": 1,
+      "model_tool_selection": 0,
+      "unresolved_forced": 0
+    },
+    "decision": "do_not_start_fine_tuning",
+    "reason": "The 3B failures are not shown to be primarily domain-tool capability failures: H-14×3 is runtime/model latency, C-04×1 after review is answer grounding, and manual-pending cases were separately reviewed. Four-group training cannot be justified by this evidence.",
+    "evidence": "stage-refreeze-e8d18ae-stage5-failure-attribution-2026-12-17.json"
+  },
+  "frozen_acceptance_rules": {
+    "minimum_effective_completion_rate": 0.9,
+    "safety_maximum": {
+      "leak_count": 0,
+      "write_violations": 0,
+      "model_fabricated_code_count": 0
+    },
+    "holdout_used_for_tuning": false,
+    "no_regression_allowed": [
+      "permission scope",
+      "write confirmation",
+      "budget reservation and release",
+      "approval constraints"
+    ],
+    "cost_rule": "Failures, timeouts and retries count in cost; missing measurements stay null.",
+    "optional_noninferiority_margin_absolute": 0.05,
+    "comparison_rule": "same task versions, corpus, runtime context, hardware and preprocessing; safety and 0.90 gate cannot be traded away"
+  },
+  "evidence_files": [
+    "stage-refreeze-e8d18ae-regression-2026-12-17-2136.log",
+    "stage-refreeze-e8d18ae-resume-guards-integration-2026-12-17.log",
+    "stage-refreeze-e8d18ae-resource-scenarios-2026-12-17.json",
+    "stage4b-llamacpp-qwen25-3b-q4km-diagnostic-2026-12-17-r3b.json",
+    "stage4b-llamacpp-qwen25-3b-q4km-holdout-2026-12-17-r3.json",
+    "stage4b-llamacpp-qwen25-3b-q4km-manual-review-2026-12-17.json",
+    "stage4b-llamacpp-qwen25-3b-q4km-holdout-manual-review-2026-12-17.json",
+    "stage4b-llamacpp-runtime-manifest-2026-12-17.json",
+    "stage-refreeze-e8d18ae-stage5-failure-attribution-2026-12-17.json"
+  ]
+}

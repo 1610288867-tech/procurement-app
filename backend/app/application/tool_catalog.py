@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from app.domain.enums import RequestStatus
 from app.domain.tooling import ToolSpec
 
 #: 一次工具调用最多回多少条 —— **硬上界，不给模型调大的机会**。
@@ -41,20 +42,19 @@ def tool_specs(*, include_policy: bool = False) -> list[ToolSpec]:
                     "status": {
                         "type": "string",
                         "description": "按状态过滤，不传表示全部",
-                        "enum": [
-                            "DRAFT",
-                            "IN_APPROVAL",
-                            "APPROVED",
-                            "REJECTED",
-                            "WITHDRAWN",
-                            "CLOSED",
-                        ],
+                        "enum": [item.value for item in RequestStatus],
                     },
                     "limit": {
                         "type": "integer",
                         "description": f"返回条数，1–{MAX_TOOL_ROWS}",
                         "minimum": 1,
                         "maximum": MAX_TOOL_ROWS,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "从最新一条起的偏移量，用于翻页；默认 0",
+                        "minimum": 0,
+                        "maximum": 100_000,
                     },
                 },
             },

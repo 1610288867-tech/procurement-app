@@ -45,6 +45,29 @@ def summarize_tool_result(
     }
 
 
+def compact_tool_result_for_model(payload: Any, tool_name: str | None) -> Any:
+    """只压缩模型观察里的冗余字段；完整载荷仍留在执行轨迹里供回答/审计。"""
+    if tool_name != "list_my_purchase_requests" or not isinstance(payload, dict):
+        return payload
+    rows = payload.get("requests")
+    if not isinstance(rows, list):
+        return payload
+    compacted: list[Any] = []
+    for item in rows:
+        if not isinstance(item, dict):
+            compacted.append(item)
+            continue
+        compacted.append(
+            {
+                key: value
+                for key, value in item.items()
+                if key not in {"amount_fen", "urgency", "created_at"}
+                and value not in ("", None)
+            }
+        )
+    return {**payload, "requests": compacted}
+
+
 def _structured_facts(payload: Any, tool_name: str | None) -> dict[str, Any]:
     """按工具类型保留续跑必需的小字段，不让预览截断恰好丢掉关键事实。"""
 
@@ -78,4 +101,8 @@ def _structured_facts(payload: Any, tool_name: str | None) -> dict[str, Any]:
     return {key: value for key, value in facts.items() if value is not None}
 
 
-__all__ = ["INLINE_BUDGET_CHARS", "summarize_tool_result"]
+__all__ = [
+    "INLINE_BUDGET_CHARS",
+    "compact_tool_result_for_model",
+    "summarize_tool_result",
+]

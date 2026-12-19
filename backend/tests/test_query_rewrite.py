@@ -11,6 +11,7 @@ import pytest
 
 from app.domain.query_rewrite import (
     ConversationContext,
+    focus_question,
     is_smalltalk,
     needs_compound_agent,
     rewrite_retrieval_query,
@@ -119,3 +120,14 @@ def test_rewrite_is_deterministic_and_length_capped() -> None:
 
 def test_empty_question_is_returned_unchanged() -> None:
     assert rewrite_retrieval_query("   ", _context()).reason == "empty"
+
+
+def test_focus_question_extracts_tail_after_long_background() -> None:
+    long_question = "无关背景。" * 40 + "问题：我名下标题含“草稿A”的采购申请金额是多少元？"
+    assert "草稿A" in focus_question(long_question)
+    assert "无关背景" not in focus_question(long_question)
+
+
+def test_focus_question_keeps_short_question_unchanged() -> None:
+    question = "制度里采购金额超过多少钱必须公开招标？"
+    assert focus_question(question) == question

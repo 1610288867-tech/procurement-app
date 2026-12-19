@@ -165,12 +165,29 @@ def decide_grounding(
 
 def exact_policy_answer(question: str, sources: list[Source]) -> str | None:
     """主题与原文都明确时直接摘录，不让低相似度阈值吞掉真实条款。"""
-    if "公开招标" not in question:
+    asks_public_tender = "公开招标" in question
+    asks_threshold_method = (
+        ("采购方式" in question or "招标方式" in question)
+        and "十万元" in question
+        and "超过" in question
+    )
+    if not (asks_public_tender or asks_threshold_method):
         return None
-    matches = [source for source in sources if "公开招标" in source.content]
+    matches = [
+        source
+        for source in sources
+        if "公开招标" in source.content
+        and (not asks_threshold_method or "十万元" in source.content)
+    ]
     if not matches:
         return None
-    return "\n".join(f"[{source.number}] {source.content}" for source in matches)
+    excerpts: list[str] = []
+    for source in matches:
+        lines = [line.strip() for line in source.content.splitlines() if line.strip()]
+        hits = [line for line in lines if "公开招标" in line]
+        text = "\n".join(hits) if hits else source.content
+        excerpts.append(f"[{source.number}] {text}")
+    return "\n".join(excerpts)
 
 
 def has_confident_grounding(

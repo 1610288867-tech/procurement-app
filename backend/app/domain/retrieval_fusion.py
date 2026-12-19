@@ -66,6 +66,36 @@ def has_lexical_signal(text: str) -> bool:
     return len(normalize_query(text)) >= MIN_QUERY_CHARS
 
 
+_WORD_CHARS = re.compile(r"[0-9a-z\u4e00-\u9fff]+")
+
+
+def char_bigrams(text: str) -> set[str]:
+    """提取汉字/字母数字的连续二元组，供不依赖数据库 locale 的词面覆盖度使用。"""
+    normalized = normalize_query(text).lower()
+    grams: set[str] = set()
+    for token in _WORD_CHARS.findall(normalized):
+        if len(token) == 1:
+            grams.add(token)
+        for index in range(len(token) - 1):
+            grams.add(token[index : index + 2])
+    return grams
+
+
+def lexical_coverage(query: str, content: str) -> float:
+    """查询二元组在候选正文中的覆盖率（0–1）。
+
+    部分 PostgreSQL 的 pg_trgm 对中文返回空 trigram，SQL 词面通道会静默失效；
+    这里用应用层二元组覆盖补充中文精确术语信号，不改变余弦阈值语义。
+    """
+    query_grams = char_bigrams(query)
+    if not query_grams:
+        return 0.0
+    content_grams = char_bigrams(content)
+    if not content_grams:
+        return 0.0
+    return len(query_grams & content_grams) / len(query_grams)
+
+
 def reciprocal_rank_fusion(
     rankings: Sequence[Sequence[str]],
     *,

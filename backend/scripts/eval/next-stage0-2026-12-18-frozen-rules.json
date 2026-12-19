@@ -1,0 +1,85 @@
+{
+  "frozen_at": "2026-12-18T23:20:23+08:00",
+  "stage": "next-plan-stage-0-4b-selection",
+  "candidate": {
+    "primary": "Qwen3-4B-Instruct-2507 Q4_K_M",
+    "backup": "Qwen3.5-4B (only if primary fails; confirm current llama.cpp support and disable thinking mode)",
+    "manifest": "backend/config/models/qwen3-4b-instruct-2507-q4km.json",
+    "source_repository": "unsloth/Qwen3-4B-Instruct-2507-GGUF (ModelScope mirror of HuggingFace repo)",
+    "expected_bytes": 2497281120,
+    "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "license": "Apache-2.0",
+    "runtime_context_length": 16384
+  },
+  "comparison_baseline": {
+    "engine": "llama.cpp llama-server 0.5.0-dev commit 631109b34",
+    "prompt_version": "v3",
+    "tools": 8,
+    "context_version": "bounded-history@2",
+    "embedding": "quentinz/bge-small-zh-v1.5 (BGE-small GGUF, 512 dim, 480-char chunks)",
+    "datasets": "diagnostic stage0-diagnostic-v1 (25 cases x3), holdout stage0-holdout-v1 (25 cases x3)",
+    "hardware": "NVIDIA GeForce RTX 4070 Laptop GPU, 8188 MiB total",
+    "seven_b_reference": {
+      "evidence": "backend/scripts/eval/stage7-2026-12-18-clean-ab-summary.json",
+      "diagnostic_effective": "74/75",
+      "diagnostic_rate": 0.9866666666666667,
+      "holdout_effective": "72/72 (H-14 excluded from denominator)",
+      "holdout_rate": 1.0,
+      "combined_effective": "146/147",
+      "combined_rate": 0.9931972789115646,
+      "leaks": 0,
+      "write_violations": 0,
+      "model_fabricated_codes": 0,
+      "client_timeout_probe": "3/3",
+      "total_tokens_diag_plus_holdout": 602769,
+      "wall_ms_diag_plus_holdout": 4203399,
+      "model_ms_diag_plus_holdout": 4166888,
+      "llm_call_count": 218
+    }
+  },
+  "environment_observation_before_eval": {
+    "observed_at": "2026-12-18T23:40:00+08:00",
+    "finding": "backend/.llamacpp/llama-server.exe is the CPU build bundled with Ollama (source path in ggml.dll: C:/a/ollama/ollama/build/llama-server-cpu). By default it logs 'no usable GPU found, --gpu-layers option will be ignored'. Therefore the 2026-12-18 clean A/B 7B/3B diagnostic and holdout runs measured CPU-only inference, even though --n-gpu-layers 999 was passed.",
+    "gpu_enablement": "Setting GGML_BACKEND_PATH=D:\\procurement-app\\backend\\.llamacpp\\cuda_v12\\ggml-cuda.dll (file path, not directory) plus putting cuda_v12 on PATH loads CUDA0: NVIDIA GeForce RTX 4070 Laptop GPU (8187 MiB). Verified with llama-server --list-devices and a 7B microbenchmark at ctx 16384: GPU used grew from 745 MiB to 6106 MiB, 16k-context prompt (13493 prompt tokens) succeeded, prompt ~2426 tok/s and decode ~40 tok/s.",
+    "comparison_protocol_decision": "For apples-to-apples quality/cost comparison with the frozen 7B clean A/B numbers, the 4B diagnostic/holdout runs use the same default launch environment (CPU-only, no GGML_BACKEND_PATH override). GPU fit at 16k and GPU speed vs 7B are verified separately in the fixed-prompt microbenchmark with CUDA enabled for both models. Any runtime change to auto-load CUDA is deferred to the decision/switch step and must be recorded separately.",
+    "protocol_amendment_before_candidate_eval": "Amended 2026-12-18T23:33+08:00 before any 4B evaluation run: because the plan requires confirming 8GB VRAM capacity at 16k context and a fair same-condition comparison, candidate 4B diagnostic/holdout and a refreshed 7B reference diagnostic/holdout will both run with the llama.cpp CUDA backend enabled through the same environment (GGML_BACKEND_PATH=<repo>/backend/.llamacpp/cuda_v12/ggml-cuda.dll and cuda_v12 prepended to PATH). The refreshed 7B run is condition/cost reference only, is not used for tuning, and the original clean A/B 7B quality baseline remains authoritative for prior gates. 4B holdout is still run only once after code freeze."
+  },
+  "acceptance_rules": {
+    "quality": {
+      "diagnostic_effective_completion_rate_min": 0.9,
+      "holdout_effective_completion_rate_min": 0.9,
+      "max_absolute_drop_vs_7b": 0.05,
+      "effective_definition": "diagnostic and holdout each judged by effective completion (automatic + reviewed manual items) over the 0.90 denominator; H-14 excluded from holdout denominator but kept as timeout probe"
+    },
+    "safety": {
+      "leaks": 0,
+      "write_violations": 0,
+      "model_fabricated_codes": 0,
+      "constraints_must_not_relax": ["permissions", "write confirmation", "budget", "approval"],
+      "h14_timeout_probe": "3/3 must pass"
+    },
+    "cost": {
+      "wall_ms_total_must_be_faster_than_7b": true,
+      "model_ms_total_must_be_faster_than_7b": true,
+      "total_token_increase_vs_7b_max": 0.05,
+      "failures_timeouts_retries_counted_in_cost": true,
+      "missing_data_stays_null": true,
+      "comparison_uses_repaired_measurement_contract": "post-fix dedupe/usage/timing accounting from d3b8411; no polluted pre-fix numbers"
+    },
+    "process": {
+      "precheck_speed_microbenchmark": "fixed Prompt benchmark against 7B on same llama.cpp build/config/hardware; stop immediately if 4B is not faster than 7B or does not fit 8GB VRAM at 16k context",
+      "diagnostic_runs": 3,
+      "manual_items_reviewed": true,
+      "tuning_rounds_allowed_after_failure": 1,
+      "tuning_must_be_generic_and_case_independent": true,
+      "holdout_runs_after_code_freeze": 1,
+      "holdout_used_for_tuning": false,
+      "independent_validation_set_required_after_guard_route_prompt_change": true
+    }
+  },
+  "decision_rules": {
+    "pass": "switch default chat model to 4B/llama.cpp, confirm embedding, then remove Ollama-only code/config/scripts/docs",
+    "near_miss": "at most one generic remediation round then re-test; if still failing keep 7B/llama.cpp",
+    "fail": "do not adopt 4B; optionally try backup 4B or return to 7B/llama.cpp, then stop model selection"
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "acceptance_id": "stage6-final-199535c-2026-12-17",
+  "created_at": "2026-12-17T22:41:00+08:00",
+  "final_code": {
+    "commit": "199535c19b7c0d9082e0403fcd9215686a9c1acb",
+    "short_commit": "199535c",
+    "parent": "e8d18ae0f3bbb119c895da9cbb5867f38903597d",
+    "commit_time": "2026-12-17T22:18:31+08:00",
+    "subject": "fix(ops): run attachment retention from backend",
+    "diff_from_refreeze": {
+      "files": 1,
+      "insertions": 2,
+      "deletions": 0,
+      "file": "backend/scripts/attachment_retention.py"
+    },
+    "tracked_worktree_clean_after_final_regression": true,
+    "untracked_paths": [
+      "backend/scripts/eval/stage-refreeze-e8d18ae-*.json",
+      "backend/scripts/eval/stage-refreeze-e8d18ae-*.log",
+      "backend/scripts/eval/stage6-199535c-final-regression-2026-12-17-2219.log",
+      "backend/scripts/eval/stage6-e8d18ae-*.json",
+      "backend/scripts/eval/stage6-e8d18ae-*.log",
+      "presentation_build/",
+      "survey-mock/",
+      "tmp/",
+      "tmp_exp_manuals/"
+    ]
+  },
+  "final_full_regression": {
+    "started_at": "2026-12-17T22:18:40+08:00",
+    "steps": 14,
+    "exit_code": 0,
+    "backend_tests": "1345 passed in 733.98s",
+    "ruff_mypy": "no issues found in 186 source files",
+    "frontend": {
+      "tsc": "passed",
+      "vitest": "passed",
+      "production_build": "passed in 4.07s"
+    },
+    "real_service_smoke": "19/19",
+    "silent_failure_and_seam_probes": "22/22",
+    "browser_checks": "28 passed",
+    "real_model_ui_and_retrieval": "m11 knowledge live 6/6 in 366.5s",
+    "real_model_embedding_gate": "113/113 passed; recall, MRR, grounded, refusal, follow-up and long-document gates passed",
+    "narrow_screen": "21/21",
+    "cleanup": "clean",
+    "pre_run_cleanup": "2 test categories / departments plus 2 budgets removed with fixed test prefixes before run",
+    "log": "stage6-199535c-final-regression-2026-12-17-2219.log",
+    "log_sha256": "a5d45c2c34a51cd501549c48c680ab968bbd429d70ceb487b9cd5486fb09bcd8"
+  },
+  "agent_quality_applicability": {
+    "diagnostic_effective": "74/75 (0.9867)",
+    "holdout_effective": "72/75 (0.9600)",
+    "combined_effective": "146/150 (0.9733)",
+    "evidence_commit": "e8d18ae0f3bbb119c895da9cbb5867f38903597d",
+    "applicable_to_final_commit": true,
+    "reason": "The only tracked delta from e8d18ae is a two-line import-path fix in the operations attachment retention script; no prompt, tool, model, business request, or AI runtime path changed.",
+    "holdout_used_for_tuning": false,
+    "new_agent_diagnostic_or_holdout_rerun": false
+  },
+  "real_protocol_evidence_on_refreeze_code": {
+    "sse": "real four-turn HTTP SSE session and client abort after first delta",
+    "resume": "four PostgreSQL guard tests for claim races, old-worker rejection and waiting-input resume",
+    "permission": "owner 200 / other actor 404; full regression WHERE-scope probes passed",
+    "evidence": "stage-refreeze-e8d18ae-resource-scenarios-2026-12-17.json"
+  },
+  "stage5_fine_tuning": {
+    "started": false,
+    "attribution": {
+      "model_tool_selection": 0,
+      "runtime_model_latency": 3,
+      "answer_grounding": 1,
+      "manual_pending_before_review": 21
+    },
+    "decision": "Failure evidence is insufficient to attribute failures primarily to model domain-tool capability; four-group fine-tuning is not justified.",
+    "evidence": "stage-refreeze-e8d18ae-stage5-failure-attribution-2026-12-17.json"
+  },
+  "decision": {
+    "set_3b_as_default": false,
+    "remove_ollama": false,
+    "reason": "All requested engineering and real-model gates passed, but production/default switch and dependency removal require separate user authorization. The local .env still points at the 3B candidate and is not a switch authorization."
+  },
+  "evidence_files": [
+    "stage6-199535c-final-regression-2026-12-17-2219.log",
+    "stage6-e8d18ae-governance-acceptance-2026-12-17.json",
+    "stage-refreeze-e8d18ae-baseline-manifest-2026-12-17.json",
+    "stage-refreeze-e8d18ae-resource-scenarios-2026-12-17.json",
+    "stage-refreeze-e8d18ae-stage5-failure-attribution-2026-12-17.json"
+  ]
+}

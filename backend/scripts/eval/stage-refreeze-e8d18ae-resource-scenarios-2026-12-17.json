@@ -1,0 +1,167 @@
+{
+  "baseline_id": "stage-refreeze-e8d18ae-2026-12-17",
+  "created_at": "2026-12-17T22:12:00+08:00",
+  "cost_table_complete": false,
+  "null_policy": "Missing measurements remain null and are not treated as zero.",
+  "cold_start_probe": {
+    "created_at": "2026-12-17T22:00:28.841945+08:00",
+    "created_at_epoch": 1797516028.841945,
+    "scope": "isolated chat llama-server on port 18081; existing 8081/8082 instances untouched",
+    "model": "backend/.llamacpp/models/qwen2.5-3b-instruct-q4_k_m.gguf",
+    "context_length": 16384,
+    "gpu_layers": 999,
+    "startup_ms": 2225.8,
+    "memory_after_load": {
+      "working_set_bytes": 3922661376,
+      "private_commit_bytes": 2176995328
+    },
+    "first_token_ms": 1831.5,
+    "completion_chars": 41,
+    "usage": null,
+    "error": null
+  },
+  "long_session_probe": {
+    "created_at": "2026-12-17T22:05:25.226804+08:00",
+    "created_at_epoch": 1797516325.2268038,
+    "script": "tmp/refreeze_long_session_probe.py",
+    "script_sha256": "6f5189514b10b603bb7c0e720959a2a0112d4ce54a1f361a7f18c029526f6ae7",
+    "session_id": "21055f4c-8a46-46ef-b08b-746ff7cd38de",
+    "turn_count": 4,
+    "turn_token_totals": {
+      "input_tokens": 11292,
+      "output_tokens": 1602,
+      "total_tokens": 12894
+    },
+    "turn_wall_ms_total": 195693.2,
+    "model_ms_per_turn": null,
+    "first_token_ms_per_turn": null,
+    "before": {
+      "at": "2026-12-17T22:02:07.301852+08:00",
+      "api_process_resident_memory_bytes": 186040320,
+      "database_query_count": 5978,
+      "database_slow_query_count": 7,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 6
+      },
+      "llama_processes": [
+        {
+          "role": "chat",
+          "pid": 2608,
+          "working_set_bytes": 3631980544,
+          "private_bytes": 2356928512
+        },
+        {
+          "role": "embedding",
+          "pid": 28664,
+          "working_set_bytes": 54956032,
+          "private_bytes": 83410944
+        }
+      ],
+      "gpu_total_used_mib": 1369,
+      "gpu_memory_by_pid": null,
+      "gpu_memory_by_pid_reason": "nvidia-smi compute-apps did not expose used_memory for llama.cpp PIDs on driver 555.99"
+    },
+    "after": {
+      "at": "2026-12-17T22:05:24.742101+08:00",
+      "api_process_resident_memory_bytes": 186040320,
+      "database_query_count": 6070,
+      "database_slow_query_count": 7,
+      "database_connections": {
+        "<background>": 6,
+        "procurement": 6
+      },
+      "llama_processes": [
+        {
+          "role": "chat",
+          "pid": 2608,
+          "working_set_bytes": 3885621248,
+          "private_bytes": 2483019776
+        },
+        {
+          "role": "embedding",
+          "pid": 28664,
+          "working_set_bytes": 54722560,
+          "private_bytes": 83566592
+        }
+      ],
+      "gpu_total_used_mib": 1355,
+      "gpu_memory_by_pid": null
+    },
+    "delta": {
+      "api_process_resident_memory_bytes": 0,
+      "database_query_count": 92,
+      "database_slow_query_count": 0,
+      "gpu_total_used_mib": -14,
+      "database_connections": "stable at procurement=6/background=6",
+      "chat_process_working_set_bytes": 253640704,
+      "chat_process_private_bytes": 126091264,
+      "embedding_process_working_set_bytes": -233472,
+      "embedding_process_private_bytes": 155648
+    },
+    "turns_ok": true,
+    "note": "This is a controlled four-turn real SSE session, not a replacement for frozen diagnostic/holdout quality evidence."
+  },
+  "real_sse_stop_probe": {
+    "created_at": "2026-12-17T22:09:24.625919+08:00",
+    "created_at_epoch": 1797516564.6259186,
+    "script": "tmp/refreeze_sse_stop_permission_probe.py",
+    "endpoint": "POST /api/v1/chat/stream",
+    "session_id": "21055f4c-8a46-46ef-b08b-746ff7cd38de",
+    "status": 200,
+    "events_before_client_close": 4,
+    "first_delta_head": "查询到 12 张采购申请：",
+    "aborted_after_first_delta": true,
+    "done_seen_before_close": false,
+    "wall_ms": 78646.8,
+    "passed": true
+  },
+  "session_permission_probe": {
+    "created_at": "2026-12-17T22:09:24.625919+08:00",
+    "owner_username": "demo-requester",
+    "owner_get_messages_status": 200,
+    "other_username": "demo-manager",
+    "other_get_messages_status": 404,
+    "passed": true
+  },
+  "resume_guard_tests": {
+    "created_at": "2026-12-17T22:07:00+08:00",
+    "command": "python -m pytest -m \"\" -q four resume/old-worker guard node ids",
+    "exit_code": 0,
+    "result": "4 passed in 1.43s",
+    "log": "stage-refreeze-e8d18ae-resume-guards-integration-2026-12-17.log",
+    "scope": "current tracked code; real PostgreSQL integration markers included",
+    "note": "No durable interrupted production run was manufactured; these are the repository's current resume concurrency and stale-writer guards."
+  },
+  "current_resource_snapshot": {
+    "sampled_at": "2026-12-17T22:12:00+08:00",
+    "api_process_resident_memory_bytes": 186040320,
+    "database_container_memory": "93.27 MiB / 1 GiB",
+    "database_container_memory_bytes": null,
+    "worker_running": false,
+    "worker_memory_bytes": null,
+    "llama_chat_process": {
+      "pid": 2608,
+      "working_set_bytes": 3887902720,
+      "private_bytes": 2484994048
+    },
+    "llama_embedding_process": {
+      "pid": 28664,
+      "working_set_bytes": 54796288,
+      "private_bytes": 83603456
+    },
+    "database_query_count_since_api_start": 6105,
+    "database_slow_query_count_since_api_start": 7,
+    "gpu_total_used_mib": 1354,
+    "gpu_total_memory_mib": 8188,
+    "gpu_memory_by_pid": null
+  },
+  "missing_or_null_cost_fields": [
+    "per-task database query count in frozen 4B diagnostic/holdout",
+    "model_ms_per_turn in controlled long-session SSE response payload",
+    "first_token_ms_per_turn in controlled long-session SSE response payload",
+    "cold-start stream usage",
+    "worker memory because no worker process was running",
+    "per-process GPU memory because the driver did not expose it"
+  ]
+}

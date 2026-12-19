@@ -1,7 +1,7 @@
 # PROJECT_INDEX · 项目定位与任务路由
 
 > 回答“这项事实或改动该去哪里”，不复制专题正文。
-> 最后核实：2026-12-08
+> 最后核实：2026-12-19
 
 ## 一、项目定位
 
@@ -46,6 +46,8 @@
 | 接口清单与认证摘要 | [docs/api/README.md](docs/api/README.md)；实际契约可由 OpenAPI 复核 |
 | 契约生成、漂移门禁与关键接口样例 | [docs/api/契约样例.md](docs/api/契约样例.md)；命令在 RUNBOOK 2.6 |
 | AI 评测方法、门禁与指标 | [docs/AI-评测baseline.md](docs/AI-评测baseline.md) |
+| 复杂 Agent 场景压测与极限报告 | [docs/AI-Agent极限报告.md](docs/AI-Agent极限报告.md) |
+| 阶段 2 Agent 优化卡与 A/B 结果 | [docs/AI-Agent阶段2优化.md](docs/AI-Agent阶段2优化.md) |
 | 真实业务场景验收与坏例闭环 | [docs/验收/2026-12-12-真实业务验收.md](docs/验收/2026-12-12-真实业务验收.md) |
 | AI 与既有工作的关系 | [docs/ai/先例与定位.md](docs/ai/先例与定位.md) |
 | 按岗位准备面试与简历 | [docs/interview/面试与简历.md](docs/interview/面试与简历.md)；完整题库和旧 JD 分析在 history |

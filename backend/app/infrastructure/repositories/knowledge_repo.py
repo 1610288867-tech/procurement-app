@@ -390,6 +390,7 @@ class KnowledgeRepository:
         now: datetime | None = None,
         source_key_prefix: str | None = None,
         candidate_multiplier: int = CANDIDATE_MULTIPLIER,
+        positive_lexical_only: bool = False,
     ) -> tuple[
         list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]],
         list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]],
@@ -429,6 +430,7 @@ class KnowledgeRepository:
             embedding_model=embedding_model,
             now=now,
             source_key_prefix=source_key_prefix,
+            positive_only=positive_lexical_only,
         )
         return dense, lexical
 
@@ -441,6 +443,7 @@ class KnowledgeRepository:
         embedding_model: str | None = None,
         now: datetime | None = None,
         source_key_prefix: str | None = None,
+        positive_only: bool = False,
     ) -> list[tuple[KnowledgeChunkRecord, KnowledgeDocRecord, float]]:
         """词面通道：按 `pg_trgm` 的 `similarity()` 排序，返回 `(片段, 文档, 余弦)`。
 
@@ -466,6 +469,8 @@ class KnowledgeRepository:
             .order_by(similarity.desc())
             .limit(max(1, top_k))
         )
+        if positive_only:
+            statement = statement.where(similarity > 0)
         if embedding_model is not None:
             statement = statement.where(KnowledgeDocRecord.embedding_model == embedding_model)
 
@@ -626,6 +631,27 @@ class KnowledgeRepository:
             select(ChatMessageRecord)
             .where(ChatMessageRecord.session_id == session_id)
             .order_by(ChatMessageRecord.seq)
+        )
+        return list((await self.session.scalars(statement)).all())
+
+    async def memory_user_messages(
+        self,
+        session_id: uuid.UUID,
+        *,
+        before_seq: int,
+        limit: int = 50,
+    ) -> list[ChatMessageRecord]:
+        """取当前序号之前的用户消息，供会话级长期记忆提示（不进入稳定前缀）。"""
+        bounded = max(1, min(limit, 100))
+        statement = (
+            select(ChatMessageRecord)
+            .where(
+                ChatMessageRecord.session_id == session_id,
+                ChatMessageRecord.role == ROLE_USER,
+                ChatMessageRecord.seq < before_seq,
+            )
+            .order_by(ChatMessageRecord.seq.desc())
+            .limit(bounded)
         )
         return list((await self.session.scalars(statement)).all())
 

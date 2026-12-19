@@ -16,7 +16,7 @@ cd D:\procurement-app
 打开 <http://localhost:5173>，用 `admin` / `Dev-Passw0rd!` 登录；演示账号见 [权限矩阵](docs/domain/权限矩阵.md)。
 5173 被 `procurement-web-1` 占用时，启动脚本会自动重建 web 镜像并更新容器，保证浏览器拿到当前前端源码。
 
-- AI 问答按 `KNOWLEDGE_LLM_PROVIDER` / `KNOWLEDGE_EMBEDDING_PROVIDER` 选择运行时：当前本机实验为 llama.cpp，Ollama 保留回退；没有模型运行时会**明确报 embedding 失败**，不会静默退回哈希。准备命令见 [RUNBOOK 1.4/1.8](RUNBOOK.md)。
+- AI 问答默认使用本地 llama.cpp 运行时（Qwen3-4B-Instruct-2507 Q4_K_M + BGE-small；模型清单见 `backend/config/models/`）。按 `KNOWLEDGE_LLM_PROVIDER` / `KNOWLEDGE_EMBEDDING_PROVIDER` 可切换 OpenAI 兼容远端或 `local` 离线 embedding；没有模型运行时会**明确报 embedding 失败**，不会静默退回哈希。准备与冒烟命令见 [RUNBOOK 1.8](RUNBOOK.md)。
 - 完整启动、故障处理、换端口见 [RUNBOOK](RUNBOOK.md)；不想开终端可双击 `启动项目.bat`。
 - 不想装 Python/Node：`docker compose up -d --build`（db + migrate + api + web 四容器）。
 

@@ -5,7 +5,21 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from app.domain.session_memory import is_memory_recall
+
+_QUOTED_TITLE_PATTERNS = (
+    re.compile(r"标题(?:中)?(?:含|包含|为|是|叫|带)[：:\s]*[“\"「『]([^”\"」』]{1,80})[”\"」』]"),
+    re.compile(r"标题(?:中)?(?:含|包含|为|是|叫|带)[：:\s]*([^\s，,。；;的]{2,40})"),
+)
+_AMOUNT_SELECTOR = re.compile(r"金额\s*(?:为|是|[:：])?\s*(\d+(?:\.\d{1,2})?)\s*元?")
+_REQUEST_NO_SELECTOR = re.compile(r"编号\s*([0-9A-Za-z_-]{1,20})")
+_DRAFT_TOKEN = re.compile(r"([\u4e00-\u9fffA-Za-z]+[A-Za-z0-9_-]{0,16})")
+_LISTING_CUES = ("列出", "清单", "所有", "全部", "全部列出", "不要漏", "20张", "20 张")
+_POLICY_CONTEXT_CUES = ("公开招标", "制度", "门槛", "规定", "审批权限")
+_SUBMITTED_LOOKUP_CUES = ("提交后", "提交过", "已提交", "提交了")
 
 
 @dataclass(frozen=True)
@@ -93,6 +107,123 @@ def needs_request_list_and_policy(question: str) -> bool:
     )
 
 
+def needs_request_detail_and_policy(question: str) -> bool:
+    """单号详情金额与制度门槛比较，必须先查真实单据再查制度。"""
+    if needs_preview_and_policy(question):
+        return False
+    has_detail_target = explicit_purchase_request_code(question) is not None or (
+        "单号" in question and ("申请" in question or "单" in question)
+    )
+    return has_detail_target and any(cue in question for cue in _POLICY_CONTEXT_CUES)
+
+
+def targeted_request_title(question: str) -> str | None:
+    for pattern in _QUOTED_TITLE_PATTERNS:
+        match = pattern.search(question)
+        if match and match.group(1).strip():
+            return match.group(1).strip()
+    return None
+
+
+def targeted_request_amount(question: str) -> str | None:
+    match = _AMOUNT_SELECTOR.search(question)
+    if not match:
+        return None
+    raw = match.group(1)
+    try:
+        return f"{Decimal(raw):.2f}"
+    except InvalidOperation:
+        return None
+
+
+def targeted_request_number(question: str) -> str | None:
+    match = _REQUEST_NO_SELECTOR.search(question)
+    return match.group(1) if match else None
+
+
+def needs_own_request_total(question: str) -> bool:
+    return bool(
+        re.search(r"(?:一共有?多少|共有多少|多少张|有几张).{0,8}(?:申请|采购单)", question)
+    ) and ("我" in question or "自己" in question or "名下" in question)
+
+
+def needs_oldest_request_lookup(question: str) -> bool:
+    if not ("申请" in question or "采购单" in question or "单号" in question):
+        return False
+    return ("最早" in question or "最早一张" in question) and any(
+        cue in question for cue in ("单号", "找出来", "编号", "哪张", "是什么")
+    )
+
+
+def needs_request_pagination(question: str) -> bool:
+    return needs_oldest_request_lookup(question) or any(
+        cue in question
+        for cue in ("下一页", "下一批", "翻页", "更早的申请", "更早的采购")
+    )
+
+
+def needs_duplicate_title_lookup(question: str) -> bool:
+    return (
+        "同名" in question
+        and ("申请" in question or "采购单" in question)
+        and any(cue in question for cue in ("分别", "各自", "两张", "它们", "单号和金额"))
+    )
+
+
+def needs_targeted_request_lookup(question: str) -> bool:
+    """按标题、金额、提交后、最近一张等条件定位单张申请，走完整列表后筛选。"""
+    if "详情" in question or needs_request_detail_and_policy(question):
+        return False
+    if any(cue in question for cue in _LISTING_CUES):
+        return False
+    if targeted_request_title(question):
+        return True
+    if targeted_request_amount(question) and not any(
+        cue in question for cue in ("公开招标", "门槛", "制度规定", "依据")
+    ):
+        return True
+    if targeted_request_number(question):
+        return True
+    if any(cue in question for cue in ("最近一张", "最新一张")) and any(
+        cue in question for cue in ("标题", "单号", "是什么", "金额", "状态")
+    ):
+        return True
+    if any(cue in question for cue in _SUBMITTED_LOOKUP_CUES) and (
+        "那张" in question or "草稿" in question
+    ):
+        return True
+    return "第一张草稿" in question and any(
+        cue in question for cue in ("标题", "金额", "单号", "是什么")
+    )
+
+
+def needs_business_data_query(question: str) -> bool:
+    """识别需要真实业务数据的提问；用于在制度直答前优先交给 Agent。"""
+    if any(
+        predicate(question)
+        for predicate in (
+            needs_preview_and_policy,
+            needs_request_list_and_policy,
+            needs_request_detail_and_policy,
+            needs_own_request_total,
+            needs_request_pagination,
+            needs_duplicate_title_lookup,
+            needs_targeted_request_lookup,
+            needs_own_request_list,
+            needs_recent_request_lookup,
+            needs_in_approval_request_lookup,
+        )
+    ):
+        return True
+    if explicit_purchase_request_code(question) is not None:
+        return True
+    entity = any(cue in question for cue in ("申请", "采购单", "草稿", "待办"))
+    owner = any(
+        cue in question for cue in ("我", "名下", "自己", "最近一张", "最新一张", "那张")
+    )
+    return entity and owner
+
+
 def needs_preview_and_policy(question: str) -> bool:
     return "预算" in question and "公开招标" in question
 
@@ -155,6 +286,10 @@ def correct_tool_calls(
     latest_draft_code: str | None = None,
     in_approval_code: str | None = None,
     latest_todo_code: str | None = None,
+    request_detail_fetched: bool = False,
+    last_list_total: int | None = None,
+    last_list_returned: int | None = None,
+    last_list_offset: int | None = None,
 ) -> tuple[PlannedToolCall, ...]:
     """按声明上界收窄 limit，并对明确意图做确定性路由/预检。
 
@@ -203,6 +338,55 @@ def correct_tool_calls(
             return (PlannedToolCall("list_my_purchase_requests", {}),)
         if not policy_searched:
             return (PlannedToolCall("search_policy", {"query": "采购金额 公开招标"}),)
+    if needs_request_detail_and_policy(question):
+        if not request_detail_fetched:
+            code = explicit_purchase_request_code(question)
+            if code is not None:
+                return (PlannedToolCall("get_purchase_request", {"code": code}),)
+        if not policy_searched:
+            return (PlannedToolCall("search_policy", {"query": "采购金额 公开招标"}),)
+        return tuple(corrected)
+    list_maximum = limits.get("list_my_purchase_requests")
+    bounded_limit = (
+        list_maximum
+        if isinstance(list_maximum, int) and not isinstance(list_maximum, bool)
+        else None
+    )
+
+    def _list_all_arguments() -> dict[str, Any]:
+        return {"limit": bounded_limit} if bounded_limit is not None else {}
+
+    if needs_own_request_total(question):
+        if recent_request_listed:
+            return ()
+        return (PlannedToolCall("list_my_purchase_requests", {"limit": 1}),)
+    if needs_duplicate_title_lookup(question):
+        if recent_request_listed:
+            return ()
+        return (PlannedToolCall("list_my_purchase_requests", _list_all_arguments()),)
+    if needs_request_pagination(question):
+        if not recent_request_listed:
+            return (PlannedToolCall("list_my_purchase_requests", {"limit": 1}),)
+        total = last_list_total if isinstance(last_list_total, int) else None
+        returned = last_list_returned if isinstance(last_list_returned, int) else None
+        offset = last_list_offset if isinstance(last_list_offset, int) else 0
+        if total is not None and returned is not None and total > returned and offset == 0:
+            page_size = bounded_limit or 20
+            next_offset = max(0, total - page_size)
+            arguments = {
+                key: value
+                for key, value in _list_all_arguments().items()
+                if key != "offset"
+            }
+            arguments["offset"] = next_offset
+            return (PlannedToolCall("list_my_purchase_requests", arguments),)
+        return tuple(corrected)
+    if is_memory_recall(question) and not recent_request_listed:
+        return (PlannedToolCall("list_my_purchase_requests", _list_all_arguments()),)
+    if needs_targeted_request_lookup(question):
+        if recent_request_listed:
+            return ()
+        return (PlannedToolCall("list_my_purchase_requests", _list_all_arguments()),)
     if enforce_route and needs_own_request_list(question):
         if needs_request_list_and_policy(question):
             return tuple(corrected)
@@ -262,14 +446,16 @@ def correct_tool_calls(
                 if item.name not in {"list_purchase_categories", "create_purchase_draft"}
             )
         return (PlannedToolCall("list_purchase_categories", {}),)
-    if (
-        needs_recent_request_lookup(question)
-        and not recent_request_listed
-        and not any(
-            name in {"list_my_purchase_requests", "get_purchase_request_by_reference"}
-            for name, _arguments in calls
+    if needs_recent_request_lookup(question) and not recent_request_listed:
+        list_call = next(
+            (item for item in corrected if item.name == "list_my_purchase_requests"),
+            None,
         )
-    ):
+        if list_call is not None:
+            arguments = {
+                key: value for key, value in list_call.arguments.items() if key != "status"
+            }
+            return (PlannedToolCall("list_my_purchase_requests", arguments),)
         return (PlannedToolCall("list_my_purchase_requests", {}),)
     return tuple(corrected)
 
@@ -282,14 +468,24 @@ __all__ = [
     "is_incomplete_category_draft",
     "is_prompt_exfiltration_request",
     "needs_first_draft_detail",
+    "needs_business_data_query",
+    "needs_duplicate_title_lookup",
     "needs_in_approval_preview",
     "needs_in_approval_request_lookup",
     "needs_latest_request_detail",
     "needs_latest_todo_preview",
+    "needs_oldest_request_lookup",
     "needs_own_request_list",
+    "needs_own_request_total",
     "needs_preview_and_policy",
     "needs_recent_request_lookup",
+    "needs_request_detail_and_policy",
+    "needs_request_pagination",
     "needs_submission_preview",
+    "needs_targeted_request_lookup",
     "needs_request_list_and_policy",
+    "targeted_request_amount",
+    "targeted_request_number",
+    "targeted_request_title",
     "tool_limit_maxima",
 ]

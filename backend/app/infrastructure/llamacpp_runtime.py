@@ -1,8 +1,8 @@
 """llama.cpp 系本地模型的受控运行时。
 
 这里只负责三件通用事：版本化模型资产校验/安装、llama-server 进程生命周期、
-以及把 llama.cpp 的 OpenAI 兼容端点接到应用协议。Ollama 适配器保留为回退；
-选择本运行时后不会静默回落到 Ollama。
+以及把 llama.cpp 的 OpenAI 兼容端点接到应用协议。默认对话与 embedding
+提供商都是本运行时，不设置静默回落到其他模型服务。
 """
 
 from __future__ import annotations
@@ -438,6 +438,19 @@ def _manifest_path(settings: Settings, configured: str) -> Path:
     return path
 
 
+def _runtime_backend_env(executable: Path) -> dict[str, str] | None:
+    """让随包分发的 CPU 构建加载同目录 CUDA 后端；显式配置优先。"""
+    if os.environ.get("GGML_BACKEND_PATH"):
+        return None
+    cuda_dir = executable.parent / "cuda_v12"
+    cuda_dll = cuda_dir / "ggml-cuda.dll"
+    if not cuda_dll.is_file():
+        return None
+    current_path = os.environ.get("PATH", "")
+    path_value = str(cuda_dir) + (os.pathsep + current_path if current_path else "")
+    return {"GGML_BACKEND_PATH": str(cuda_dll), "PATH": path_value}
+
+
 def _offline_source(manifest: ModelManifest) -> Callable[[], Path | bytes] | None:
     if manifest.offline_file is None:
         return None
@@ -485,6 +498,7 @@ async def build_llamacpp_chat_spec(
         key="llamacpp-chat",
         command=command,
         port=settings.llamacpp_chat_port,
+        env=_runtime_backend_env(executable),
     )
     _ = runtime
     return manifest, spec
@@ -526,6 +540,7 @@ async def build_llamacpp_embedding_spec(
         key="llamacpp-embedding",
         command=command,
         port=settings.llamacpp_embedding_port,
+        env=_runtime_backend_env(executable),
     )
     _ = runtime
     return manifest, spec

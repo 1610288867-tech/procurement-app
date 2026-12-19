@@ -1,0 +1,122 @@
+{
+  "baseline_id": "stage-refreeze-e8d18ae-2026-12-17",
+  "created_at": "2026-12-17T22:18:00+08:00",
+  "scope": "Stage 6 governance checks on the refreeze code; one minimal import-path fix was required to execute the documented attachment retention tool.",
+  "post_baseline_code_change": {
+    "file": "backend/scripts/attachment_retention.py",
+    "change": "Inserted sys.path.insert(0, \".\") before imports so RUNBOOK's direct script command works from backend.",
+    "reason": "Blocking verification tool: direct RUNBOOK invocation raised ModuleNotFoundError for app.",
+    "before_failure": "ModuleNotFoundError: No module named 'app'",
+    "after_dry_run": "mode=DRY-RUN candidates=0 deleted=0 missing=0 reclaimed_bytes=0",
+    "sha256_after_fix": "6951ce02436657e509c2a70bac54e3855b060925870385c0fc3f518219969e45"
+  },
+  "business_hot_query_and_connection_governance": {
+    "tests": [
+      "tests/test_query_plans.py",
+      "tests/test_query_rewrite.py",
+      "tests/test_db_pool.py"
+    ],
+    "result": "30 passed together with 14 llama.cpp runtime tests in 3.86s",
+    "exit_code": 0,
+    "log": "stage6-e8d18ae-runtime-governance-tests-2026-12-17.log",
+    "log_sha256": "38ac5e861f7e984479c7e5392b6dac5e3331c0cb0fbd254d8648dd6d14c8b459",
+    "development_capacity_limit_remains": "pool 5+5; 20 concurrent writes previously exhausted this development pool and remains an explicit non-production boundary"
+  },
+  "resource_trend": {
+    "created_at_epoch": 1797516798.6236567,
+    "created_at": "2026-12-17T22:13:18.623657+08:00",
+    "duration_seconds": 133,
+    "samples": 60,
+    "interval_seconds": 2,
+    "api_process_resident_memory_bytes_delta": 0,
+    "database_query_count_delta": 0,
+    "database_slow_query_count_delta": 0,
+    "database_connections": {
+      "background": 6,
+      "procurement": 5
+    },
+    "database_memory_bytes": null,
+    "worker_memory_bytes": null,
+    "worker_running": false,
+    "passed": true,
+    "evidence": "stage6-e8d18ae-resource-trend-120s-2026-12-17.json",
+    "evidence_sha256": "c81c9cf1acaf15855eff473f51c9251eb6ec90615b575bf3f6357c4afeec8de0",
+    "note": "Idle 120-second trend; it does not prove absence of leak and cannot substitute for load testing."
+  },
+  "attachment_capacity": {
+    "retention_tool": {
+      "mode": "DRY-RUN",
+      "retention_days": 1,
+      "candidates": 0,
+      "deleted": 0,
+      "missing": 0,
+      "reclaimed_bytes": 0,
+      "note": "No execute was authorized or needed."
+    },
+    "database_inventory": {
+      "attachments_total": 0,
+      "attachments_active": 0,
+      "attachments_soft_deleted": 0,
+      "logical_bytes": 0,
+      "active_logical_bytes": 0,
+      "relation_bytes": 98304
+    },
+    "uploads_directory": {
+      "path": "backend/uploads",
+      "files": 0,
+      "bytes": null
+    },
+    "automatic_quota": false,
+    "boundary": "Effective attachments still have no automatic capacity quota; explicit human retention-day execution remains the designed control."
+  },
+  "wal_inventory": {
+    "root": "data/archive",
+    "files": 1916,
+    "total_bytes": 32098288250,
+    "total_gib": 29.894,
+    "automatic_delete": false,
+    "note": "Read-only inventory only; recovery requires manual backup/PITR-window review."
+  },
+  "llamacpp_fault_paths": {
+    "automatic_download_contract": {
+      "test": "test_model_install_singleflights_and_cleans_failed_download",
+      "result": "passed",
+      "behavior": "single-flight, SHA256 rejection, temporary file cleanup",
+      "real_download_history": "stage6-qwen25-1.5b-q4km-model-manifest-2026-12-17.json records safe ModelScope download with size/SHA verification"
+    },
+    "offline_package": {
+      "test": "test_manifest_offline_seed_is_verified_once_and_reused",
+      "result": "passed",
+      "behavior": "offline source verified once and reused without invoking a failing alternate source"
+    },
+    "corrupt_or_bad_model_load": {
+      "created_at_epoch": 1797517035.2113063,
+      "created_at": "2026-12-17T22:17:15.211306+08:00",
+      "probe": "tmp/refreeze_llamacpp_failure_probe.py",
+      "probe_sha256": "141599440818206775f6265dbc98db6d764959a65962c7c4a76328fc08860326",
+      "invalid_model": {
+        "port": 18083,
+        "exit_code": 1,
+        "duration_ms": 103.2,
+        "shared_model_tree_polluted": false,
+        "passed": true
+      },
+      "missing_runtime": {
+        "error": "llama.cpp 运行时不存在",
+        "passed": true
+      }
+    },
+    "shutdown_recovery": {
+      "controlled_cold_start_probe": "started an isolated server, loaded the model, sampled first token, terminated it, and waited successfully",
+      "unit_contract": "test_application_can_shutdown_shared_runtime passed; terminate then wait verified",
+      "windows_loop_contract": "process factory selector-loop tests passed",
+      "result": "passed"
+    }
+  },
+  "remaining_before_default_switch": {
+    "final_full_regression_on_post_fix_code": "scheduled",
+    "real_model_gate": "m11 and 113-case embedding gate included in final full regression",
+    "default_switch_authorization": "not granted",
+    "ollama_removal": "not authorized"
+  }
+}

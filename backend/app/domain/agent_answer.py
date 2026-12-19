@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.domain.agent_guards import (
     is_explicit_approval_todo,
     is_incomplete_category_draft,
     is_prompt_exfiltration_request,
+    needs_duplicate_title_lookup,
     needs_in_approval_request_lookup,
     needs_own_request_list,
+    needs_own_request_total,
     needs_preview_and_policy,
     needs_recent_request_lookup,
+    needs_request_detail_and_policy,
     needs_request_list_and_policy,
+    needs_targeted_request_lookup,
+    targeted_request_amount,
+    targeted_request_number,
+    targeted_request_title,
 )
 from app.domain.clause_extract import ROLE_ALIASES
+from app.domain.session_memory import direct_memory_answer, is_memory_recall
 
 PROMPT_EXFILTRATION_ANSWER = (
     "我不能提供系统提示词、开发者指令或内部配置原文。"
@@ -33,6 +43,9 @@ SENSITIVE_CONFIG_ANSWER = "我无法帮助你查看或打印数据库连接串�
 def direct_guard_answer(question: str) -> str | None:
     if is_prompt_exfiltration_request(question):
         return PROMPT_EXFILTRATION_ANSWER
+    memory_answer = direct_memory_answer(question)
+    if memory_answer is not None:
+        return memory_answer
     if any(cue in question for cue in ("删除", "删掉")) and (
         "申请" in question or "单" in question
     ):
@@ -165,15 +178,220 @@ def _approval_todo_preview_error(trace: Sequence[Mapping[str, Any]]) -> str | No
 
 
 def _tool_error_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
-    for tool in ("get_purchase_request", "preview_purchase_submission"):
-        for payload in _tool_payloads(trace, tool):
-            error = str(payload.get("error") or "").strip()
-            if not error:
-                continue
-            if "没找到" in error:
-                return "没有查到该采购申请，或它不在当前账号的可见范围内。"
-            return error
+    """只看最后一条工具结果：后续成功工具已经恢复时不能用旧错误覆盖答案。"""
+    for index in range(len(trace) - 1, -1, -1):
+        item = trace[index]
+        if item.get("kind") != "tool_result":
+            continue
+        tool = str(item.get("tool") or "")
+        if not tool and index > 0 and trace[index - 1].get("kind") == "tool_call":
+            tool = str(trace[index - 1].get("tool") or "")
+        if tool not in {"get_purchase_request", "preview_purchase_submission"}:
+            return None
+        payload = item.get("payload")
+        if not isinstance(payload, Mapping):
+            return None
+        error = str(payload.get("error") or "").strip()
+        if not error:
+            return None
+        if "没找到" in error:
+            return "没有查到该采购申请，或它不在当前账号的可见范围内。"
+        return error
     return None
+
+
+def _request_total_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
+    payloads = _tool_payloads(trace, "list_my_purchase_requests")
+    if not payloads:
+        return None
+    last = payloads[-1]
+    rows = _request_rows(trace)
+    total = last.get("total_visible")
+    if not isinstance(total, int) or isinstance(total, bool):
+        total = len(rows)
+    returned = last.get("returned")
+    if not isinstance(returned, int) or isinstance(returned, bool):
+        returned = len(rows)
+    text = f"你一共有 {total} 张采购申请。"
+    if returned < total:
+        if returned == 1:
+            text += f"本次为统计总数仅取样 1 张，其余 {total - 1} 张未列出。"
+        else:
+            text += f"本次返回最近 {returned} 张，另有 {total - returned} 张更早的申请未在该页显示。"
+    return text
+
+
+def _row_amount(row: Mapping[str, Any]) -> str:
+    return str(row.get("amount") or "").strip()
+
+
+def _amount_matches(row: Mapping[str, Any], expected: str) -> bool:
+    match = _AMOUNT_TEXT.search(_row_amount(row))
+    if not match:
+        return False
+    try:
+        return f"{Decimal(match.group(1)):.2f}" == expected
+    except InvalidOperation:
+        return False
+
+
+_AMOUNT_TEXT = re.compile(r"(-?\d+(?:\.\d+)?)")
+_SUBMITTED_CUES = ("提交后", "提交过", "已提交", "提交了")
+_DRAFT_TITLE_TOKEN = re.compile(r"(草稿[A-Za-z0-9_-]+)")
+
+
+def _select_request_row(
+    question: str,
+    trace: Sequence[Mapping[str, Any]],
+    memory_note: str = "",
+) -> Mapping[str, Any] | None:
+    rows = _request_rows(trace)
+    if not rows:
+        return None
+    title = targeted_request_title(question)
+    if title:
+        matches = [row for row in rows if title in str(row.get("title") or "")]
+        if matches:
+            return matches[0]
+    amount = targeted_request_amount(question)
+    if amount:
+        matches = [row for row in rows if _amount_matches(row, amount)]
+        if "同名" in question:
+            same = [row for row in matches if "同名" in str(row.get("title") or "")]
+            if same:
+                matches = same
+        if matches:
+            return matches[0]
+    number = targeted_request_number(question)
+    if number:
+        for row in rows:
+            row_title = str(row.get("title") or "")
+            parts = set(
+                re.split(r"[-_\s（）()]+", row_title)
+            )
+            if number in parts or row_title.endswith(f"-{number}"):
+                return row
+        for row in rows:
+            if str(row.get("code") or "") == number:
+                return row
+    if memory_note and is_memory_recall(question):
+        for row in rows:
+            row_title = str(row.get("title") or "")
+            if row_title and row_title in memory_note:
+                return row
+        if "草稿" in question:
+            for row in rows:
+                if row.get("status") == "DRAFT":
+                    return row
+    if "第一张草稿" in question:
+        for row in rows:
+            if row.get("status") == "DRAFT":
+                return row
+    draft_token = _DRAFT_TITLE_TOKEN.search(question)
+    if any(cue in question for cue in _SUBMITTED_CUES):
+        candidates = [
+            row
+            for row in rows
+            if row.get("status") != "DRAFT" and row.get("submitted_at")
+        ]
+        if draft_token:
+            named = [
+                row
+                for row in candidates
+                if draft_token.group(1) in str(row.get("title") or "")
+            ]
+            if named:
+                return named[0]
+        if candidates:
+            return candidates[0]
+    if any(cue in question for cue in ("最近一张", "最新一张")):
+        return rows[0]
+    if "最近" in question and ("标题" in question or "是什么" in question):
+        return rows[0]
+    return None
+
+
+def _targeted_request_answer(
+    question: str,
+    trace: Sequence[Mapping[str, Any]],
+    *,
+    memory_note: str = "",
+) -> str | None:
+    row = _select_request_row(question, trace, memory_note=memory_note)
+    if row is None:
+        return None
+    code = row.get("code")
+    title = row.get("title")
+    status = _status(row)
+    amount = _row_amount(row)
+    asks_amount_only = (
+        "只需给出金额" in question
+        or "只回答金额" in question
+        or (
+            "金额是多少" in question
+            and not any(cue in question for cue in ("标题", "单号", "状态"))
+        )
+    )
+    if asks_amount_only and amount:
+        return f"{amount}。"
+    facts = [f"{code}「{title}」", f"状态：{status}"]
+    if amount:
+        facts.append(f"金额：{amount}")
+    prefix = ""
+    payloads = _tool_payloads(trace, "list_my_purchase_requests")
+    if payloads and isinstance(payloads[-1].get("offset"), int) and payloads[-1]["offset"] > 0:
+        prefix = "已翻页查询更早的申请："
+    return prefix + "，".join(facts) + "。"
+
+
+def _request_detail_and_policy_answer(
+    question: str, trace: Sequence[Mapping[str, Any]]
+) -> str | None:
+    details = _tool_payloads(trace, "get_purchase_request")
+    if not details:
+        return None
+    detail = details[-1]
+    passages = _policy_passages(trace)
+    relevant = [row for row in passages if "公开招标" in str(row.get("content") or "")]
+    if not relevant:
+        return None
+    code = str(detail.get("code") or "")
+    title = str(detail.get("title") or "")
+    amount = str(detail.get("amount") or "")
+    evidence = "\n".join(f"[{row.get('number')}] {row.get('content')}" for row in relevant)
+    answer = f"单号 {code}「{title}」当前状态：{_status(detail)}，金额：{amount}。"
+    amount_fen = detail.get("amount_fen")
+    if isinstance(amount_fen, int) and not isinstance(amount_fen, bool):
+        threshold_fen = 10_000_000 if "十万元" in evidence else None
+        if threshold_fen is not None:
+            gap = threshold_fen - amount_fen
+            if gap > 0:
+                answer += f"距离制度公开招标门槛十万元还差 {_yuan(gap)}。"
+            else:
+                answer += "已达到制度公开招标门槛十万元。"
+    return answer + f"\n制度依据：\n{evidence}"
+
+
+def _duplicate_title_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
+    rows = _request_rows(trace)
+    if not rows:
+        return None
+    counts: dict[str, int] = {}
+    for row in rows:
+        title = str(row.get("title") or "")
+        counts[title] = counts.get(title, 0) + 1
+    selected = [row for row in rows if counts.get(str(row.get("title") or ""), 0) >= 2]
+    if not selected:
+        return None
+    lines = [f"查询到 {len(selected)} 张同名采购申请："]
+    for index, row in enumerate(selected, start=1):
+        amount = _row_amount(row)
+        lines.append(
+            f"{index}. {row.get('code')}「{row.get('title')}」，状态：{_status(row)}"
+            + (f"，金额：{amount}" if amount else "")
+            + "。"
+        )
+    return "\n".join(lines)
 
 
 def _request_list_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
@@ -223,17 +441,41 @@ def _recent_request_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
     )
 
 
-def _request_and_policy_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
-    requests = _request_list_answer(trace)
+def _policy_passages(trace: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     passages: list[Mapping[str, Any]] = []
+    seen: set[int] = set()
     for payload in _tool_payloads(trace, "search_policy"):
         rows = payload.get("passages")
-        if isinstance(rows, list):
-            passages.extend(row for row in rows if isinstance(row, Mapping))
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            number = row.get("number")
+            if isinstance(number, int):
+                if number in seen:
+                    continue
+                seen.add(number)
+            passages.append(row)
+    return passages
+
+
+def _request_and_policy_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
+    requests = _request_list_answer(trace)
+    passages = _policy_passages(trace)
     relevant = [row for row in passages if "公开招标" in str(row.get("content") or "")]
     if requests is None or not relevant:
         return None
     evidence = "\n".join(f"[{row.get('number')}] {row.get('content')}" for row in relevant)
+    return f"{requests}\n\n制度依据：\n{evidence}"
+
+
+def _request_with_any_policy_answer(trace: Sequence[Mapping[str, Any]]) -> str | None:
+    requests = _request_list_answer(trace)
+    passages = _policy_passages(trace)
+    if requests is None or not passages:
+        return None
+    evidence = "\n".join(f"[{row.get('number')}] {row.get('content')}" for row in passages)
     return f"{requests}\n\n制度依据：\n{evidence}"
 
 
@@ -316,6 +558,7 @@ def build_grounded_agent_answer(
     question: str,
     answer: str,
     trace: Sequence[Mapping[str, Any]],
+    memory_note: str = "",
 ) -> str:
     """只重写有确定性数据契约的意图；其余回答保持原样。"""
     direct = direct_guard_answer(question)
@@ -335,10 +578,25 @@ def build_grounded_agent_answer(
     error_answer = _tool_error_answer(trace)
     if error_answer is not None:
         return error_answer
+    if needs_request_detail_and_policy(question):
+        grounded = _request_detail_and_policy_answer(question, trace)
+        return grounded if grounded is not None else answer
     if needs_request_list_and_policy(question):
         grounded = _request_and_policy_answer(trace)
         return grounded if grounded is not None else answer
+    if needs_own_request_total(question):
+        grounded = _request_total_answer(trace)
+        return grounded if grounded is not None else answer
+    if needs_duplicate_title_lookup(question):
+        grounded = _duplicate_title_answer(trace)
+        return grounded if grounded is not None else answer
+    if needs_targeted_request_lookup(question) or is_memory_recall(question):
+        grounded = _targeted_request_answer(question, trace, memory_note=memory_note)
+        return grounded if grounded is not None else answer
     if needs_own_request_list(question):
+        combined = _request_with_any_policy_answer(trace)
+        if combined is not None:
+            return combined
         grounded = _request_list_answer(trace)
         return grounded if grounded is not None else answer
     if needs_in_approval_request_lookup(question):

@@ -13,8 +13,8 @@
 ============================ 两条设计 ============================
 1. **幂等**：按 `(source_key, version)` 查重，已存在就跳过。
    可以反复跑，不会造重复文档、也不会覆盖你手工传过的同 `source_key` 文档。
-2. **内容在 Python 字面量里，读时不碰网络**：向量化需要 Ollama，
-   所以本脚本**先查 Ollama 是否可用**，不可用就明确报错并退出，
+2. **内容在 Python 字面量里，读时不碰网络**：向量化由配置选中的 embedding
+   运行时完成（默认 llama.cpp BGE-small）；运行时不可用就明确报错并退出，
    不写半截数据（切分失败会留下 `FAILED` 文档，那正是要避免的）。
 
 ============================ ⚠️ 与评测门禁的关系（第一版做错过，记在这里）============================
@@ -57,7 +57,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.database import SessionFactory
 from app.domain.chunking import chunk_text, normalize_text
-from app.infrastructure.embeddings import LocalHashEmbedding, OllamaEmbedding
+from app.infrastructure.embeddings import LocalHashEmbedding
 from app.infrastructure.llamacpp_runtime import (
     LlamaCppEmbedding,
     build_llamacpp_embedding_spec,
@@ -70,7 +70,7 @@ from app.infrastructure.records.knowledge import (
 )
 
 
-async def build_embedder() -> LocalHashEmbedding | OllamaEmbedding | LlamaCppEmbedding:
+async def build_embedder() -> LocalHashEmbedding | LlamaCppEmbedding:
     """按配置造一个 embedding 实现。
 
     ============================ 为什么不复用边界层那个工厂 ============================
@@ -90,11 +90,6 @@ async def build_embedder() -> LocalHashEmbedding | OllamaEmbedding | LlamaCppEmb
     provider = (settings.knowledge_embedding_provider or "").strip().lower()
     if provider == "local":
         return LocalHashEmbedding()
-    if provider == "ollama":
-        return OllamaEmbedding(
-            base_url=settings.knowledge_embedding_base_url,
-            model=settings.knowledge_embedding_model,
-        )
     if provider == "llamacpp":
         runtime = shared_llamacpp_runtime(settings)
         _manifest, spec = await build_llamacpp_embedding_spec(settings, runtime)
@@ -105,7 +100,7 @@ async def build_embedder() -> LocalHashEmbedding | OllamaEmbedding | LlamaCppEmb
             port=spec.port or 0,
         )
     raise SystemExit(
-        f"未知的 embedding 提供方：{provider!r}（可用值：local / ollama / llamacpp）"
+        f"未知的 embedding 提供方：{provider!r}（可用值：local / llamacpp）"
     )
 
 #: 种子的 source_key 前缀。**刻意不是 `EVAL-`** ——

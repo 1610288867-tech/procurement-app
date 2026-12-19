@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -117,6 +118,8 @@ async def test_existing_model_hash_is_cached_until_file_or_manifest_changes(
     assert verify_calls == 0, "同一文件与清单重复 ensure 不得再做全文件 SHA256"
 
     target.write_bytes(b"weights@")
+    stat = target.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
     with pytest.raises(ValueError, match="SHA256"):
         await ensure_model_file(
             _manifest(tmp_path), tmp_path, offline_source=lambda: b"changed!"
@@ -341,6 +344,71 @@ def test_bundled_model_manifests_pin_3b_and_bge_assets() -> None:
     assert embedding.model_name == "quentinz/bge-small-zh-v1.5"
 
 
+def test_bundled_model_manifest_pins_qwen3_4b_asset() -> None:
+    root = Path(__file__).parents[1] / "config" / "models"
+    chat = load_manifest(
+        json.loads((root / "qwen3-4b-instruct-2507-q4km.json").read_text("utf-8"))
+    )
+
+    assert chat.model_name == "qwen3-4b-instruct-2507-q4km"
+    assert chat.expected_bytes == 2_497_281_120
+    assert chat.sha256 == (
+        "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+    )
+    assert chat.context_length == 16_384
+    assert chat.license == "Apache-2.0"
+    assert chat.url.startswith("https://")
+    assert chat.embedding is False
+
+
+async def test_runtime_specs_auto_enable_bundled_cuda_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    executable = tmp_path / "llama-server.exe"
+    executable.write_bytes(b"runtime")
+    cuda_dir = tmp_path / "cuda_v12"
+    cuda_dir.mkdir()
+    (cuda_dir / "ggml-cuda.dll").write_bytes(b"dll")
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"weights")
+    settings = Settings(
+        llamacpp_runtime_exe=str(executable),
+        llamacpp_models_dir=str(tmp_path / "models"),
+        llamacpp_chat_port=18181,
+        llamacpp_embedding_port=18182,
+    )
+    monkeypatch.delenv("GGML_BACKEND_PATH", raising=False)
+
+    async def fake_ensure(
+        manifest: ModelManifest,
+        models_dir: Path,
+        **kwargs: object,
+    ) -> Path:
+        return model
+
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.ensure_model_file", fake_ensure
+    )
+    _chat_manifest, chat = await build_llamacpp_chat_spec(
+        settings, shared_llamacpp_runtime(settings)
+    )
+    _embedding_manifest, embedding = await build_llamacpp_embedding_spec(
+        settings, shared_llamacpp_runtime(settings)
+    )
+
+    expected_dll = str(cuda_dir / "ggml-cuda.dll")
+    assert chat.env is not None
+    assert chat.env["GGML_BACKEND_PATH"] == expected_dll
+    assert chat.env["PATH"].startswith(str(cuda_dir) + os.pathsep)
+    assert embedding.env == chat.env
+
+    monkeypatch.setenv("GGML_BACKEND_PATH", "custom-backend.dll")
+    _chat_manifest, explicit = await build_llamacpp_chat_spec(
+        settings, shared_llamacpp_runtime(settings)
+    )
+    assert explicit.env is None
+
+
 async def test_runtime_specs_use_verified_weights_and_local_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -462,7 +530,7 @@ async def test_application_can_shutdown_shared_runtime() -> None:
     assert process.waited
 
 
-async def test_knowledge_factories_select_llamacpp_without_ollama_fallback(
+async def test_knowledge_factories_select_llamacpp_without_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     executable = tmp_path / "llama-server.exe"

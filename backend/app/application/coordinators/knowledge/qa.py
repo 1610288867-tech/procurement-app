@@ -18,7 +18,11 @@ from app.application.coordinators.knowledge.agent_answer import AgentAnswerOpsMi
 from app.application.ports import ModelUsage
 from app.database import SessionFactory
 from app.domain.agent_answer import direct_guard_answer
-from app.domain.agent_guards import needs_preview_and_policy, needs_request_list_and_policy
+from app.domain.agent_guards import (
+    needs_business_data_query,
+    needs_preview_and_policy,
+    needs_request_list_and_policy,
+)
 from app.domain.grounded_answer import (
     NO_GROUNDING_ANSWER,
     GroundingDecision,
@@ -31,6 +35,7 @@ from app.domain.grounded_answer import (
 from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
 from app.domain.prompts import select_prompt
 from app.domain.query_rewrite import (
+    focus_question,
     is_smalltalk,
     needs_compound_agent,
     rewrite_retrieval_query,
@@ -42,6 +47,11 @@ from app.domain.retrieval_fusion import (
     has_lexical_signal,
     normalize_query,
     reciprocal_rank_fusion,
+)
+from app.domain.session_memory import (
+    build_memory_note,
+    direct_memory_answer,
+    is_memory_recall,
 )
 from app.errors import BusinessError
 from app.infrastructure.repositories.knowledge_repo import KnowledgeRepository
@@ -107,7 +117,9 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 stop_reason,
                 run_id_used,
                 reused_steps,
-            ) = await self._collect_agent(prepared, question=question, run_id=run_id)
+            ) = await self._collect_agent(
+                prepared, question=str(prepared.get("question") or question), run_id=run_id
+            )
             model_ms = int((time.perf_counter() - model_started) * 1000)
             return await self._finish(
                 prepared,
@@ -124,7 +136,9 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 ),
             )
 
-        exact_answer = exact_policy_answer(question, prepared["sources"])
+        exact_answer = exact_policy_answer(
+            str(prepared.get("question") or question), prepared["sources"]
+        )
         if exact_answer is not None:
             answer = exact_answer
         elif not prepared["decision"].use_model:
@@ -228,21 +242,24 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
 
         （没有工具依赖时**一律不走 Agent**，这一条是回归探针"接缝⑦"钉住的。）
         """
-        if needs_preview_and_policy(str(prepared.get("question", ""))):
+        question = str(prepared.get("question", ""))
+        if needs_preview_and_policy(question):
             return True
-        if needs_request_list_and_policy(str(prepared.get("question", ""))):
+        if needs_request_list_and_policy(question):
             return True
-        if exact_policy_answer(
-            str(prepared.get("question", "")), prepared.get("sources", [])
-        ):
-            return False
         if not (
             self._chat.supports_tools
             and self._purchase is not None
             and self._approval is not None
         ):
             return False
-        if needs_compound_agent(str(prepared.get("question", ""))):
+        if direct_memory_answer(question) is not None or is_memory_recall(question):
+            return True
+        if needs_business_data_query(question):
+            return True
+        if exact_policy_answer(question, prepared.get("sources", [])):
+            return False
+        if needs_compound_agent(question):
             return True
         decision = prepared["decision"]
         if decision.use_model:
@@ -427,14 +444,16 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
         elif will_use_agent:
             async for event in self._answer_with_agent(
                 prepared,
-                question=question,
+                question=str(prepared.get("question") or question),
                 model_started=model_started,
                 run_id=run_id,
             ):
                 yield event
             return
 
-        exact_answer = exact_policy_answer(question, sources)
+        exact_answer = exact_policy_answer(
+            str(prepared.get("question") or question), sources
+        )
         if exact_answer is not None:
             yield "delta", {"text": exact_answer}
             pieces.append(exact_answer)
@@ -492,6 +511,72 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
 
     # ------------------------------------------------------------------ 内部
 
+    async def _retrieve_rows(
+        self,
+        *,
+        query_text: str,
+        query_embedding: list[float],
+        top_k: int,
+    ) -> list[tuple[Any, Any, float]]:
+        """制度问答与 `search_policy` 共用的检索管道：混合候选 → RRF → 重排。
+
+        两处各写一份会出现「同一句话在工具里与正文里检索结果不同」。词面通道
+        过滤零相似度行，避免中文 pg_trgm 失效时零分并列行污染 RRF；
+        重排只改顺序，分数口径仍是余弦。
+        """
+        pool_size = max(top_k, top_k * CANDIDATE_MULTIPLIER)
+        if has_lexical_signal(query_text):
+            dense_rows, lexical_rows = await self._knowledge.candidates_hybrid(
+                query_embedding=query_embedding,
+                query_text=normalize_query(query_text),
+                top_k=top_k,
+                embedding_model=self._embedder.name,
+                source_key_prefix=self._source_prefix or None,
+                positive_lexical_only=True,
+            )
+            fused = reciprocal_rank_fusion(
+                [
+                    [str(chunk.id) for chunk, _doc, _cosine in dense_rows],
+                    [str(chunk.id) for chunk, _doc, _cosine in lexical_rows],
+                ],
+                weights=RRF_WEIGHTS,
+            )
+            by_id = {
+                str(chunk.id): (chunk, doc, cosine)
+                for chunk, doc, cosine in [*dense_rows, *lexical_rows]
+            }
+            pool_ids = [chunk_id for chunk_id, _score in fused[:pool_size]]
+            for chunk, doc, cosine in lexical_rows[:top_k]:
+                chunk_id = str(chunk.id)
+                if chunk_id not in pool_ids:
+                    pool_ids.append(chunk_id)
+                    by_id.setdefault(chunk_id, (chunk, doc, cosine))
+        else:
+            dense_rows = [
+                (chunk, doc, 1.0 - distance)
+                for chunk, doc, distance in await self._knowledge.search_chunks(
+                    query_embedding=query_embedding,
+                    top_k=pool_size,
+                    embedding_model=self._embedder.name,
+                    source_key_prefix=self._source_prefix or None,
+                )
+            ]
+            by_id = {str(chunk.id): (chunk, doc, cosine) for chunk, doc, cosine in dense_rows}
+            pool_ids = [str(chunk.id) for chunk, _doc, _cosine in dense_rows]
+        candidates = [
+            RerankCandidate(
+                chunk_id=chunk_id,
+                content=by_id[chunk_id][0].content,
+                doc_title=by_id[chunk_id][1].title,
+                chunk_no=by_id[chunk_id][0].chunk_no,
+                cosine=by_id[chunk_id][2],
+                rank=rank,
+            )
+            for rank, chunk_id in enumerate(pool_ids[:pool_size], start=1)
+        ]
+        ordered = rerank(query_text, candidates)
+        return [by_id[item.chunk_id] for item in ordered[:top_k]]
+
     async def _prepare(
         self,
         *,
@@ -510,6 +595,7 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             raise BusinessError(
                 "问题过长（上限 500 字）", status_code=422, code="CHAT_QUESTION_TOO_LONG"
             )
+        focused = focus_question(question)
 
         # 阶段 11：每次请求按当前生效版本取 Prompt（评测可覆盖到 V2）。
         grounded_prompt = select_prompt("grounded_answer")
@@ -546,68 +632,11 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             # 保留它是因为"哈希 + 离线"仍是支持的配置（见 `LocalHashEmbedding`）。
             sources: list[Source] = []
         else:
-            if has_lexical_signal(retrieval_question):
-                # **混合检索**：语义通道找"意思像"的，词面通道（pg_trgm）找
-                # "编号/专名/条款号对得上"的；两路名次用 RRF 相加（纯函数在
-                # `domain/retrieval_fusion`）。为什么不是"先稠密再重排"：
-                # 重排只能从已召回的那批里挑，而编号被向量看漏时它压根不在
-                # 召回集里 —— 补不回来。
-                dense_rows, lexical_rows = await self._knowledge.candidates_hybrid(
-                    query_embedding=query_embedding,
-                    query_text=normalize_query(retrieval_question),
-                    top_k=self._top_k,
-                    embedding_model=self._embedder.name,
-                    source_key_prefix=self._source_prefix or None,
-                )
-                # 融合只改**顺序**，不改分数口径：`min_score` 是在余弦上标定的，
-                # 拿融合分去过阈值会把正常问题成批拒掉（实测：误拒答 21 条）。
-                fused = reciprocal_rank_fusion(
-                    [
-                        [str(chunk.id) for chunk, _doc, _cosine in dense_rows],
-                        [str(chunk.id) for chunk, _doc, _cosine in lexical_rows],
-                    ],
-                    # 词面那一路只给一个小权重：它的名次在中文短问句上接近随机，
-                    # 等权会把稠密正确的第 1 名压下去（实测 MRR 0.943 → 0.787）。
-                    weights=RRF_WEIGHTS,
-                )
-                by_id = {
-                    str(chunk.id): (chunk, doc, cosine)
-                    for chunk, doc, cosine in [*dense_rows, *lexical_rows]
-                }
-                # ============================ 重排（阶段 7.2）============================
-                # 先取**候选池**（top_k × 4 = 20），重排完再截到 top_k。
-                # 只在 `fused` 上重排 = 只改顺序，不增删候选：
-                # 目标片段不在池里时，重排补不回来（那是召回问题，不是排序问题）。
-                #
-                # 阈值语义**没有变**：`sources` 的 score 仍是余弦，
-                # `decide_grounding` / `has_confident_grounding` 都取 max —— 顺序不影响判定。
-                pool = fused[: min(len(fused), self._top_k * CANDIDATE_MULTIPLIER)]
-                candidates = [
-                    RerankCandidate(
-                        chunk_id=chunk_id,
-                        content=by_id[chunk_id][0].content,
-                        doc_title=by_id[chunk_id][1].title,
-                        chunk_no=by_id[chunk_id][0].chunk_no,
-                        cosine=by_id[chunk_id][2],
-                        rank=rank,
-                    )
-                    for rank, (chunk_id, _score) in enumerate(pool, start=1)
-                ]
-                ordered = rerank(retrieval_question, candidates)
-                rows = [by_id[item.chunk_id] for item in ordered[: self._top_k]]
-            else:
-                rows = [
-                    (chunk, doc, 1.0 - distance)
-                    for chunk, doc, distance in await self._knowledge.search_chunks(
-                        query_embedding=query_embedding,
-                        top_k=self._top_k,
-                        # 只检索**当前模型**算的向量：混着检索的结果不可比（见仓库说明）
-                        embedding_model=self._embedder.name,
-                        # 空串 → None（= 不限范围）。**只有评测会把它设成 `EVAL-`**：
-                        # 门禁的分母必须固定，否则语料增长会被误读成检索退化。
-                        source_key_prefix=self._source_prefix or None,
-                    )
-                ]
+            rows = await self._retrieve_rows(
+                query_text=retrieval_question,
+                query_embedding=query_embedding,
+                top_k=self._top_k,
+            )
             sources = [self._to_source(index, row) for index, row in enumerate(rows, start=1)]
         retrieval_ms = int((time.perf_counter() - retrieval_started) * 1000)
 
@@ -616,7 +645,7 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             # **答前核对条文**（阶段 4.4）：问的是"比例/年限/品牌"这类量化属性，
             # 而检索到的片段里没有它 —— 说明命中的是"同一个话题"，不是"这一条"。
             # 此时调模型只会得到一段编得像真的数字（实测 near_miss 0/5）。
-            missing = missing_attributes(question, [source.content for source in sources])
+            missing = missing_attributes(focused, [source.content for source in sources])
             if missing:
                 decision = GroundingDecision(
                     use_model=False,
@@ -627,7 +656,10 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 )
         return {
             "session": session,
-            "question": question,
+            "question": focused,
+            "original_question": question,
+            "memory_note": seeded["memory_note"],
+            "message_seq": seeded["message_seq"],
             "retrieval_ms": retrieval_ms,
             "sources": sources,
             "decision": decision,
@@ -638,7 +670,7 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             # 阶段 11：这一轮实际用的 Prompt 文本与版本；最终落库到消息。
             "system_prompt": grounded_prompt.text,
             "prompt_version": grounded_prompt.version,
-            "user_prompt": build_user_prompt(question, sources) if sources else "",
+            "user_prompt": build_user_prompt(focused, sources) if sources else "",
         }
 
     async def _persist_session_seed(
@@ -666,14 +698,23 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 repo=seed_repo,
             )
             rewritten = rewrite_retrieval_query(
-                question, await self._rewrite_context(session_id=session.id)
+                focus_question(question), await self._rewrite_context(session_id=session.id)
             )
             seq = await seed_repo.next_seq(session.id)
+            prior = await seed_repo.memory_user_messages(
+                session.id, before_seq=seq, limit=50
+            )
+            memory_note = build_memory_note([record.content or "" for record in prior])
             await seed_repo.append_message(
                 session_id=session.id, role="USER", content=question, seq=seq
             )
             await seed_session.commit()
-        return {"session": session, "rewritten": rewritten}
+        return {
+            "session": session,
+            "rewritten": rewritten,
+            "message_seq": seq,
+            "memory_note": memory_note,
+        }
 
     def _reason(
         self, decision: Any, *, used_remote: bool, agent_ran: bool = False

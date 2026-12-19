@@ -107,6 +107,7 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
                 search_policy=searcher,
                 system_prompt=agent_prompt.text,
                 run_id=str(this_run_id),
+                context_note=str(prepared.get("memory_note") or ""),
             ):
                 if isinstance(item, AgentStep):
                     steps.append(

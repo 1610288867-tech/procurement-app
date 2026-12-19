@@ -20,6 +20,7 @@ from app.domain.rerank import (
     rerank,
     title_core,
 )
+from app.domain.retrieval_fusion import lexical_coverage
 
 pytestmark = pytest.mark.unit
 
@@ -135,3 +136,24 @@ def test_low_rank_with_title_can_beat_rank_one() -> None:
     ]
     ordered = rerank("《丙办法》第三条怎么说？", items)
     assert ordered[0].chunk_id == "c"
+
+
+def test_cjk_lexical_coverage_and_rerank_promotes_exact_term() -> None:
+    assert lexical_coverage("紧急采购核验标记", "紧急采购核验标记是 XQ") > 0.8
+    assert lexical_coverage("紧急采购核验标记", "完全无关内容") == 0.0
+    generic = _candidate(
+        "generic", title="采购管理办法", content="采购审批权限的一般规定", rank=1
+    )
+    exact = _candidate(
+        "exact",
+        title="长文档",
+        content="第三十七条 紧急采购补办书面审批，核验标记是 XQ-LONG-TOKEN-2026。",
+        rank=2,
+    )
+    filler_a = _candidate("f1", title="甲", content="无关一", rank=3)
+    filler_b = _candidate("f2", title="乙", content="无关二", rank=4)
+    ordered = rerank(
+        "紧急采购补办书面审批的核验标记是什么",
+        [generic, exact, filler_a, filler_b],
+    )
+    assert ordered[0].chunk_id == "exact"

@@ -9,7 +9,7 @@
     .venv\\Scripts\\python.exe scripts\\policy_explanation_eval.py
     .venv\\Scripts\\python.exe scripts\\policy_explanation_eval.py --runs 3 --save eval/policy-explanation-2026-12-09.json
 
-⚠️ 依赖 Ollama；脚本不写业务数据，失败会以非零退出码结束。
+⚠️ 依赖配置中的真实对话模型（默认 llama.cpp 本地 4B）；脚本不写业务数据，失败会以非零退出码结束。
 """
 
 from __future__ import annotations

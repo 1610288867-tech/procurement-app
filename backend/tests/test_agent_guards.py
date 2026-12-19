@@ -73,6 +73,16 @@ def test_guard_blocks_late_write_once_category_was_queried() -> None:
     assert planned == ()
 
 
+def test_recent_request_lookup_drops_model_status_filter() -> None:
+    planned = correct_tool_calls(
+        "我上次提的采购申请走到哪一步了？",
+        [("list_my_purchase_requests", {"status": "DRAFT", "limit": 20})],
+    )
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("list_my_purchase_requests", {"limit": 20})
+    ]
+
+
 def test_guard_forces_in_approval_status_for_filtered_request_query() -> None:
     planned = correct_tool_calls(
         "帮我查一下我那张还在审批中的申请。",
@@ -169,4 +179,80 @@ def test_guard_clamps_out_of_range_limit() -> None:
     )
     assert [(item.name, item.arguments) for item in planned] == [
         ("list_my_purchase_requests", {"limit": 20})
+    ]
+
+
+def test_total_question_requests_single_sample_count() -> None:
+    planned = correct_tool_calls(
+        "我一共有多少张采购申请？",
+        [("list_my_purchase_requests", {"status": "DRAFT", "limit": 20})],
+    )
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("list_my_purchase_requests", {"limit": 1})
+    ]
+
+
+def test_oldest_request_uses_total_then_older_page() -> None:
+    question = "把最早那张批量申请（编号 01）的单号找出来。"
+    first = correct_tool_calls(question, [])
+    assert [(item.name, item.arguments) for item in first] == [
+        ("list_my_purchase_requests", {"limit": 1})
+    ]
+    second = correct_tool_calls(
+        question,
+        [],
+        recent_request_listed=True,
+        last_list_total=29,
+        last_list_returned=1,
+        last_list_offset=0,
+        maxima={"list_my_purchase_requests": 20},
+    )
+    assert [(item.name, item.arguments) for item in second] == [
+        ("list_my_purchase_requests", {"limit": 20, "offset": 9})
+    ]
+
+
+def test_duplicate_title_lookup_lists_all_then_stops() -> None:
+    question = "我有两张同名的采购申请，请分别告诉我它们的单号和金额。"
+    first = correct_tool_calls(
+        question,
+        [("list_my_purchase_requests", {"status": "DRAFT"})],
+        maxima={"list_my_purchase_requests": 20},
+    )
+    assert [(item.name, item.arguments) for item in first] == [
+        ("list_my_purchase_requests", {"limit": 20})
+    ]
+    assert correct_tool_calls(question, [], recent_request_listed=True) == ()
+
+
+def test_targeted_title_lookup_forces_plain_list() -> None:
+    question = "我名下标题含“草稿A”的那张采购申请金额是多少元？只需给出金额。"
+    planned = correct_tool_calls(
+        question,
+        [("search_policy", {"query": "采购金额 公开招标"})],
+        maxima={"list_my_purchase_requests": 20},
+    )
+    assert [(item.name, item.arguments) for item in planned] == [
+        ("list_my_purchase_requests", {"limit": 20})
+    ]
+
+
+def test_request_detail_and_policy_forced_in_order() -> None:
+    question = "我那张单号 PR-2026-1 的申请，金额离公开招标门槛还差多少？"
+    first = correct_tool_calls(question, [])
+    assert [(item.name, item.arguments) for item in first] == [
+        ("get_purchase_request", {"code": "PR-2026-1"})
+    ]
+    second = correct_tool_calls(question, [], request_detail_fetched=True)
+    assert [item.name for item in second] == ["search_policy"]
+    third = correct_tool_calls(
+        question, [], request_detail_fetched=True, policy_searched=True
+    )
+    assert third == ()
+
+
+def test_memory_recall_forces_request_list() -> None:
+    question = "我最开始让你记住的那张草稿，标题和金额分别是什么？"
+    assert [item.name for item in correct_tool_calls(question, [])] == [
+        "list_my_purchase_requests"
     ]

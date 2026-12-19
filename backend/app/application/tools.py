@@ -174,7 +174,7 @@ async def run_tool(
         # 工具失败要**回给模型**：它需要"没找到 / 无权查看"这句原文来改口或如实拒答。
         # 不捕获会把整个 /chat 打成 4xx（H-009 的 I-07 三轮复现，RISKS #20）。
         message = (
-            "没找到这张采购申请，或它不在当前账号的可见范围内。"
+            "没找到这张采购申请，它不存在或不在当前账号的可见范围内。"
             if isinstance(exc, NotFoundError)
             else str(exc)
         )
@@ -218,6 +218,7 @@ async def _run_read(
 
     if spec.name == "list_my_purchase_requests":
         limit = int(cleaned.get("limit", 10))
+        offset = int(cleaned.get("offset", 0))
         # 变量名与下面 `list_todo` 的分开：同名会让 mypy 复用一个错误的推断类型
         # （实测报 `Sequence[PurchaseRequestView]` 与任务元组不兼容）
         request_rows, total = await purchase.list_requests(
@@ -226,15 +227,24 @@ async def _run_read(
             department_id=actor.department_id,
             status=cleaned.get("status"),
             limit=limit,
+            offset=offset,
         )
+        returned = len(request_rows)
+        next_offset = offset + returned if offset + returned < total else None
         return ToolOutcome(
             ok=True,
             payload={
                 "total_visible": total,
-                "returned": len(request_rows),
+                "returned": returned,
+                "offset": offset,
+                "has_more": next_offset is not None,
+                "next_offset": next_offset,
                 "requests": [_request_brief(row) for row in request_rows],
             },
-            summary=f"列出申请 {len(request_rows)}/{total} 条",
+            summary=(
+                f"列出申请 {returned}/{total} 条"
+                + (f"（offset={offset}）" if offset else "")
+            ),
         )
 
     if spec.name == "get_purchase_request_by_reference":

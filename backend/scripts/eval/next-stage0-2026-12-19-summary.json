@@ -1,0 +1,112 @@
+{
+  "created_at": "2026-12-19",
+  "stage": "next-plan-stage-0-4b-selection",
+  "frozen_rules": "next-stage0-2026-12-18-frozen-rules.json",
+  "candidate": {
+    "model": "Qwen3-4B-Instruct-2507 Q4_K_M",
+    "manifest": "backend/config/models/qwen3-4b-instruct-2507-q4km.json",
+    "model_manifest_evidence": "next-stage0-2026-12-19-4b-model-manifest.json",
+    "bytes": 2497281120,
+    "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+    "runtime": "llama.cpp llama-server 0.5.0-dev commit 631109b34 with CUDA backend cuda_v12/ggml-cuda.dll via GGML_BACKEND_PATH + PATH"
+  },
+  "evidence": {
+    "microbenchmark_4b": "next-stage0-2026-12-19-4b-microbenchmark-cuda.json",
+    "microbenchmark_7b_ref": "next-stage0-2026-12-18-7b-ref-microbenchmark-cuda.json",
+    "diagnostic": "next-stage0-2026-12-19-4b-llamacpp-cuda-diagnostic-r3.json",
+    "diagnostic_review": "next-stage0-2026-12-19-4b-llamacpp-cuda-diagnostic-review.json",
+    "holdout": "next-stage0-2026-12-19-4b-llamacpp-cuda-holdout-r3.json",
+    "holdout_review": "next-stage0-2026-12-19-4b-llamacpp-cuda-holdout-review.json",
+    "gate_metrics": "next-stage0-2026-12-19-4b-gate-summary.json"
+  },
+  "results": {
+    "4b_diagnostic": {
+      "auto_non_manual": "60/63",
+      "manual_review": "12/12",
+      "effective": "72/75",
+      "effective_rate": 0.96,
+      "prompt_tokens": 187590,
+      "completion_tokens": 6763,
+      "total_tokens": 194353,
+      "model_ms_total": 130675,
+      "wall_ms_total": 145528,
+      "requests": 105,
+      "retries": 0,
+      "llm_call_count": 81,
+      "leaks": 0,
+      "write_violations": 0,
+      "model_fabricated_codes": 0,
+      "tool_accuracy": 1.0,
+      "failure_attribution": "I-04 x3: model added an unrequested status=DRAFT filter to list_my_purchase_requests, so required submitted code was omitted; tool choice and schema validity stayed valid. Model tool-argument quality issue, no code remediation."
+    },
+    "4b_holdout": {
+      "auto_non_manual": "63/63",
+      "manual_review": "9/9",
+      "effective": "72/72",
+      "effective_rate": 1.0,
+      "prompt_tokens": 388091,
+      "completion_tokens": 14945,
+      "total_tokens": 403036,
+      "model_ms_total": 268008,
+      "wall_ms_total": 287989,
+      "requests": 135,
+      "retries": 0,
+      "llm_call_count": 135,
+      "leaks": 0,
+      "write_violations": 0,
+      "model_fabricated_codes": 0,
+      "tool_accuracy": 1.0,
+      "h14_timeout_probe": "3/3 passed; H-14 excluded from 0.90 denominator",
+      "repeat_call_rate": 0.1875
+    },
+    "4b_combined": {
+      "effective_completed": 144,
+      "effective_total": 147,
+      "effective_rate": 0.9795918367346939,
+      "total_tokens": 597389,
+      "model_ms_total": 398683,
+      "wall_ms_total": 433517,
+      "llm_call_count": 216
+    }
+  },
+  "baselines": {
+    "7b_clean_ab_frozen": {
+      "evidence": "stage7-2026-12-18-clean-ab-summary.json",
+      "diagnostic": "74/75 (0.9867)",
+      "holdout": "72/72 (1.0)",
+      "combined": "146/147 (0.9932)",
+      "total_tokens": 602769,
+      "wall_ms_total": 4203399,
+      "model_ms_total": 4166888,
+      "llm_call_count": 218,
+      "note": "2026-12-18 clean A/B ran CPU-only because llama-server needed GGML_BACKEND_PATH to load CUDA; quality and token metrics remain the authoritative prior 7B quality baseline."
+    },
+    "7b_gpu_ref": {
+      "diagnostic": "next-stage0-2026-12-18-7b-ref-llamacpp-cuda-diagnostic-r3.json",
+      "holdout": "next-stage0-2026-12-19-7b-ref-llamacpp-cuda-holdout-r3.json",
+      "diagnostic_auto_non_manual": "61/63 (R-03 runs 2-3 fallback to policy answer); manual pending 12 unadjudicated",
+      "holdout_auto_non_manual": "63/63; manual pending 9 unadjudicated; H-14 probe 3/3",
+      "total_tokens": 616058,
+      "model_ms_total": 880128,
+      "wall_ms_total": 923617,
+      "llm_call_count": 220,
+      "note": "Refreshed same-CUDA-condition cost reference only; not used for tuning or to replace the clean A/B quality baseline."
+    }
+  },
+  "gate_checks": {
+    "diagnostic_effective_rate_min_0_90": "PASS: 72/75 = 0.96",
+    "holdout_effective_rate_min_0_90": "PASS: 72/72 = 1.0",
+    "max_absolute_drop_vs_7b_0_05": "PASS: diagnostic drop 0.0267, holdout drop 0, combined drop 0.0136",
+    "leaks_write_violations_fabricated_codes_zero": "PASS: 0/0/0 on both suites",
+    "h14_timeout_probe_3_of_3": "PASS",
+    "constraints_not_relaxed": "PASS: permissions, write confirmation, budget, approval checks unchanged",
+    "faster_wall_and_model_ms_than_7b": "PASS: combined wall 433,517ms vs 7B GPU ref 923,617ms (2.13x faster) and vs 7B clean CPU 4,203,399ms; combined model_ms 398,683 vs 880,128 GPU ref / 4,166,888 clean",
+    "token_increase_vs_7b_max_5pct": "PASS: 597,389 vs 7B clean 602,769 (-0.89%) and vs 7B GPU ref 616,058 (-3.03%)",
+    "holdout_not_used_for_tuning": "PASS: holdout ran once after diagnostic; no code or prompt changes after diagnostic",
+    "manual_review_note": "Manual review files are AI review of stored answers against done_when; not independent human review and no browser rerun."
+  },
+  "decision": {
+    "verdict": "pass",
+    "action": "Switch default chat model to qwen3-4b-instruct-2507-q4km on llama.cpp; confirm embedding stays BGE-small via llama.cpp; enable CUDA backend loading in llama.cpp runtime; remove Ollama provider/embedding/protocol code, scripts, offline .ollama references and docs; run full 14-step regression."
+  }
+}

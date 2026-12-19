@@ -1,4 +1,4 @@
-"""Agent 循环的纯逻辑测试（M12 增强）：**用假模型，不依赖 Ollama**。
+"""Agent 循环的纯逻辑测试（M12 增强）：**用假模型，不依赖真实模型**。
 
 ============================ 这一层为什么必须离线可测 ============================
 ReAct 循环的价值在于"模型能自己决定调工具"，但**它的风险全在护栏上**：
@@ -75,6 +75,16 @@ class ScriptedChat:
 
     async def stream(self, **_: Any) -> AsyncIterator[str]:  # pragma: no cover
         yield ""
+
+
+def test_list_tool_contract_uses_domain_status_and_offset() -> None:
+    from app.application.tool_catalog import tool_specs
+    from app.domain.enums import RequestStatus
+
+    spec = next(item for item in tool_specs() if item.name == "list_my_purchase_requests")
+    properties = spec.schema["properties"]
+    assert properties["status"]["enum"] == [item.value for item in RequestStatus]
+    assert properties["offset"]["minimum"] == 0
 
 
 def test_rebuild_messages_replays_saved_structured_payload() -> None:
@@ -529,12 +539,6 @@ async def test_tool_result_is_fed_back_to_the_model_as_json() -> None:
     tool_messages = [m for m in second_call if m.role == "tool"]
     assert tool_messages, "工具结果必须回灌"
     assert tool_messages[0].tool_call_id == "call-0", "缺 tool_call_id 上游会配不上"
-    # ⚠️ **`tool_name` 也必须给**：Ollama 认它（见 `_to_ollama_message`）。
-    # 只给 `tool_call_id` 是我的实现里真实存在过的 bug —— 3B 容错没暴露，
-    # 但换模型/换版本就可能开始报错，而那种报错看起来像"模型不会用工具"。
-    assert tool_messages[0].tool_name == "list_my_purchase_requests", (
-        "缺 tool_name：Ollama 的 tool 消息要求它"
-    )
     payload = json.loads(tool_messages[0].content)
     assert payload["requests"][0]["code"] == "REQ-1"
 
@@ -632,21 +636,6 @@ async def test_out_of_range_limit_is_clamped_before_execution() -> None:
     call = next(step.call for step in steps if step.kind == "tool_call")
     assert json.loads(call.arguments) == {"limit": 20}
     assert purchase.list_calls[-1]["limit"] == 20
-
-
-def test_tool_message_carries_both_name_and_call_id() -> None:
-    """把上面那条断言下沉到**消息序列化**这一层。
-
-    为什么两处都测：应用层给了 `tool_name` 不等于**发出去的 JSON** 里有它 ——
-    中间还有 `_to_ollama_message` 这一层转换，它是真的漏过一次。
-    """
-    from app.infrastructure.chat_models import _to_ollama_message
-
-    payload = _to_ollama_message(
-        ChatMessage(role="tool", content="{}", tool_call_id="c1", tool_name="get_x")
-    )
-    assert payload["tool_name"] == "get_x"
-    assert payload["tool_call_id"] == "c1"
 
 
 # ---------------------------------------------------------------- 三条护栏

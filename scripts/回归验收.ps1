@@ -283,8 +283,8 @@ Invoke-Step "窄屏自检 窄屏自检.mjs（21 项，375×812）" {
 # 之前改 prompt、改切分、换 embedding 都只能凭感觉说"好像更好了"。
 # 门槛阈值写在 `backend\scripts\knowledge_eval.py` 的 `GATES` 里（含"为什么定得松"的说明）。
 #
-# ⚠️ **它依赖配置选中的 embedding 运行时**：默认实验配置为 llama.cpp BGE-small；
-# Ollama 回退仍可用。对应运行时必须先就绪。
+# ⚠️ **它依赖配置选中的 embedding 运行时**：默认 llama.cpp BGE-small（本地 4B 同运行时）。
+# 对应运行时与权重必须先就绪。
 # 服务不在时这一步会**明确报 embedding 调用失败**，而不是悄悄退回哈希 ——
 # 那会让指标看起来正常、实则测的是另一套向量空间（见 `infrastructure/embeddings.py`）。
 #

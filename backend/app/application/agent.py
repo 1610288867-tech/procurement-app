@@ -59,7 +59,7 @@ from app.domain.agent_guards import correct_tool_calls, tool_limit_maxima
 from app.domain.agent_run import next_step_index, should_reuse
 from app.domain.enums import AgentStopReason
 from app.domain.prompts import get_prompt, select_prompt
-from app.domain.tool_result_view import summarize_tool_result
+from app.domain.tool_result_view import compact_tool_result_for_model, summarize_tool_result
 from app.domain.tooling import to_openai_tools
 
 logger = logging.getLogger("procurement")
@@ -238,7 +238,6 @@ def rebuild_messages(
                 role="tool",
                 content=json.dumps(replayed, ensure_ascii=False),
                 tool_call_id=call_id,
-                tool_name=tool,
             )
         )
     return messages
@@ -247,7 +246,7 @@ def rebuild_messages(
 def _tokens_of(usage: ModelUsage | None) -> int | None:
     """把一次用量折成 token 总数；**任何一个分量都拿不到就返回 None**。
 
-    只知其一（例如本地 Ollama 只报 `prompt_tokens`）时按已知的那部分算 ——
+    只知其一（例如部分兼容实现只报 `prompt_tokens`）时按已知的那部分算 ——
     但仍然不是估算，而是"它确实报了这么多"。
     """
     if usage is None:
@@ -287,6 +286,7 @@ async def run_agent(
     history_max_messages: int | None = AGENT_HISTORY_MAX_MESSAGES,
     history_max_chars: int | None = AGENT_HISTORY_MAX_CHARS,
     run_id: str | None = None,
+    context_note: str = "",
 ) -> AsyncIterator[AgentStep | AgentResult]:
     """跑一轮 Agent：产出若干 `AgentStep`，最后产出**一个** `AgentResult`。
 
@@ -322,10 +322,13 @@ async def run_agent(
         )
     recorded = list(resume_from or [])
     # 有记录就按记录重建消息（模型的上下文要能接上），否则从头开始。
+    model_question = (
+        f"{question}\n\n{context_note}" if context_note else question
+    )
     messages = rebuild_messages(
         recorded=recorded,
         history=history,
-        question=question,
+        question=model_question,
         system_prompt=system_prompt,
         run_id=run_id,
     )
@@ -659,19 +662,17 @@ async def run_agent(
             yield result_step
             # 完整结果已留在 trace.payload；长结果只内联摘要和续读引用。
             context_payload = summarize_tool_result(
-                outcome.payload,
+                compact_tool_result_for_model(outcome.payload, call.name),
                 result_ref={"run_id": run_id, "step": calls_seen},
+                tool_name=call.name,
             )
             # 结果回灌给模型。`content` 用 JSON —— 模型对 JSON 的结构理解最好，
             # 而纯文本拼接会让它分不清"哪个字段是哪个"。
-            # ⚠️ `tool_name` 与 `tool_call_id` **都要给**：Ollama 认前者、
-            # OpenAI 认后者，少给一个会在某些实现上静默失败（见 `_to_ollama_message`）。
             messages.append(
                 ChatMessage(
                     role="tool",
                     content=json.dumps(context_payload, ensure_ascii=False, default=str),
                     tool_call_id=call.id,
-                    tool_name=call.name,
                 )
             )
 
@@ -703,7 +704,9 @@ async def run_agent(
         # 没能拿到模型的最终回答：用**已经查到的内容**给一个诚实的收尾。
         # 为什么不由这里编一句话：那会让"没查完"看起来像"查完了"。
         answer = _fallback_answer(collected=collected, stop_reason=stop_reason)
-    answer = build_grounded_agent_answer(question=question, answer=answer, trace=trace)
+    answer = build_grounded_agent_answer(
+        question=question, answer=answer, trace=trace, memory_note=context_note
+    )
     answer = deduplicate_answer_paragraphs(answer)
 
     resource_usage = {
@@ -808,6 +811,27 @@ def _guard_model_calls(
     latest_request_code: str | None = None
     latest_draft_code: str | None = None
     in_approval_code: str | None = None
+    last_list_total: int | None = None
+    last_list_returned: int | None = None
+    last_list_offset: int | None = None
+    for item in reversed(trace):
+        if item.get("kind") != "tool_result":
+            continue
+        payload = item.get("payload")
+        if not isinstance(payload, dict):
+            continue
+        if not isinstance(payload.get("requests"), list):
+            continue
+        total_visible = payload.get("total_visible")
+        if isinstance(total_visible, int) and not isinstance(total_visible, bool):
+            last_list_total = total_visible
+        returned = payload.get("returned")
+        if isinstance(returned, int) and not isinstance(returned, bool):
+            last_list_returned = returned
+        offset = payload.get("offset")
+        if isinstance(offset, int) and not isinstance(offset, bool):
+            last_list_offset = offset
+        break
     for item in reversed(trace):
         if item.get("kind") != "tool_result":
             continue
@@ -868,6 +892,13 @@ def _guard_model_calls(
         latest_draft_code=latest_draft_code,
         in_approval_code=in_approval_code,
         latest_todo_code=latest_todo_code,
+        request_detail_fetched=any(
+            item.get("kind") == "tool_call" and item.get("tool") == "get_purchase_request"
+            for item in trace
+        ),
+        last_list_total=last_list_total,
+        last_list_returned=last_list_returned,
+        last_list_offset=last_list_offset,
     )
     return tuple(
         ToolCall(

@@ -180,7 +180,7 @@ async def world(
 ) -> AsyncIterator[World]:
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
     # embedding 也要用**环境变量**固定成离线实现，原因有两层：
-    #   ① 默认配置是 `ollama`（真模型），而测试不该依赖外部服务在跑；
+    #   ① 默认配置是 `llamacpp`（真模型），而测试不该依赖外部服务在跑；
     #   ② 下面这行 `cache_clear()` 会把 Settings **重新构造**一遍 ——
     #      所以"改上一个 Settings 对象"的做法在这里是无效的（实测踩到：
     #      夹具改了对象，缓存一清就没了，测试仍然报 500"配置矛盾"）。
@@ -189,7 +189,7 @@ async def world(
 
     # ============================ 对话模型也必须固定成"没有远端" ============================
     # **实测踩到（2026-10-14）**：`backend/.env` 建好之后，这整套测试开始
-    # 真的去调本机 Ollama（日志里出现 `POST http://127.0.0.1:11434/v1/chat/completions`），
+    # 真的去调本机模型服务（日志里出现远端 chat completions 请求），
     # 于是回答变成真模型生成的，与"本地兜底会给出什么"的断言不符 —— 5 条一起红。
     #
     # 根因是**测试依赖了本机配置**。测试要断言的是**代码逻辑**
@@ -878,7 +878,7 @@ async def test_failed_upload_stays_visible_and_retry_makes_it_ready(
 ) -> None:
     """阶段 6.7：处理失败要**留下一条能重试的记录**，而不是"上传失败、库里什么都没有"。
 
-    这条用例用"embedding 一定失败"的替身把真实故障（本机 Ollama 没起）复现出来：
+    这条用例用"embedding 一定失败"的替身把真实故障（本机 embedding 服务没起）复现出来：
     ① 上传 → 502 + 结构化 code；
     ② 列表里能看到 `FAILED` 与 `failure_reason`（原先这里是一条都没有）；
     ③ 故障没恢复时重试 → 502，记录**仍然是 FAILED**（不会被弄丢）；
