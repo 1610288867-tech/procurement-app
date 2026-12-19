@@ -17,6 +17,8 @@ from app.domain.agent_task import (
     MAX_ACTIVE_TASKS_PER_USER,
     TASK_CANCELLING,
     TASK_FAILED,
+    TASK_QUEUED,
+    TASK_RUNNING,
     TASK_SUCCEEDED,
 )
 from app.errors import ConflictError, NotFoundError
@@ -130,11 +132,11 @@ class AgentTasksCoordinator:
         record = await self._get_visible(task_id, actor_id=actor_id, is_admin=is_admin)
         effective_actor = actor_id
         if is_admin and record.actor_id != actor_id:
-            # 管理员可停任意任务，但事件 actor 仍为空；版本栅栏不变。
+            # 管理员可停任意任务，事件 actor 记为任务所有者；版本栅栏不变。
             effective_actor = record.actor_id
-        if record.status not in {"QUEUED", "RUNNING"}:
+        if record.status not in {TASK_QUEUED, TASK_RUNNING}:
             raise ConflictError(f"任务状态是 {record.status}，不能取消")
-        if record.status == "QUEUED":
+        if record.status == TASK_QUEUED:
             updated = await self._tasks.cancel_queued(
                 task_id=record.id,
                 actor_id=effective_actor,
@@ -323,10 +325,8 @@ class AgentTaskRunner:
             version = int(record.version)
             await session.commit()
 
-        cancelled = False
-
         async def heartbeat() -> None:
-            nonlocal version, cancelled
+            nonlocal version
             while True:
                 await asyncio.sleep(self._heartbeat_seconds)
                 async with self._factory() as session:

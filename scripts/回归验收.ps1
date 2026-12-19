@@ -10,9 +10,9 @@
       6) 真实服务冒烟          —— backend\scripts\m6_smoke.py（对着 8000 打 HTTP，跑完自清理）
       7) 静默失败与接缝探针     —— backend\scripts\regression_probes.py（三条"不会报错只会算错"
                                   的约束 + 四条跨阶段接缝，跑完自清理）
-      8) 浏览器自检            —— scripts\浏览器自检.mjs（无窗口 Edge + CDP，25 项）
+      8) 浏览器自检            —— scripts\浏览器自检.mjs（无窗口 Edge + CDP，28 项）
       9) 知识库实测（M11）      —— scripts\m11-知识库实测.mjs（自起 Edge:9333，6 项）
-     10) 窄屏自检（375×812）    —— scripts\窄屏自检.mjs（自起 Edge:9222，与浏览器自检同口，20 项）
+     10) 窄屏自检（375×812）    —— scripts\窄屏自检.mjs（自起 Edge:9222，与浏览器自检同口，21 项）
      11) 知识库评测质量门禁     —— backend\scripts\knowledge_eval.py --gate
                                    （113 条 Golden QA = 旧 47 + 20 identifier + 46 复杂；MRR 门禁只看旧 47，
                                      比 Recall/MRR/回答率/拒答率硬门槛；

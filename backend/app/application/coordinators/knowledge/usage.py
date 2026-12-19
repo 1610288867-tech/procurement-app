@@ -111,9 +111,9 @@ class UsageOpsMixin(KnowledgeOpsCore):
         went_through_tools = (
             agent_used if agent_used is not None else agent_used_tools(agent_steps)
         )
+        # 无条件收口是 c766397（阶段 2 答案硬化）的有意设计：工具型回答也收口；
+        # 曾叠加的 went_through_tools 条件分支是幂等死代码（该函数幂等），已移除。
         answer = enforce_no_grounding_refusal(answer)
-        if not went_through_tools:
-            answer = enforce_no_grounding_refusal(answer)
         if went_through_tools or agent_run_id:
             # ============================ 为什么 `agent_run_id` 也算 ============================
             # 实测（7B，2026-10-15）撞到：Agent **确实跑了**（有 run_id）、

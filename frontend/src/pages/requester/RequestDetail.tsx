@@ -34,7 +34,7 @@ import {
   useWithdrawRequest,
 } from "../../api/hooks/useRequests";
 import { formatDate, formatDateTime } from "../../lib/datetime";
-import { formatFen, yuanToFen } from "../../lib/money";
+import { fenToYuan, formatFen, yuanToFen } from "../../lib/money";
 import { newIdempotencyKey } from "../../lib/idempotency";
 import { useConfirm, useToast } from "../../components/Feedback";
 import { ApprovalTimeline } from "../../components/ApprovalTimeline";
@@ -160,7 +160,7 @@ export default function RequestDetail() {
         spec: item.spec ?? "",
         quantity: String(item.quantity),
         unit: item.unit ?? "",
-        unitPriceYuan: (item.unit_price_fen / 100).toFixed(2),
+        unitPriceYuan: fenToYuan(item.unit_price_fen),
       })),
     );
     setLocalError(null);

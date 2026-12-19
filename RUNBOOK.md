@@ -264,6 +264,7 @@ cd backend
 | 浏览器主链 | `node scripts/浏览器自检.mjs`，自起独立 Edge |
 | 窄屏 | `node scripts/窄屏自检.mjs`，不得与主浏览器自检并行 |
 | 知识库 | `node scripts/m11-知识库实测.mjs`，使用 9333 |
+| chat 集成测试 | pytest 的 `test_chat_session_persistence.py` / `test_api_chat_feedback.py` 走真实 SSE 聊天：需 8081/8082 空闲且不与其它负载并行，否则静默挂起（2026-12-19 实测） |
 | m6 页面 | `node scripts/m6-页面实测.mjs`，需外部已开启 9222 Edge，不在固定回归内 |
 | 真服务冒烟 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/m6_smoke.py` |
 | 接缝探针 | 在 backend 运行 `./.venv/Scripts/python.exe scripts/regression_probes.py` |

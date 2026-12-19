@@ -23,7 +23,6 @@ TASK_CANCELLING = AgentTaskStatus.CANCELLING.value
 TASK_CANCELLED = AgentTaskStatus.CANCELLED.value
 TASK_SUCCEEDED = AgentTaskStatus.SUCCEEDED.value
 TASK_FAILED = AgentTaskStatus.FAILED.value
-TASK_TIMEOUT = AgentTaskStatus.TIMEOUT.value
 
 TASK_STATUSES = frozenset(status.value for status in AgentTaskStatus)
 ACTIVE_TASK_STATUSES = frozenset(
@@ -35,16 +34,6 @@ LEASE_SECONDS = 60.0
 MAX_ATTEMPTS = 2
 
 
-def can_cancel(status: str) -> bool:
-    return status in {TASK_QUEUED, TASK_RUNNING}
-
-
-def is_claimable(status: str, *, lease_expired: bool, attempts: int) -> bool:
-    if status == TASK_QUEUED:
-        return attempts < MAX_ATTEMPTS
-    return status == TASK_RUNNING and lease_expired and attempts < MAX_ATTEMPTS
-
-
 __all__ = [
     "ACTIVE_TASK_STATUSES",
     "LEASE_SECONDS",
@@ -52,6 +41,4 @@ __all__ = [
     "MAX_ATTEMPTS",
     "AgentTaskStatus",
     "TASK_STATUSES",
-    "can_cancel",
-    "is_claimable",
 ]
