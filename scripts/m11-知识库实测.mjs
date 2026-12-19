@@ -593,8 +593,9 @@ async function main() {
       const record = () => {
         const el = document.querySelector('[data-testid=chat-answer]');
         const len = el ? el.textContent.length : -1;
-        const button = document.querySelector('[data-testid=chat-send]');
-        const pending = !button || button.textContent.trim() !== '提问';
+        const turns = document.querySelectorAll('[data-testid=chat-turn]');
+        const latest = turns[turns.length - 1];
+        const pending = !latest || latest.getAttribute('data-status') !== 'done';
         const last = samples[samples.length - 1];
         if (!last || last.len !== len || last.pending !== pending) {
           samples.push({ ms: Date.now() - started, len: len, pending: pending });
@@ -608,8 +609,8 @@ async function main() {
       record();
       const timer = setInterval(record, 50);        // 兜底：万一 DOM 变更被合并成一次
 
-      // 收尾条件：按钮回到「提问」（这一轮真的结束了）且正文已经稳定 400ms。
-      // 稳定性是防"最后一个 delta 与按钮复位撞在一起"时把正文截断。
+      // 收尾条件：最新 chat-turn 的 data-status 回到 done（这一轮真的结束了）且正文已经稳定 400ms。
+      // 稳定性是防"最后一个 delta 与状态复位撞在一起"时把正文截断。
       let stableSince = null;
       while (Date.now() - started < 120000) {
         const last = samples[samples.length - 1];
