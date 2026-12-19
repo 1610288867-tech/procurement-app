@@ -303,21 +303,17 @@ class CorrectionsOpsMixin(SettlementOpsCore):
         if not await self._payments.mark_paid(second_payment.id):
             raise ConflictError("第二张付款单已被其他人处理，纠错未执行")
         released_fen = 0
-        if request.budget_id is not None:
-            amount_delta = int(second_payment.amount) - int(payment.amount)
-            if amount_delta > 0:
-                if not await self._budgets.corrected_spend(
-                    budget_id=request.budget_id,
-                    request_id=payment.request_id,
-                    amount_fen=amount_delta,
-                ):
-                    raise ConflictError("预算可用额度不足，无法支付纠错补差")
-            elif amount_delta < 0 and not await self._budgets.refund(
+        # ① 已退整笔旧票款（spent 不再含 P），这里按**新票绝对额**入账使 spent 终态 = N；
+        # 不能按差额 N−P 调整：等额票会把 spent 清零，小额票的守卫 spent ≥ P−N 永不成立。
+        if (
+            request.budget_id is not None
+            and not await self._budgets.corrected_spend(
                 budget_id=request.budget_id,
                 request_id=payment.request_id,
-                amount_fen=-amount_delta,
-            ):
-                raise ConflictError("预算已花金额不足，无法冲正纠错差额")
+                amount_fen=int(second_payment.amount),
+            )
+        ):
+            raise ConflictError("预算可用额度不足，无法记入纠错后的新票金额")
         if not await self._requests.transition_status(
             request_id=payment.request_id,
             expected_version=invoiced_version,

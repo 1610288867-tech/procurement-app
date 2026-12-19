@@ -14,6 +14,7 @@ from app.application.coordinators.settlement_shared import (
     SCOPE_PAY,
     payment_payload,
 )
+from app.domain.budget_policy import BudgetError
 from app.domain.enums import RequestStatus
 from app.domain.events import (
     INVOICE_MATCH_FAILED,
@@ -303,9 +304,14 @@ class PaymentsOpsMixin(SettlementOpsCore):
             # **不报错**：把它当成"这笔钱不走预算"处理（与 M7 的 `_release_all` 同一口径）。
             actual_fen = int(payment.amount)
         else:
-            plan = await self._budgets.settle(
-                budget_id=budget_id, request_id=payment.request_id, actual_fen=actual_fen
-            )
+            try:
+                plan = await self._budgets.settle(
+                    budget_id=budget_id, request_id=payment.request_id, actual_fen=actual_fen
+                )
+            except BudgetError as exc:
+                raise BusinessError(
+                    str(exc), status_code=422, code="BUDGET_SETTLE_OVER_RESERVED"
+                ) from exc
             released_fen = int(plan.release_fen)
 
         # ⑤ 主单推进（条件更新，带 version）

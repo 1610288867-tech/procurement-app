@@ -24,6 +24,7 @@ from app.infrastructure.records.purchase import RequestEventRecord
 from tests.test_api_payments import (
     ORDER_AMOUNT_FEN,
     World,
+    _budget_numbers,
     _create_payment,
     _drive_to_invoiced,
     _pay,
@@ -263,3 +264,53 @@ async def test_correction_chain_appends_complete_ordered_events(world: World) ->
     chain = kinds[correction_start:]
     assert chain.index(INVOICE_VOIDED) < chain.index(INVOICE_ADDED)
     assert chain.index(INVOICE_ADDED) < chain.index(PAYMENT_COMPLETED)
+
+
+async def test_correction_keeps_spent_at_equal_replacement_amount(world: World) -> None:
+    """**验收：等额新票纠错后，预算已花保持 N，不得被全额退款清零。**
+
+    纠错链 = ①退整笔旧票款 + ④按新票绝对额记账。若 ④ 只按差额 N−P 调整，
+    等额票的 `amount_spent` 会被清零 —— 净流出 24,000 分却记 0，可用额度虚高。
+    """
+    case = await _paid_case(world)
+    assert world.budget_id is not None
+    assert (await _budget_numbers(world.budget_id))[2] == ORDER_AMOUNT_FEN
+
+    response = await _correct(world, case)
+    assert response.status_code == 201, response.text
+
+    _, reserved, spent = await _budget_numbers(world.budget_id)
+    assert spent == ORDER_AMOUNT_FEN
+    assert reserved == 0
+
+
+async def test_correction_with_larger_replacement_sets_spent_to_new_amount(
+    world: World,
+) -> None:
+    case = await _paid_case(world)
+    assert world.budget_id is not None
+    larger = ORDER_AMOUNT_FEN + 2_000
+
+    body = _correction_body(case, invoice_no=f"FIX-{uuid.uuid4().hex[:8].upper()}")
+    body["amount_fen"] = larger
+    response = await _correct(world, case, body=body)
+    assert response.status_code == 201, response.text
+
+    _, _, spent = await _budget_numbers(world.budget_id)
+    assert spent == larger, "spent 终态必须等于新票绝对额，而不是差额 N−P"
+
+
+async def test_correction_with_smaller_replacement_sets_spent_to_new_amount(
+    world: World,
+) -> None:
+    case = await _paid_case(world)
+    assert world.budget_id is not None
+    smaller = ORDER_AMOUNT_FEN - 4_000
+
+    body = _correction_body(case, invoice_no=f"FIX-{uuid.uuid4().hex[:8].upper()}")
+    body["amount_fen"] = smaller
+    response = await _correct(world, case, body=body)
+    assert response.status_code == 201, response.text
+
+    _, _, spent = await _budget_numbers(world.budget_id)
+    assert spent == smaller

@@ -1054,6 +1054,31 @@ async def test_two_finance_users_paying_at_once_only_one_wins(world: World) -> N
     assert len(spend_rows) == 1, f"SPEND 流水只能有一条，实际 {spend_rows}"
 
 
+async def test_paying_over_reserved_is_422_with_budget_code(world: World) -> None:
+    """**验收：实付超过预留 → 422 业务错误，不是 500。**
+
+    订单金额（12 × 60,000 = 720,000）超过提交时预留（600,000）。
+    `settlement()` 按制度拒绝超预留结转并抛 `BudgetError`，协调者必须翻译成
+    422 `BUDGET_SETTLE_OVER_RESERVED`，不能让它落进兜底处理器变 500。
+    整链回滚：预算三数不动。
+    """
+    driven = await _drive_to_invoiced(
+        world, deal_unit_price_fen=60_000, invoice_amount_fen=720_000
+    )
+    request_id = driven["request_id"]
+    assert world.budget_id is not None
+    before = await _budget_numbers(world.budget_id)
+
+    created = await _create_payment(world, request_id)
+    assert created.status_code == 201, created.text
+    payment_id = created.json()["payment"]["id"]
+    paid = await _pay(world, payment_id, await _version(request_id))
+
+    assert paid.status_code == 422, paid.text
+    assert paid.json()["error"]["code"] == "BUDGET_SETTLE_OVER_RESERVED"
+    assert (await _budget_numbers(world.budget_id)) == before
+
+
 async def test_pay_replay_with_same_key_returns_the_first_response(world: World) -> None:
     """同键重放付款 → 逐字节相同的响应（网络超时后重试不该看到 409）。"""
     driven = await _drive_to_invoiced(world)
