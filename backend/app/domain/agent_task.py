@@ -13,7 +13,6 @@ class AgentTaskStatus(StrEnum):
     CANCELLED = "CANCELLED"
     SUCCEEDED = "SUCCEEDED"
     FAILED = "FAILED"
-    TIMEOUT = "TIMEOUT"
 
 
 TASK_QUEUED = AgentTaskStatus.QUEUED.value

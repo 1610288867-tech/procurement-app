@@ -60,7 +60,6 @@ const STATUS: Record<string, { label: string; tone: "neutral" | "success" | "war
   CANCELLED: { label: "已取消", tone: "neutral" },
   SUCCEEDED: { label: "已完成", tone: "success" },
   FAILED: { label: "失败", tone: "danger" },
-  TIMEOUT: { label: "超时", tone: "danger" },
 };
 
 const EVENT_STATUS: Record<string, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {
