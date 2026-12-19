@@ -48,7 +48,9 @@ TRANSITIONS: dict[RequestStatus, frozenset[RequestStatus]] = {
     RequestStatus.RECEIVED: frozenset({RequestStatus.INVOICED}),
     # M10 / 8.4：执行付款 → PAID；归档 → CLOSED（终态）。
     RequestStatus.INVOICED: frozenset({RequestStatus.PAID}),
-    RequestStatus.PAID: frozenset({RequestStatus.CLOSED}),
+    # INVOICED 是错票纠错链的回退边（换票重走收票→付款）：链路绕开
+    # can_transition 直接走仓储条件更新，但权威表必须与实现一致。
+    RequestStatus.PAID: frozenset({RequestStatus.INVOICED, RequestStatus.CLOSED}),
     RequestStatus.CLOSED: frozenset(),
 }
 

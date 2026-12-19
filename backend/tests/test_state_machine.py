@@ -131,3 +131,15 @@ def test_unknown_status_is_never_allowed(raw: str) -> None:
     assert can_transition(raw, RequestStatus.DRAFT) is False
     assert can_transition(RequestStatus.DRAFT, raw) is False
     assert allowed_targets(raw) == frozenset()
+
+
+def test_correction_chain_edges_are_legal() -> None:
+    """错票纠错链的两步回退必须在权威迁移表里：PAID→INVOICED→PAID。
+
+    纠错链（corrections.py）绕开 `can_transition` 直接走仓储条件更新，
+    但本表自称「唯一判定入口」—— 表里缺这条边时，任何依赖迁移表的
+    审计/重放工具都会把纠错链判成非法转移。
+    """
+    assert can_transition(RequestStatus.PAID.value, RequestStatus.INVOICED.value) is True
+    assert can_transition(RequestStatus.INVOICED.value, RequestStatus.PAID.value) is True
+    assert RequestStatus.CLOSED in allowed_targets(RequestStatus.PAID.value)

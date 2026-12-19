@@ -388,7 +388,11 @@ class AgentTaskRunner:
                 and latest.status == TASK_CANCELLING
                 and latest.claimed_by == self._worker_id
             ):
+                # 运行中收到取消请求：以 CANCELLED 落库（finish 会把 TASK_CANCELLING
+                # 翻译成 CANCELLED 且不投 TASK_SUCCEEDED 通知），结果不保留。
                 version = int(latest.version)
+                final_status = TASK_CANCELLING
+                value = None
             saved = await repo.finish(
                 task_id=task_id,
                 expected_version=version,
