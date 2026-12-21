@@ -132,6 +132,16 @@ class InvoicesOpsMixin(SettlementOpsCore):
                 "没收货就收票，等于跳过了验收这一环）"
             )
 
+        # 版本栅栏对**每一次**登记都生效：第一次是条件更新（下面），
+        # 第二张起主单不再推进，但过期版本同样要拒 —— 否则接口声明的
+        # 409「版本过期」形同虚设，过期客户端的并发编辑会被静默接受。
+        # 主单行已锁，这里的 version 就是库里的权威值。
+        if (
+            request.status == RequestStatus.INVOICED.value
+            and int(request.version) != expected_version
+        ):
+            raise ConflictError("版本已过期，或状态已被其他人改变，请刷新后重试")
+
         order = await self._fulfillment.order_of(request_id)
         if order is None:  # pragma: no cover - 状态机保证 RECEIVED 一定有订单
             raise ConflictError("这张单子标着已收货，但找不到订单 —— 数据不一致，请人工核对")

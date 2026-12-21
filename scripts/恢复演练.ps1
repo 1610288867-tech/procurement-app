@@ -283,6 +283,9 @@ if ($r.Code -ne 0) { throw "建库失败：$($r.Out -join "`n")" }
 Write-Host "已建临时库：$targetDb"
 
 # 从这里开始，任何失败都要把临时库收掉 —— 否则库里会攒下一堆 `_restore_check_*`
+# ⚠️ 核对失败**必须**改退出码：自动化（RUNBOOK 的 14 步回归、定时演练）按退出码判定，
+#    "打印 ❌ 然后退出 0" 会把不完整的恢复当成通过。
+$script:drillFailed = $false
 try {
     # ---- 3) 恢复（计时）----
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -307,8 +310,9 @@ try {
 
     Write-Host ''
     Write-Host '---- 结构核对 ----'
+    $structureOk = ("$tables".Trim() -eq "$srcTables".Trim())
     Write-Host ("public 表数：演练库 {0} / 源库 {1}  {2}" -f "$tables".Trim(), "$srcTables".Trim(),
-        $(if ("$tables".Trim() -eq "$srcTables".Trim()) { '✅' } else { '❌ 不一致' }))
+        $(if ($structureOk) { '✅' } else { '❌ 不一致' }))
     Write-Host ''
     Write-Host '---- 关键表行数核对 ----'
     $rows | Format-Table -AutoSize
@@ -318,6 +322,7 @@ try {
     } else {
         Write-Host "❌ 有 $($bad.Count) 张表行数不一致：$(($bad.表) -join ', ')"
     }
+    if (-not $structureOk -or $bad.Count -gt 0) { $script:drillFailed = $true }
 }
 finally {
     # ---- 5) 收尾：无论成功失败都收掉临时库与容器内中转文件 ----
@@ -335,6 +340,10 @@ finally {
 
 Write-Host ''
 Write-Host '================ 演练结论 ================'
+if ($script:drillFailed) {
+    Write-Host '❌ 恢复完成，但核对不一致（表数或关键表行数）：这份备份**不能**当作可用的恢复手段，按上面对照排查。'
+    exit 1
+}
 Write-Host ("RTO 实测下界（仅恢复耗时，不含故障发现与切换）：{0:N1} 秒" -f $sw.Elapsed.TotalSeconds)
 Write-Host ''
 Write-Host '⚠️ 这条路径**不覆盖**：备份文件本身丢失（备份与本机同盘）、增量/时间点恢复。'

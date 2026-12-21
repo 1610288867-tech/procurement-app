@@ -8,7 +8,9 @@ import type { TrackingStage } from "../api/client";
 const STATE_STYLE: Record<string, string> = {
   已完成: "bg-success-bg text-success",
   进行中: "bg-section text-primary",
-  等待他人: "bg-warn-bg text-warn",
+  // `bg-warn-bg text-warn` 这两个类不存在（正确的是 bg-warning-bg / text-warning），
+  // 之前渲染出来是无样式的白底，五档颜色实际上缺了一档
+  等待他人: "bg-warning-bg text-warning",
   异常阻塞: "bg-danger-bg text-danger",
   未开始: "bg-section text-muted",
 };

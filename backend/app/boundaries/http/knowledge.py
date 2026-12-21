@@ -39,6 +39,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -53,8 +54,13 @@ from pydantic import BaseModel, Field
 from app.application.coordinators.audit import AuditTrail
 from app.application.coordinators.knowledge import (
     ALLOWED_CONTENT_TYPES,
+    MAX_DOC_CHARS,
     KnowledgeCoordinator,
     build_knowledge_coordinator,
+)
+from app.application.knowledge_quota import (
+    charge_chat_quota,
+    ensure_chat_quota,
 )
 from app.application.ports import EmbeddingPort
 from app.application.tools import ConfirmationError, verify_confirmation
@@ -64,7 +70,7 @@ from app.boundaries.http.requests import purchase_coordinator
 from app.config import get_settings
 from app.domain.enums import AgentStopReason, ChatMessageRole, KnowledgeDocStatus, RequestStatus
 from app.domain.permissions import ROLE_ADMIN
-from app.errors import BusinessError, ChatQuotaExceededError, NotFoundError
+from app.errors import BusinessError, NotFoundError
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
 from app.infrastructure.circuit_breaker_store import shared_breaker
 from app.infrastructure.embeddings import LocalHashEmbedding, OpenAiCompatibleEmbedding
@@ -75,9 +81,11 @@ from app.infrastructure.llamacpp_runtime import (
 from app.infrastructure.object_store import LocalObjectStore
 from app.infrastructure.repositories.audit_repo import AuditLogRepository
 from app.infrastructure.resilient_chat import wrap_if_remote
-from app.infrastructure.token_quota import estimate_tokens, token_quota
+from app.infrastructure.token_quota import token_quota
 
 router = APIRouter(tags=["制度助手"])
+
+logger = logging.getLogger("procurement.knowledge")
 
 
 def _chat_model() -> Any:
@@ -404,53 +412,6 @@ class ArchiveDocIn(BaseModel):
 # ------------------------------------------------------------------ 问答
 
 
-def _quota_error(reason: str) -> ChatQuotaExceededError:
-    """把配额拒绝翻成 429。
-
-    用 429 而不是 403：403 是"你没权限"，而这里是"你问得太快 / 用超了配额" ——
-    重试有意义，所以状态码必须让客户端知道"可以再试"。
-    """
-    return ChatQuotaExceededError(reason)
-
-
-def _source_content(source: Any) -> str:
-    """从一条来源里取正文。**两种形状都要认**。
-
-    ============================ 这里踩过一个"不报错只算错"的坑 ============================
-    第一版写的是 `getattr(source, "content", "")` —— 那假设来源是 `Source` 对象。
-    但 HTTP 路径拿到的 `body["sources"]` 是**已经序列化过的字典**：
-
-        `getattr({"content": "..."}, "content", "")` → `""`   ← 不报错，静默取空
-
-    后果：**每条来源都算成 0 token**，配额只按"问题 + 回答"记账。
-    而上下文的主体恰恰是来源（5 条 × 600 字 ≈ 3000 token）——
-    于是配额上限形同虚设，一条正常提问只被记十几个 token。
-
-    这就是 AGENTS 里那类"不会报错、只会算错"的地方，只能靠**实际取值对账**发现
-    （我对着 `手工估算 vs 已记` 两个数才看出来）。
-    """
-    if isinstance(source, dict):
-        return str(source.get("content") or "")
-    return str(getattr(source, "content", ""))
-
-
-def _estimate_tokens_for_quota(*, question: str, sources: list[Any], answer: str) -> int:
-    """这次问答大概吃掉多少 token（**配额记账用，不是真实用量**）。
-
-    ============================ 为什么要算上来源 ============================
-    上下文的主体是**检索到的制度片段**（检索 5 条 × 600 字 ≈ 3000 token），
-    而不是用户那十几个字的问题。只按问题估算的话配额形同虚设 ——
-    一次提问实际吃掉几千 token，账上只记十几，上限 20 万会被刷成几万次。
-
-    ⚠️ 这个数**只用于配额判断**：`chat_messages.prompt_tokens` 里存的必须是
-    模型返回的真实用量（拿不到就留 `NULL`），两者绝不能混
-    （见 `domain/cost.py` 的口径说明）。
-    """
-    return estimate_tokens(question + answer) + sum(
-        estimate_tokens(_source_content(source)) for source in sources
-    )
-
-
 @router.post("/api/v1/chat", response_model=AskOut, summary="问制度（非流式）")
 async def ask(
     payload: AskIn, user: CurrentUser, session: SessionDep
@@ -461,13 +422,12 @@ async def ask(
     这句话由后端直接给出（`used_model=false`），不会去问模型 ——
     决定权在 `domain/grounded_answer.decide_grounding`，只有那一处。
 
-    **提问要过 token 配额**（见 `infrastructure/token_quota.py`）：
+    **提问要过 token 配额**（见 `application/knowledge_quota.py` ——
+    与 Agent 任务 Worker 共用同一份闸门）：
     AI 接口的滥用成本在 token 上而不在请求数上，所以按 token 限额。
     """
     now = time.time()
-    reason = await token_quota.check(str(user.id), now=now)
-    if reason is not None:
-        raise _quota_error(reason)
+    await ensure_chat_quota(token_quota, str(user.id), now=now)
 
     coordinator = knowledge_coordinator(session)
     body = await coordinator.ask(        user_id=user.id,
@@ -477,31 +437,9 @@ async def ask(
         actor=user,
         run_id=payload.run_id,
     )
-    await _charge_quota(user, body, question=payload.question, now=now)
+    await charge_chat_quota(token_quota, str(user.id), body, question=payload.question, now=now)
     return AskOut.model_validate(body)
 
-
-async def _charge_quota(
-    user: CurrentUser, body: dict[str, Any], *, question: str, now: float
-) -> None:
-    """按这次问答记一笔 token 用量。
-
-    ============================ 拿不到真实用量时**必须**按估算记账 ============================
-    流式接口可能不返回 `usage`。此时若记 0，"上游不返回 usage"就成了一条
-    **绕过配额的免费通道** —— 而那恰恰是最该被限制的路径（用量无法核对）。
-    所以这里：**有真实用量就用真实的，没有就用估算上界**。
-    """
-    prompt_tokens = body.get("prompt_tokens")
-    completion_tokens = body.get("completion_tokens")
-    if prompt_tokens is not None and completion_tokens is not None:
-        charged = int(prompt_tokens) + int(completion_tokens)
-    else:
-        charged = _estimate_tokens_for_quota(
-            question=question,
-            sources=body.get("sources") or [],
-            answer=str(body.get("answer") or ""),
-        )
-    await token_quota.record(str(user.id), tokens=charged, now=now)
 
 @router.post("/api/v1/chat/stream", summary="问制度（SSE 流式）")
 async def ask_stream(
@@ -516,9 +454,7 @@ async def ask_stream(
     前端走的就是流式那条路，等于没有限流。
     """
     now = time.time()
-    reason = await token_quota.check(str(user.id), now=now)
-    if reason is not None:
-        raise _quota_error(reason)
+    await ensure_chat_quota(token_quota, str(user.id), now=now)
 
     coordinator = knowledge_coordinator(session)
     events = coordinator.ask_stream(
@@ -560,23 +496,42 @@ async def _charge_quota_stream(
     """
     charged_already = False
     answer_pieces: list[str] = []
-    async for name, data in events:
-        if name == "delta":
-            answer_pieces.append(str(data.get("text") or ""))
-        if name in ("done", "error") and not charged_already:
-            charged_already = True
-            await _charge_quota(
-                user,
+    try:
+        async for name, data in events:
+            if name == "delta":
+                answer_pieces.append(str(data.get("text") or ""))
+            if name in ("done", "error") and not charged_already:
+                charged_already = True
+                await charge_chat_quota(
+                    token_quota,
+                    str(user.id),
+                    {
+                        "prompt_tokens": data.get("prompt_tokens"),
+                        "completion_tokens": data.get("completion_tokens"),
+                        "sources": data.get("sources") or [],
+                        "answer": "".join(answer_pieces),
+                    },
+                    question=question,
+                    now=now,
+                )
+            yield name, data
+    finally:
+        # 客户端中途断开（GeneratorExit）或上游抛异常时，模型已经烧掉的 token
+        # 不能因为"没等到 done"就免单 —— 那正是绕过每日配额的免费通道。
+        # 按估算上界记账；正常结束（done/error 已记过）这里不重复记。
+        if not charged_already:
+            await charge_chat_quota(
+                token_quota,
+                str(user.id),
                 {
-                    "prompt_tokens": data.get("prompt_tokens"),
-                    "completion_tokens": data.get("completion_tokens"),
-                    "sources": data.get("sources") or [],
+                    "prompt_tokens": None,
+                    "completion_tokens": None,
+                    "sources": [],
                     "answer": "".join(answer_pieces),
                 },
                 question=question,
                 now=now,
             )
-        yield name, data
 
 
 async def _sse(
@@ -594,11 +549,21 @@ async def _sse(
         async for name, data in events:
             payload = json.dumps(data, ensure_ascii=False)
             yield f"event: {name}\ndata: {payload}\n\n".encode()
+    except BusinessError as exc:
+        # 业务错误（会话不存在 / 状态不允许这类 404/409 语义）的消息**本来就是
+        # 给人看的**，原样透传 —— 收敛成通用话术会让"拿别人的会话来提问"
+        # 与"服务炸了"在界面上分不开。
+        yield f"event: error\ndata: {json.dumps({'code': exc.code, 'message': str(exc)}, ensure_ascii=False)}\n\n".encode()
     except Exception as exc:  # noqa: BLE001
         # 协调者内部的错误已经尽量转成 `error` 事件了；能走到这里的
         # 多半是更外层的问题（序列化、连接断开之前的最后一次写）。
         # **仍然发一条 error**：让前端知道"结束得不对"，而不是当成正常 done。
-        payload = json.dumps({"message": f"服务端异常：{exc}"}, ensure_ascii=False)
+        # 异常原文可能带内部地址，只进日志；外发固定话术。
+        logger.warning("chat stream failed error=%s", exc, exc_info=True)
+        payload = json.dumps(
+            {"code": "CHAT_STREAM_FAILED", "message": "服务端异常，本次回答未完成，请重试"},
+            ensure_ascii=False,
+        )
         yield f"event: error\ndata: {payload}\n\n".encode()
 
 
@@ -788,6 +753,15 @@ async def upload_doc(
     审计（H-002）记的是**受理成功**：文档行已建、可重试；之后处理失败（502）
     不会撤销这条审计，也不会再补一条“处理失败”。
     """
+    # 大小前置判断：UTF-8 每字符至多 4 字节，字节数超过「字符上限 × 4」必然超限，
+    # 不必把全文读进内存再验（`await file.read()` 是全量读，超限文件等于白吃内存）。
+    # 字符级精确校验仍在协调者里（解码之后）。
+    if file.size is not None and file.size > MAX_DOC_CHARS * 4:
+        raise BusinessError(
+            f"文件字节已超过制度文档 {MAX_DOC_CHARS} 字符上限，请拆分后分次上传",
+            status_code=422,
+            code="KNOWLEDGE_DOC_TOO_LARGE",
+        )
     raw = await file.read()
     content_type = file.content_type or "application/octet-stream"
     coordinator = knowledge_coordinator(

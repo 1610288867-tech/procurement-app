@@ -141,6 +141,13 @@ class DocumentsOpsMixin(KnowledgeOpsCore):
             raise ConflictError(
                 f"《{title}》的第 {version} 版已经存在了（同一份制度同一版本只能传一次）"
             ) from exc
+        except Exception:
+            # 行没建成功（连接断开 / 审计失败 / 其它异常）：回滚后库里没有这条文档，
+            # 落盘的原文同样成了没人引用的孤儿 —— 与撞号分支同一处理，原样上抛
+            # （错误码不变，由调用方决定给客户端看什么）。
+            await self._uow.rollback()
+            self._store.delete(storage_key)
+            raise
 
         try:
             await self._index(doc.id, text)

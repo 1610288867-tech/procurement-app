@@ -39,7 +39,6 @@ import {
   EmptyState,
   ErrorNote,
   Field,
-  HintNote,
   Input,
   ListToolbar,
   Loading,
@@ -418,9 +417,10 @@ export default function AdminKnowledge() {
                             {expanded === doc.id ? "收起" : "看切分"}
                           </Button>
                           {/* 低频操作（停用 / 恢复 / 重新处理）收进操作菜单：
-                              原来三个按钮竖着堆在单元格里，行高和换行都被它们撑坏。 */}
-                          {(doc.active || !doc.active) && (
-                            <DropdownMenu.Root>
+                              原来三个按钮竖着堆在单元格里，行高和换行都被它们撑坏。
+                              （恒真条件 `doc.active || !doc.active` 已删——它可能是
+                              “以后按状态过滤”的残留，现在无条件显示菜单。） */}
+                          <DropdownMenu.Root>
                               <DropdownMenu.Trigger asChild>
                                 <button
                                   type="button"
@@ -482,7 +482,6 @@ export default function AdminKnowledge() {
                                 </DropdownMenu.Content>
                               </DropdownMenu.Portal>
                             </DropdownMenu.Root>
-                          )}
                         </div>
                       </Cell>
                     </Row>
@@ -600,12 +599,8 @@ export default function AdminKnowledge() {
           {localError && <p className="text-sm text-danger">{localError}</p>}
           <ErrorNote error={upload.error} />
 
-          {upload.isSuccess && (
-            <HintNote>
-              上传成功，正在切分与算向量 —— 列表里那份文档的「处理中」变成「已就绪」才算真的可用
-              （此页面会自动重查）。
-            </HintNote>
-          )}
+          {/* 成功后的提示不放在弹窗里：上传一成功弹窗就关了（见 upload.onSuccess），
+              用户根本看不到 —— 提示由 toast.success 承担，这里是死代码残留。 */}
         </form>
       </Dialog>
 

@@ -33,6 +33,7 @@ import type {
   OrderDetailOut,
   OrderLineOut,
   OrderOut,
+  PaidInvoiceCorrectionOut,
   PaymentCreatedOut,
   PaymentOut,
   PaymentStatus,
@@ -141,6 +142,9 @@ export type CloseResult = CloseOut;
  * 前端自己拿 `amount_fen - 累计` 去减，只要有一次并发就会显示成"还能多退"。
  */
 export type RefundResult = RefundOut;
+
+/** 一次错票纠错的结果：旧单（已退满）、新单（已付款）与中间事实都回给界面。 */
+export type PaidInvoiceCorrection = PaidInvoiceCorrectionOut;
 
 // ================================================================ 接口
 
@@ -322,6 +326,28 @@ export const fulfillmentApi = {
     }),
 
   getPayment: (paymentId: string) => request<Payment>(`/api/v1/payments/${paymentId}`),
+
+  /** 已付款错票完整纠错：全额退款 → 回 INVOICED → 作废旧票 → 登记新票 → 再付款。
+   *
+   * 一条原子资金链，任一步失败整体回滚。供应商必须与订单供应商一致，
+   * 主单必须还是 PAID 且这张付款单未冲正过（409/422 由后端判）。 */
+  correctPaidInvoice: (
+    paymentId: string,
+    body: {
+      supplier_id: string;
+      invoice_no: string;
+      amount_fen: number;
+      tax_amount_fen?: number;
+      issued_on?: string | null;
+      version: number;
+    },
+    idempotencyKey: string,
+  ) =>
+    request<PaidInvoiceCorrection>(`/api/v1/payments/${paymentId}/invoice-corrections`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: { "Idempotency-Key": idempotencyKey },
+    }),
 
   /** 归档（`PAID → CLOSED`，终态）。 */
   closeRequest: (requestId: string, version: number) =>

@@ -160,6 +160,34 @@ if (-not $dbHealthy) {
     exit 1
 }
 
+# ---- 前置检查：应用依赖与本地 AI 资产 ----
+
+if ($startApi) {
+    $apiPython = Join-Path $repoRoot 'backend\.venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $apiPython)) {
+        Write-Error "找不到后端虚拟环境：$apiPython`n先按 RUNBOOK 1.2 建环境：cd backend; py -3.12 -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements.txt --only-binary=:all:"
+        exit 1
+    }
+
+    $llama = Join-Path $repoRoot 'backend\.llamacpp'
+    $aiFiles = @(
+        (Join-Path $llama 'llama-server.exe'),
+        (Join-Path $llama 'models\Qwen3-4B-Instruct-2507-Q4_K_M.gguf'),
+        (Join-Path $llama 'models\bge-small-zh-v1.5-f16.gguf')
+    )
+    if ($aiFiles | Where-Object { -not (Test-Path -LiteralPath $_) }) {
+        Write-Host "  [提示] 本地 AI 运行时或模型资产不完整：业务功能可正常使用，AI 问答/检索会明确报错；准备方法见 RUNBOOK 1.8。"
+    }
+}
+
+if ($startWeb) {
+    $webModules = Join-Path $repoRoot 'frontend\node_modules'
+    if (-not (Test-Path -LiteralPath $webModules)) {
+        Write-Error "前端依赖还没装：cd frontend; npm install"
+        exit 1
+    }
+}
+
 # ---- 启动后端 ----
 
 if ($startApi) {

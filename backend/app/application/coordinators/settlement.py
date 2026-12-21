@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from app.application.coordinators.corrections import CorrectionsOpsMixin
@@ -336,7 +337,9 @@ class SettlementCoordinator(
             expected_version=expected_version,
             from_status=RequestStatus.PAID.value,
             to_status=RequestStatus.CLOSED.value,
-            extra={},
+            # 归档是这张单子真正的「关闭时刻」：closed_at 在这里写真实时间。
+            # （审批通过进 SOURCING 不写；驳回/撤回/丢弃在各自入口写。）
+            extra={"closed_at": datetime.now(UTC)},
         )
         if not moved:
             raise ConflictError("版本已过期，或状态已被其他人改变，请刷新后重试")

@@ -322,6 +322,18 @@ class SourcingCoordinator:
             roles=roles,
             department_id=department_id,
         )
+        # 与定标拿同一把主单行锁：不锁的话，「读到 SOURCING → 插入报价」
+        # 可能与并发定标交错，落出一张 AWARDED 单上还挂着 SUBMITTED 报价。
+        locked = await self._requests.lock_request(
+            request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
+            actor_id=actor_id,
+        )
+        if locked is None:  # pragma: no cover - 可见性已在上面核过
+            raise NotFoundError(f"采购申请不存在：{request_id}")
+        request = locked
         if request.status != RequestStatus.SOURCING.value:
             raise ConflictError(
                 f"这张单子现在是 {request.status}，只有询价中（SOURCING）的申请可以登记报价"
@@ -414,6 +426,21 @@ class SourcingCoordinator:
                 f"这张单子现在是 {request.status}，不能定标"
                 "（只有询价中的申请可以定标；已定标的单子会一直停在 AWARDED）"
             )
+        # 锁住主单行：两个采购专员**同时给同一张申请的不同供应商定标**时，
+        # 各自只会锁自己的报价行，随后「落选其余报价」会互相等对方的行锁 ——
+        # 死锁，报 503 而不是 409。主单行锁把并发定标串行化：
+        # 后到的一方在锁上等到前者提交，读到 AWARDED → 走上面的 409。
+        # 登记报价（add_quotation）拿同一把锁，报价与定标也不会交错。
+        locked = await self._requests.lock_request(
+            request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
+            actor_id=actor_id,
+        )
+        if locked is None:  # pragma: no cover - 可见性已在上面核过
+            raise NotFoundError(f"采购申请不存在：{request_id}")
+        request = locked
 
         # ① 先惰性结算再读（**唯一入口** `quotations_ready`）：
         #    这样"判定用的家数"与"界面上看到的家数"是同一份事实
@@ -467,9 +494,12 @@ class SourcingCoordinator:
             )
         normalized_reason = normalize_selection_reason(selection_reason)
 
-        # ④ **抢定标权**：条件更新。抢输的一方在动任何数据之前就退出
+        # ④ **抢定标权**：条件更新（守卫含「该申请还没有 SELECTED 报价」）。
+        # 抢输的一方在动任何数据之前就退出
         if not await self._quotations.mark_awarded(
-            target_row.id, selection_reason=normalized_reason
+            target_row.id,
+            request_id=request_id,
+            selection_reason=normalized_reason,
         ):
             raise ConflictError("该申请刚刚已被定标（或这条报价状态已变），请刷新后重试")
 

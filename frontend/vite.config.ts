@@ -38,6 +38,11 @@ export default defineConfig({
       // 健康检查在根路径下（这是通用约定，不改它去迁就代理），
       // 所以这里要单独转发一次——否则前端调 /health/ready 会 404。
       "/health": { target: apiTarget, changeOrigin: true },
+
+      // 接口文档（Swagger UI / OpenAPI JSON）：侧栏「接口文档」链接用相对路径，
+      // 与 /api 走同一个 target —— 硬编码 127.0.0.1:8000 在换端口/容器下必挂。
+      "/docs": { target: apiTarget, changeOrigin: true },
+      "/openapi.json": { target: apiTarget, changeOrigin: true },
     },
     // 生产构建的预览（vite preview）也要同一套代理：性能实测与验收打的是
     // 构建产物而非 dev server，没有它 /api 在 preview 下就不通（2026-12-05 性能实测所需）。

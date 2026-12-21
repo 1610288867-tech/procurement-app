@@ -832,15 +832,17 @@ async function main() {
     await waitFor(page, "location.pathname === '/'", "requester 登录成功");
     const rqSidebar = await page.evaluate(sidebarTextExpr);
     const rqMenu = await page.evaluate(menuItemsExpr);
-    // 5 项 = 工作台 / 我的申请 / 我的待办 / 制度助手 / 合格供应商
-    //（M5 加「我的申请」，M6 加「我的待办」，M11 加「制度助手」—— 后两个都不限角色）。
+    // 6 项 = 工作台 / 我的申请 / 我的待办 / Agent 任务 / 制度助手 / 合格供应商
+    //（M5 加「我的申请」，M6 加「我的待办」，M11 加「制度助手」—— 后两个都不限角色；
+    //   2026-12-20 把「Agent 任务」入口从管理员块移到「我的工作」—— 该页本来就是
+    //   "我的任务"，路由也只要求登录，入口不该只有管理员看得见）。
     // **M10 的「履约工作台」不在这一组里**：它只对采购 / 收货 / 财务三个角色显示，
     // 而 requester 一个都没有 —— 这条断言同时也在守着"履约菜单不会漏给所有人"。
     // 断言写成"恰好这几项"，而不是"数量等于 N"：数量对不上时，
     // 报错信息里能直接看出多了或少了哪一项。
     check("B1 requester 侧边栏没有管理员菜单，只剩普通员工的几项",
       rqSidebar.includes("张申请") && rqSidebar.includes("申请人")
-      && rqMenu.join("/") === "工作台/我的申请/我的待办/制度助手/合格供应商",
+      && rqMenu.join("/") === "工作台/我的申请/我的待办/Agent 任务/制度助手/合格供应商",
       "菜单=" + rqMenu.join("/"));
 
     // ---------- B1+ 提交前预演与证据包（只读功能 + 原有写路径） ----------

@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -53,6 +54,8 @@ from app.infrastructure.repositories.idempotency_repo import (
 )
 
 T = TypeVar("T")
+
+logger = logging.getLogger("procurement.idempotency")
 
 #: 占位行卡住多久算"过期"。两分钟足够任何一次正常请求走完。
 STALE_CLAIM_SECONDS = 120
@@ -119,17 +122,29 @@ class IdempotencyCoordinator:
                 await claim_session.commit()
                 if replay is not None:
                     return self._decide(replay, fingerprint)
+                # 撞了索引却又查不到那一行：占位刚被过期清理删掉（或正被删）。
+                # **不能**就此当作"没人占位"继续执行 —— 那会让并发重试全部真跑一遍。
+                # 返回可重试的 409，等清理事务提交后再来。
+                raise ConflictError("幂等记录正在被清理，请稍后重试")
 
         # ---- 2. 业务事务 ----
         try:
             value = await work()
         except Exception:
             # 业务失败要把占位行标成 FAILED，否则这把 key 会一直占用到过期为止
-            await self._mark_failed(actor_id=actor_id, scope=scope, key=key)
+            await self._mark_failed(
+                actor_id=actor_id, scope=scope, key=key, payload_hash=fingerprint
+            )
             raise
 
         # ---- 3. 记录事务 ----
-        await self._record(actor_id=actor_id, scope=scope, key=key, body=dump(value))
+        await self._record(
+            actor_id=actor_id,
+            scope=scope,
+            key=key,
+            payload_hash=fingerprint,
+            body=dump(value),
+        )
         return IdempotentResult(value=value, replayed=False)
 
     async def run_atomic(
@@ -178,12 +193,15 @@ class IdempotencyCoordinator:
                 actor_id=actor_id,
                 scope=scope,
                 key=key,
+                payload_hash=fingerprint,
                 response=dump(value),
             )
             if not completed:
                 raise ConflictError("幂等完成状态写入失败，请稍后重试")
         except Exception:
-            await self._mark_failed(actor_id=actor_id, scope=scope, key=key)
+            await self._mark_failed(
+                actor_id=actor_id, scope=scope, key=key, payload_hash=fingerprint
+            )
             raise
 
         # 这一步是业务结果与 COMPLETED 的唯一提交点。提交结果不确定时
@@ -210,21 +228,40 @@ class IdempotencyCoordinator:
         actor_id: uuid.UUID,
         scope: str,
         key: str,
+        payload_hash: str,
         body: Mapping[str, Any],
     ) -> None:
         """把响应与 COMPLETED 回填，并提交。
 
         这一次提交必须在**业务提交之后**（业务已经落库了，记录没落上，
         最坏结果是这把 key 过期后可以再来一次；反过来则会丢掉业务结果）。
+
+        complete() 更新不到行（占位被过期清理删掉、或已被同键异载荷请求重新占走）
+        时**不能抛错**：业务已经提交，抛错只会让客户端重试一次已经做完的事。
+        但也**不能当作什么都没发生** —— 那正是"同键重复执行"唯一的现场痕迹，
+        所以记 warning（带完整键身份），由日志与监控去追。
         """
         await self._session.commit()
-        await IdempotencyRepository(self._session).complete(
-            actor_id=actor_id, scope=scope, key=key, response=body
+        completed = await IdempotencyRepository(self._session).complete(
+            actor_id=actor_id,
+            scope=scope,
+            key=key,
+            payload_hash=payload_hash,
+            response=body,
         )
+        if not completed:
+            logger.warning(
+                "idempotency complete missed actor=%s scope=%s key=%s —— "
+                "占位行已不属于本次请求（被过期清理或同键异载荷请求取代），"
+                "业务结果已提交但幂等记录未回填",
+                actor_id,
+                scope,
+                key,
+            )
         await self._session.commit()
 
     async def _mark_failed(
-        self, *, actor_id: uuid.UUID, scope: str, key: str
+        self, *, actor_id: uuid.UUID, scope: str, key: str, payload_hash: str
     ) -> None:
         """业务失败：回滚业务事务，把**占位行删掉**。
 
@@ -232,6 +269,10 @@ class IdempotencyCoordinator:
         业务已经失败了，继续占着这把 key 只会让用户的重试也拿到 409 ——
         那是最糟的体验：明明什么都没做成，却告诉他"重复提交"。
         （实施计划第 4 步允许"标记 FAILED 或直接删掉"，这里选后者，少一个状态分支。）
+
+        DELETE 限定 `payload_hash + IN_PROGRESS`：业务执行期间占位可能已被
+        过期清理删掉、并被**另一份载荷**的同键请求重新占走 —— 那一行不是我们的，
+        删了它等于替别人放行同一把 key。
 
         用**独立的会话**去做：业务会话这时已经不可用了。
         """
@@ -242,6 +283,8 @@ class IdempotencyCoordinator:
                     IdempotencyRecord.actor_id == actor_id,
                     IdempotencyRecord.scope == scope,
                     IdempotencyRecord.key == key,
+                    IdempotencyRecord.payload_hash == payload_hash,
+                    IdempotencyRecord.status == STATUS_IN_PROGRESS,
                 )
             )
             await session.commit()

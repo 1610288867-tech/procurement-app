@@ -10,7 +10,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
-import { request } from "../../api/client";
+import { api, request } from "../../api/client";
 import {
   Badge,
   Card,
@@ -26,13 +26,6 @@ import {
 } from "../../components/ui";
 import { formatDate, formatDateTime } from "../../lib/datetime";
 import { formatFen } from "../../lib/money";
-
-type SupplierOption = {
-  id: string;
-  code: string;
-  name: string;
-  qualification_expires_at: string | null;
-};
 
 type PerformanceOrder = {
   order_no: string;
@@ -97,7 +90,10 @@ export default function AdminSupplierPerformance() {
 
   const suppliers = useQuery({
     queryKey: ["admin", "supplier-options"],
-    queryFn: () => request<SupplierOption[]>("/api/v1/suppliers"),
+    // 用 admin 全量端点而不是公开的 /api/v1/suppliers（后者只返回合格供应商）：
+    // 文案承诺「停用/资质过期的也在下拉里」—— 停用供应商的绩效是历史事实，
+    // 管理员恰恰要回看；公开端点会让他们"没搜到就是没有"。
+    queryFn: () => api.adminListSuppliers(),
   });
 
   const selected = supplierId || suppliers.data?.[0]?.id || "";

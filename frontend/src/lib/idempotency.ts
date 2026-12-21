@@ -11,10 +11,26 @@
  * 所以键在**发起动作之前**生成一次，成功之后才丢弃；用 `lib/idempotency.ts`
  * 的 `newIdempotencyKey()` 产生。
  */
+import { useState } from "react";
 
 export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** 给「会改变结果」的动作配一把**会随动作轮换**的幂等键（React hook）。
+ *
+ * 键在动作发起前生成一次，成功后才轮换；请求失败时保留同一把：
+ * 服务端可能已经提交但响应丢失，下一次重试必须让它认成同一件事。
+ * 每次渲染/重试都新生成一把则等于没有幂等。
+ *
+ * 以前这个 hook 只在 Fulfillment.tsx 里有一份本地拷贝，
+ * AgentTasks 又自己写了一份 `crypto.randomUUID()`（非安全上下文直接抛）——
+ * 两份口径会漂，收拢到这里一处。
+ */
+export function useIdempotencyKey(): [string, () => void] {
+  const [key, setKey] = useState(() => newIdempotencyKey());
+  return [key, () => setKey(newIdempotencyKey())];
 }

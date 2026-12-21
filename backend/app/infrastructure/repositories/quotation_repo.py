@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.sourcing_policy import (
@@ -137,18 +137,43 @@ class QuotationRepository:
         return len(list(result.scalars().all()))
 
     async def mark_awarded(
-        self, quotation_id: uuid.UUID, *, selection_reason: str | None = None
+        self,
+        quotation_id: uuid.UUID,
+        *,
+        request_id: uuid.UUID,
+        selection_reason: str | None = None,
     ) -> bool:
         """把选中的那条报价标成 `SELECTED`（**条件更新**）。
 
-        守卫：`status = SUBMITTED`。两个人同时定标时，只有一个人能把它从
-        `SUBMITTED` 推走；另一个人受影响行数为 0，会拿到 409。
+        守卫两条都进 `WHERE`（模块头承诺的口径）：
+        `status = SUBMITTED` 与「该申请还没有任何 `SELECTED` 报价」。
+        第二条是**定标权的数据库防线** —— 第一道防线是协调者定标前的
+        请求行锁（同一时刻只有一个定标事务能进），但跨路径的写入不该
+        依赖调用方都记得先拿锁。
+
+        ⚠️ `NOT EXISTS` 子查询在 READ COMMITTED 下看不见别人**未提交**的
+        `SELECTED`，所以它挡不住两个并发定标互相放行 —— 防并发靠请求行锁，
+        这里挡的是"别的代码路径绕过锁写进来的 SELECTED"。
         """
-        return await self._conditional_status(
-            quotation_id,
-            from_status=QUOTE_SUBMITTED,
-            selection_reason=selection_reason,
+        already_selected = exists(
+            select(QuotationRecord.id).where(
+                QuotationRecord.request_id == request_id,
+                QuotationRecord.status == QUOTE_SELECTED,
+            )
         )
+        statement = (
+            update(QuotationRecord)
+            .where(
+                QuotationRecord.id == quotation_id,
+                QuotationRecord.status == QUOTE_SUBMITTED,
+                ~already_selected,
+            )
+            .values(status=QUOTE_SELECTED, selection_reason=selection_reason)
+            .returning(QuotationRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
 
     async def mark_not_selected(self, request_id: uuid.UUID, *, keep_id: uuid.UUID) -> int:
         """其余报价标成 `NOT_SELECTED`（含已过期的那些）。
@@ -169,26 +194,6 @@ class QuotationRepository:
         )
         result = await self.session.execute(statement)
         return len(list(result.scalars().all()))
-
-    async def _conditional_status(
-        self,
-        quotation_id: uuid.UUID,
-        *,
-        from_status: str,
-        selection_reason: str | None = None,
-    ) -> bool:
-        statement = (
-            update(QuotationRecord)
-            .where(
-                QuotationRecord.id == quotation_id,
-                QuotationRecord.status == from_status,
-            )
-            .values(status=QUOTE_SELECTED, selection_reason=selection_reason)
-            .returning(QuotationRecord.id)
-            .execution_options(synchronize_session=False)
-        )
-        result = await self.session.execute(statement)
-        return result.scalar_one_or_none() is not None
 
 
 def quotation_facts(

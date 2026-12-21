@@ -36,6 +36,7 @@ from app.boundaries.deps import CurrentUser, SessionDep
 # 审批链全都在里面，另建一个只会多一份会漂移的装配代码。
 # （依赖方向是单向的：本模块 import requests，requests 不知道附件的存在。）
 from app.boundaries.http.requests import purchase_coordinator
+from app.domain.attachments import MAX_ATTACHMENT_BYTES
 from app.errors import BusinessError
 
 router = APIRouter(tags=["附件"])
@@ -81,8 +82,16 @@ def _content_disposition(filename: str) -> str:
     HTTP 头是 latin-1，Starlette 会在编码时抛 `UnicodeEncodeError`，接口直接 500。
     正确写法是 RFC 5987 的 `filename*=UTF-8''<百分号编码>`；
     同时给一个 ASCII 版 `filename=` 兜住不认识 `filename*` 的老客户端。
+    ASCII 兜底还要剥掉引号与换行：`\r\n` 是合法 ASCII，原样写进
+    `filename="…"` 就是响应头注入。
     """
-    ascii_fallback = filename.encode("ascii", "replace").decode("ascii").replace('"', "_")
+    ascii_fallback = (
+        filename.encode("ascii", "replace")
+        .decode("ascii")
+        .replace('"', "_")
+        .replace("\r", "_")
+        .replace("\n", "_")
+    )
     return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{quote(filename)}"
 
 
@@ -101,9 +110,17 @@ async def upload_attachment(
 ) -> AttachmentOut:
     """上传。
 
-    `UploadFile` 已经把内容读进内存（10 MB 上限之内），这里 `await file.read()`
-    拿到字节交给领域层的六步校验 —— **先校验、后落盘**，不合格的字节永远不落地。
+    大小先用 `file.size`（multipart 头里声明的字节数）前置判断，超限直接 422：
+    先 `await file.read()` 全量进内存再判，等于"超限文件也要先吃满内存"。
+    字节级校验仍在领域层（这里只是省内存的前置闸）；`size` 缺失（罕见客户端）
+    就退回读后再验的老路径。
     """
+    if file.size is not None and file.size > MAX_ATTACHMENT_BYTES:
+        limit_mb = MAX_ATTACHMENT_BYTES // (1024 * 1024)
+        raise BusinessError(
+            f"文件超过 {limit_mb} MB 上限（当前 {file.size / 1024 / 1024:.1f} MB）",
+            code="FILE_TOO_LARGE",
+        )
     content = await file.read()
     view = await purchase_coordinator(session).upload_attachment(
         request_id=request_id,

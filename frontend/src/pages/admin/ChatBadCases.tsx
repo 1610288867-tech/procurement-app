@@ -49,7 +49,9 @@ function useBadCases(sessionId: string, offset: number) {
   const params = new URLSearchParams({ limit: "20", offset: String(offset) });
   if (valid) params.set("session_id", sessionId.trim());
   return useQuery({
-    queryKey: ["admin", "chat-bad-cases", sessionId],
+    // offset 必须进 key：queryFn 里的 params 拼了它但 key 不含它时，
+    // 翻页只会命中第 1 页的缓存，永远不发新请求（实测踩到）。
+    queryKey: ["admin", "chat-bad-cases", sessionId, offset],
     queryFn: () =>
       request<BadCaseList>("/api/v1/admin/chat/bad-cases?" + params.toString()),
   });

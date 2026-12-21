@@ -115,3 +115,37 @@ def test_detached_historical_evidence_skips_terminal_reservation_settlement() ->
         detached=True,
     )
     assert all(check.code != "TERMINAL_RESERVATION_SETTLED" for check in checks)
+
+
+def test_paid_invoice_correction_chain_is_balanced() -> None:
+    """错票纠错链：全额退款后按新票绝对额追加支出，不占预留。
+
+    账本（seq 升序）：RESERVE R → SPEND P → RELEASE R−P → REFUND P → SPEND N。
+    预留已在第一次结算时全部结清；第二笔 SPEND 是无预留的纠错追加，
+    减进预留余额会把本已结清的账算成 −N —— 那是对账口径错误，不是账有问题。
+    """
+    transactions = [
+        {"kind": "RESERVE", "amount_fen": 100_000, "seq": 1},
+        {"kind": "SPEND", "amount_fen": 90_000, "seq": 2},
+        {"kind": "RELEASE", "amount_fen": 10_000, "seq": 3},
+        {"kind": "REFUND", "amount_fen": 90_000, "seq": 4},
+        {"kind": "SPEND", "amount_fen": 70_000, "seq": 5},
+    ]
+    payments = [
+        _payment(90_000, status="REFUNDED", refunded=90_000),
+        _payment(70_000, refunded=0),
+    ]
+    refunds = [{"amount_fen": 90_000}]
+
+    totals, checks = check_budget_evidence(
+        request_status="PAID",
+        transactions=transactions,
+        payments=payments,
+        refunds=refunds,
+    )
+
+    assert totals.settlement_spend_fen == 90_000
+    assert totals.spend_fen == 160_000
+    assert totals.reserved_outstanding_fen == 0
+    assert totals.net_spend_fen == 70_000
+    assert [check.code for check in checks if not check.passed] == []

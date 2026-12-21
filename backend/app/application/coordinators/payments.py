@@ -121,6 +121,20 @@ class PaymentsOpsMixin(SettlementOpsCore):
         created = await self._create_payment_with_retry(
             request_id=request_id, amount_fen=amount_fen, actor_id=actor_id
         )
+        # 撞号重试路径里 rollback() 会把会话中的对象**全部置为过期**；
+        # 过期后再读 `request.status/version` 会触发异步惰性刷新 →
+        # MissingGreenlet → 503。从库里强制重取一份再读
+        #（populate_existing 覆盖身份映射里的旧对象）。
+        request = await self._requests.get_request(
+            request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
+            actor_id=actor_id,
+            populate_existing=True,
+        )
+        if request is None:  # pragma: no cover - 上面刚写过事件，主单不可能消失
+            raise NotFoundError(f"采购申请不存在：{request_id}")
 
         await self._events.append(
             request_id=request_id,

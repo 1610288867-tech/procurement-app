@@ -42,6 +42,21 @@ export const EVENT_LABEL: Record<string, string> = {
   // 删除附件**也进时间线**：附件是审计证据，"曾经附过、后来删了"
   // 本身就是必须留痕的事实 —— 否则事后查"这份合同怎么没了"永远查不出来。
   ATTACHMENT_REMOVED: "删除附件",
+  // ---- 履约链（M10 / M16，词表与 backend/app/domain/events.py 一一对应）----
+  // 没有这些词条的话，履约/付款/退款事件在详情页原样显示英文码，
+  // 审计证据链在界面上就断在收货之后。
+  QUOTATION_ADDED: "登记报价",
+  QUOTATION_AWARDED: "定标",
+  ORDER_PLACED: "下单",
+  GOODS_RECEIVED: "收货",
+  INVOICE_ADDED: "登记发票",
+  INVOICE_MATCH_FAILED: "三单匹配未通过",
+  INVOICE_VOIDED: "作废发票",
+  PAYMENT_CREATED: "创建付款单",
+  PAYMENT_COMPLETED: "付款完成",
+  PAYMENT_FAILED: "付款失败",
+  REQUEST_CLOSED: "归档",
+  REFUND_COMPLETED: "退款冲正",
 };
 
 const STATUS_LABEL: Record<string, string> = {

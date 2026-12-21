@@ -159,10 +159,17 @@ class BudgetRepository:
         return list((await self.session.scalars(statement)).all())
 
     async def reserved_fen(self, request_id: uuid.UUID) -> int:
-        """这笔申请**当前还占着**多少预留（分）= RESERVE − RELEASE。
+        """这笔申请的预留账还剩多少没被后续流水消掉（分）= RESERVE − 其它。
 
-        `SPEND` 不参与：付款结转时 `amount_reserved` 已经减掉了，
-        再算进来会把"还占着多少"算成负数。
+        ⚠️ 口径说明（2026-12-20 修正注释 —— 公式本身**不是 bug**）：
+        SQL 把 RESERVE 记为正、**其余全部**（RELEASE / SPEND / REFUND）记为负。
+        这正是 `settle()` 重复结转守卫所依赖的语义：结清之后
+        RESERVE − SPEND − RELEASE = 0，第二次结清在这里就被
+        `settlement()` 纯函数拦住（`BudgetError`），不会记一笔凭空多出的 SPEND。
+        改成"只算 RESERVE − RELEASE"会让该守卫失效（实测回归抓到过）。
+
+        复用须知：对退款/纠错后的请求它会返回**负数**（REFUND 也被减）。
+        当前没有消费方在那种状态下调用它；新调用方必须先想清楚要不要这个口径。
         """
         statement = select(
             func.coalesce(

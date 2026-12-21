@@ -55,6 +55,14 @@ const STATUS_FILTERS: { value: RequestStatus | ""; label: string }[] = [
   { value: "DRAFT", label: "草稿" },
   { value: "IN_APPROVAL", label: "审批中" },
   { value: "SOURCING", label: "询价中" },
+  // 履约链的六个状态：词表与 RequestTimeline 的 STATUS_LABEL 同源 ——
+  // 缺了它们，走到履约阶段的单子在筛选里"凭空消失"（只能看"全部"翻页找）。
+  { value: "AWARDED", label: "已定标" },
+  { value: "ORDERED", label: "已下单" },
+  { value: "RECEIVED", label: "已收货" },
+  { value: "INVOICED", label: "已收票" },
+  { value: "PAID", label: "已付款" },
+  { value: "CLOSED", label: "已归档" },
   { value: "REJECTED", label: "已驳回" },
   { value: "WITHDRAWN", label: "已撤回" },
   { value: "DISCARDED", label: "已丢弃" },

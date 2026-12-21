@@ -31,6 +31,9 @@ from app.infrastructure.http_client import shared_http_client
 
 _CHUNK_SIZE = 1024 * 1024
 _START_TIMEOUT_SECONDS = 120.0
+#: 模型下载的总超时（秒）。2GB 权重在慢速链路下的宽裕上界；
+#: 没有总超时的话，"连接活着但不再吐数据"的半开状态会永久卡住下载并占着安装锁。
+_DOWNLOAD_TIMEOUT_SECONDS = 3_600.0
 
 
 class ModelManifestError(ValueError):
@@ -232,12 +235,16 @@ async def _download_model(url: str, destination: Path) -> None:
     digest = hashlib.sha256()
     size = 0
     with destination.open("wb") as handle:
-        async with client.stream("GET", url) as response:
+        # 共享客户端整体 timeout=None（推理请求自带超时，见 chat_models/embeddings）。
+        # 下载这里必须显式给：读超时 30s 抓"连接挂着不吐数据"，总超时按 2GB@1MB/s 的量级给 ——
+        # 没有它，半开连接会把这个下载永久卡住，而调用方还握着安装锁。
+        async with client.stream("GET", url, timeout=httpx.Timeout(connect=10.0, read=30.0, write=30.0, pool=10.0)) as response:
             response.raise_for_status()
-            async for chunk in response.aiter_bytes(_CHUNK_SIZE):
-                await asyncio.to_thread(handle.write, chunk)
-                digest.update(chunk)
-                size += len(chunk)
+            async with asyncio.timeout(_DOWNLOAD_TIMEOUT_SECONDS):
+                async for chunk in response.aiter_bytes(_CHUNK_SIZE):
+                    await asyncio.to_thread(handle.write, chunk)
+                    digest.update(chunk)
+                    size += len(chunk)
     if not size:
         raise ModelManifestError(f"模型下载为空（{url}）")
 
@@ -291,7 +298,16 @@ class LlamaCppRuntime:
             if state is not None:
                 return state[0]
             process = await self._process_factory(spec)
-            await self._readiness_probe(process, spec)
+            try:
+                await self._readiness_probe(process, spec)
+            except BaseException:
+                # 探测失败（超时 / 提前退出 / 网络异常）时必须把已启动的进程收掉：
+                # 不收的话它会一直占着端口，下一次重试又起一个进程抢同一端口，
+                # 半开的占位者永远没人清理。
+                with contextlib.suppress(Exception):
+                    process.terminate()
+                    await asyncio.wait_for(process.wait(), timeout=5.0)
+                raise
             monitor = asyncio.create_task(self._monitor(spec.key, process))
             self._states[spec.key] = (process, monitor)
             return process
@@ -368,7 +384,9 @@ async def _probe_process(process: Any, spec: RuntimeSpec) -> None:
         if getattr(process, "returncode", None) is not None:
             raise ModelManifestError(f"llama-server 提前退出：code={process.returncode}")
         try:
-            response = await client.get(url)
+            # 共享客户端 timeout=None，这里必须单次给：一次探测最多 2 秒，
+            # 否则"端口被半开进程占着"会让这次 get 永久挂住、持锁不放。
+            response = await client.get(url, timeout=2.0)
             if response.status_code == 200:
                 return
         except httpx.HTTPError:

@@ -562,7 +562,12 @@ class ApprovalActionOpsMixin(ApprovalOpsCore):
             expected_version=request.version,
             from_status=RequestStatus.IN_APPROVAL.value,
             to_status=target.value,
-            extra={"closed_at": datetime.now(UTC)},
+            # `closed_at` 只表达「这张单子结束了」：驳回是终态所以写；
+            # 审批通过进 SOURCING 是流程的**继续**，写了会让“关闭时间”失真
+            #（真正归档在 settlement.close 里写真实时间）。
+            extra={"closed_at": datetime.now(UTC)}
+            if target is RequestStatus.REJECTED
+            else {},
         )
         if not moved:
             raise ConflictError("申请状态已被其他人改变，请刷新后重试")

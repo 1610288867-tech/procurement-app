@@ -17,6 +17,7 @@ M0 阶段这里只有健康检查；M1 起开始挂业务路由。
 from __future__ import annotations
 
 import logging
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -125,6 +126,19 @@ app = FastAPI(
 APP_INFO.labels(version=app.version).set(1)
 
 
+def _sanitize_request_id(raw: str | None) -> str | None:
+    """清洗客户端带来的 X-Request-Id：截到 64 字符、去掉控制字符。
+
+    这个值会进**响应头、访问日志、错误体、审计与拒绝留痕** ——
+    不清洗的话，超长值会让 `String(64)` 的留痕插入失败被吞（越权试探不留痕），
+    换行/控制字符则是日志与响应头的注入面。服务端自生成的那份（uuid4 片段）天然干净。
+    """
+    if not raw:
+        return None
+    cleaned = "".join(char for char in raw if char.isprintable() and not char.isspace())
+    return cleaned[:64] or None
+
+
 @app.middleware("http")
 async def observability_middleware(request: Request, call_next):
     """给每个请求打上 request_id，记一条访问日志，并记两笔指标。
@@ -136,7 +150,7 @@ async def observability_middleware(request: Request, call_next):
     指标记在 `finally` 里：**抛异常的请求也必须进计数**。否则错误率会被
     "没人记账的那部分"系统性低估 —— 那正是最该被看见的部分。
     """
-    request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex[:12]
+    request_id = _sanitize_request_id(request.headers.get("X-Request-Id")) or uuid.uuid4().hex[:12]
     request.state.request_id = request_id
     set_request_id(request_id)
 
@@ -283,16 +297,21 @@ async def circuit_open_handler(
 
 
 @app.exception_handler(SQLAlchemyError)
-@app.exception_handler(OSError)
+@app.exception_handler(ConnectionError)
+@app.exception_handler(socket.gaierror)
+@app.exception_handler(TimeoutError)
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    """数据库不可用 —— 返回结构化 503，而不是裸 500。
+    """数据库连接类失败 —— 返回结构化 503，而不是裸 500。
 
-    为什么连 OSError 一起接（实测确认）：asyncpg 在**连接阶段**失败
+    为什么专挑这几类（实测确认）：asyncpg 在**连接阶段**失败
     （端口没人监听、DNS 解析不了）时，SQLAlchemy 抛的是原始的
     ConnectionRefusedError / gaierror —— 它们是 OSError 的子类，
-    **不是** SQLAlchemyError。只接后者的话，数据库没起来时仍然是裸 500。
+    **不是** SQLAlchemyError。只接 SQLAlchemyError 的话，数据库没起来时仍然是裸 500。
 
-    只记异常类型，不记完整栈：连接串里可能带密码，不进日志。
+    ⚠️ 不能整类接 OSError：附件读盘（FileNotFoundError / PermissionError）、
+    找不到可执行文件等也是 OSError —— 把它们翻成"数据库暂不可用"会
+    把排障方向指错（登记于 2026-12-20 审查）。所以只接**连接类**三支；
+    其余 OSError 走通用 500。
     """
     request_id = getattr(request.state, "request_id", None)
     logger.error(

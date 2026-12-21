@@ -76,6 +76,30 @@ jobs:
       - name: 依赖方向（import-linter）
         run: lint-imports
 
+      # 本地回归第 1 步的三条分层自查，同样的语义搬到 bash（RUNBOOK 2.3）：
+      # domain 不 import 框架/适配器、金额列不得是 float（两个显式例外）、仓库层不得 commit。
+      # 这里只做"应无输出"的静态扫描；必然违约的自证探针在本地回归里跑（要建临时文件）。
+      - name: 三条分层自查（domain 纯净 / 无浮点金额列 / 仓库不 commit）
+        run: |
+          cd backend/app
+          echo "---- domain 不得 import 框架/适配器 ----"
+          if grep -rEn "import (fastapi|sqlalchemy|redis|httpx|minio)" domain --include='*.py'; then
+            echo "::error::domain 层出现违规 import"
+            exit 1
+          fi
+          echo "---- 金额列不得是 float（support_rate / top_score 显式例外）----"
+          if grep -rEn "^[[:space:]]*[A-Za-z_]+:[[:space:]]*Mapped\[float" infrastructure/records --include='*.py' \
+            | grep -Ev "support_rate|top_score"; then
+            echo "::error::出现浮点金额列"
+            exit 1
+          fi
+          echo "---- 仓库层不得 commit ----"
+          if grep -rn "\.commit()" infrastructure/repositories --include='*.py'; then
+            echo "::error::仓库层出现 commit()"
+            exit 1
+          fi
+          echo "三条自查无输出，通过"
+
       - name: 迁移能升、能回滚、再升
         run: |
           python -m alembic upgrade head
@@ -142,6 +166,30 @@ jobs:
           cd backend
           python -m scripts.export_openapi
 
+      # /health/live 不碰数据库，所以不需要起 postgres。这一步抓的是
+      # "在 Windows 上没事、Linux 上导入即失败"的回归（如顶层 import ctypes.wintypes）：
+      # 只有真的把进程跑起来探活，这类失败才不可能溜进门禁。
+      - name: Linux 真实启动 API 并探活 /health/live
+        run: |
+          cd backend
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8123 > uvicorn.log 2>&1 &
+          pid=$!
+          ok=""
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8123/health/live | grep -q '"status":"ok"'; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          if [ -z "$ok" ]; then
+            echo "::error::API 未能在 30 秒内通过 /health/live（Linux 导入期失败？）"
+            tail -n 40 uvicorn.log
+            exit 1
+          fi
+          echo "探活通过"
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -160,6 +208,15 @@ jobs:
         run: |
           git diff --exit-code -- backend/openapi.json frontend/src/api/generated \
             || (echo "::error::契约已过期：接口变了但 openapi.json / 生成代码未重新生成。本地运行：cd backend && python -m scripts.export_openapi；cd frontend && npm run generate:api，并把结果一并提交。" && exit 1)
+
+      # 与本地回归同一入口（scripts/检查文档链接.mjs）：文档断链不该等人工发现。
+      - name: 文档链接检查
+        run: node scripts/检查文档链接.mjs
+
+      # TODO（待确认）：actions/checkout、setup-python、setup-node、build-push-action、
+      # setup-buildx 应按完整 commit SHA 锁定（tag 可变，SHA 才不可变）。
+      # 2026-12-20 本机无法访问 github.com，拿不到可核实的 SHA，留待能联网时补：
+      # `git ls-remote https://github.com/actions/<repo> refs/tags/<tag>` 取 tag 的哈希后替换。
 
   images:
     name: 镜像可构建（api / web）

@@ -244,6 +244,11 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
             active_by_key[record.clause_key] = record
 
         enriched = deepcopy(dict(policy))
+        # 每一级**实际落进 enriched 的** (key, version) 都要留快照 ——
+        # 包括"未声明版本、按现行版自动解析"的那些。第一版用 keyed_steps
+        # 反推 `used`，而 keyed_steps 里自动解析的条目是 None，
+        # 于是快照漏存、决策回放对不上当时引用的条款原文。
+        resolved_pairs: set[tuple[str, int]] = set()
         for source in keyed_steps:
             key = str(source["clause_key"])
             version = source.get("clause_version")
@@ -263,6 +268,7 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
                     status_code=422,
                     code="CLAUSE_ANCHOR_NOT_FOUND",
                 )
+            resolved_pairs.add(pair)
 
             for target in [*enriched.get("steps", [])]:
                 if isinstance(target, Mapping) and target.get("clause_key") == key:
@@ -279,9 +285,7 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
                     "clause_version": int(version),
                 }
 
-        used = sorted({(key, int(version)) for source in keyed_steps for key, version in [
-            (str(source["clause_key"]), int(source["clause_version"]))
-        ] if source.get("clause_version") is not None})
+        used = sorted(resolved_pairs)
         return enriched, [snapshots_by_pair[pair] for pair in used]
 
     @staticmethod
@@ -314,7 +318,12 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
         与 `build_chain` 共享 `resolve_approval_chain` + `_plan_tasks`。
         这里抛出的仍是 `BusinessError`：预演聚合层负责把它变成 `issues`，
         而正式提交路径必须继续把异常抛给事务回滚。
+
+        与提交同一份条款解析（`_resolve_clause_history`）：不解析的话，
+        "条款没生效/版本不存在"的策略在预演里畅通、正式提交才 422 ——
+        预演给管理员的绿灯就是假的。
         """
+        historical_policy, _ = await self._resolve_clause_history(policy)
         context = {
             "amount_fen": amount_fen,
             "urgency": urgency,
@@ -323,7 +332,7 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
             "category_id": str(category_id),
             "requester_id": str(requester_id),
         }
-        chain = resolve_approval_chain(policy, context)
+        chain = resolve_approval_chain(historical_policy, context)
         if not chain:
             raise BusinessError(
                 "这份审批策略算出的审批链为空（没有任何一级需要审批）",

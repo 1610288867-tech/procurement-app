@@ -784,10 +784,12 @@ def main() -> int:
         # 后果：**每条来源都算成 0 token**，配额只按"问题 + 回答"记账（实测 20），
         # 而上下文主体是来源（实测该记 148）。配额上限因此形同虚设。
         # 这是典型的"不会报错、只会算错"，只能靠对账发现 —— 所以放进探针。
-        from app.boundaries.http.knowledge import _estimate_tokens_for_quota
+        # （2026-12-20 起实现挪到 `application/knowledge_quota.py`，与 Agent
+        #   任务 Worker 共用同一份闸门；探针盯的是口径，不是它住哪。）
+        from app.application.knowledge_quota import estimate_tokens_for_quota
 
         sources_as_dicts = [{"content": "第二条 采购金额超过十万元的，应当进行公开招标。" * 8}]
-        charged = _estimate_tokens_for_quota(
+        charged = estimate_tokens_for_quota(
             question="多少钱要招标？", sources=sources_as_dicts, answer="根据[1]，应当公开招标。"
         )
         question_only = len("多少钱要招标？")

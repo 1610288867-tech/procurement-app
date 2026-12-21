@@ -89,11 +89,25 @@ function policySteps(policy: ApprovalPolicy | null | undefined): ApprovalStep[] 
   return Array.isArray(steps) ? steps : [];
 }
 
-/** 只认"每一级都是 amount_fen >= 阈值"这种简单形状；否则返回 null，不让表单编辑。 */
+/** 只认"每一级都是 SINGLE、amount_fen >= 阈值，且无加急级 / 框架合同跳级 /
+ * 条款号"这种简单形状；否则返回 null，不让表单编辑。
+ *
+ * ⚠️ 看不懂就拒绝是刻意的：表单保存时固定写 `mode: "SINGLE"`、
+ * `skip_when_framework_contract: false`，并丢弃 `urgency_extra_step` 与
+ * `clause_key`。把会签、加急级、框架合同跳级或带条款号的策略放进表单，
+ * 点"保存"就会把它们静默改成单人单级 —— 审批链少人少级还不报错。
+ * 这类策略请用 API 或直接改库维护。
+ */
 function rowsFromPolicy(policy: ApprovalPolicy | null | undefined): RuleRow[] | null {
+  if (policy?.skip_when_framework_contract) return null;
+  if (policy?.urgency_extra_step) return null;
   const steps = policySteps(policy);
   const rows: RuleRow[] = [];
   for (const step of steps) {
+    // 缺省 mode 与 SINGLE 同义（后端 `approval_engine` 的取值默认），
+    // 所以只有显式写 ALL 才算“表单表达不了”。
+    if (step.mode === "ALL") return null;
+    if (step.clause_key) return null;
     const gte = (step.when as { gte?: unknown } | undefined)?.gte;
     if (
       !Array.isArray(gte) ||
@@ -184,8 +198,9 @@ export default function AdminCategories() {
     const loaded = rowsFromPolicy(category.approval_policy);
     if (!loaded) {
       toast.error(
-        `品类 ${category.code} 的审批策略不是"每一级都是 amount_fen >= 阈值"的简单形状，` +
-          "表单无法编辑它（请用 API 或直接改库）。",
+        `品类 ${category.code} 的审批策略不是表单能编辑的简单形状` +
+          "（含会签、加急级、框架合同跳级、条款号或非金额阈值），" +
+          "为避免静默改写审批链，请用 API 或直接改库维护。",
       );
       return;
     }
@@ -238,6 +253,9 @@ export default function AdminCategories() {
       simulatePolicy.mutate(
         { id: editingId, policy },
         {
+          // 模拟失败（422 策略非法 / 500）也要说话：上一版只有 onSuccess，
+          // 模拟一失败弹窗就原地不动，点「保存策略」毫无反应（2026-12-20 审查）。
+          onError: (error) => setLocalError((error as Error).message),
           onSuccess: (result) => {
             setSimulation(result);
             const blockers = result.issues;
@@ -524,7 +542,9 @@ export default function AdminCategories() {
               {localError}
             </p>
           )}
-          <ErrorNote error={mutation.error} />
+          {/* simulatePolicy.error 也要渲染：simulate 失败时 localError 已覆盖（onError），
+              但 mutation（update/create）失败走这里；两个来源缺一个就会有"点了没反应"的死角。 */}
+          <ErrorNote error={mutation.error ?? simulatePolicy.error} />
         </form>
       </Dialog>
     </>

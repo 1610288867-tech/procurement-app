@@ -52,9 +52,15 @@ import AppRoutes from "./router";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // 401 不重试（M3 起由登录页接管）
-      retry: (failureCount, error) =>
-        (error as { status?: number }).status === 401 ? false : failureCount < 2,
+      // 只重试"值得重试"的错误：401（登录页接管）、403（无权，重试也没用）、
+      // 404（不存在）、422（参数错，服务器明确拒绝）都不重试 ——
+      // 对它们重试只会把失败时间拉长三倍，还给用户"转一下就好"的错觉。
+      // 429（限流，稍后能成）与 5xx/网络失败值得再试两次。
+      retry: (failureCount, error) => {
+        const status = (error as { status?: number }).status ?? 0;
+        if ([401, 403, 404, 422].includes(status)) return false;
+        return status === 429 || status === 0 || status >= 500 ? failureCount < 2 : false;
+      },
       refetchOnWindowFocus: false,
     },
   },
@@ -230,6 +236,9 @@ function Sidebar() {
             <NavItem to="/approvals/tasks" icon="inbox" badge={todo.data?.total}>
               我的待办
             </NavItem>
+            <NavItem to="/agent-tasks" icon="pulse">
+              Agent 任务
+            </NavItem>
             <NavItem to="/chat" icon="book">
               制度助手
             </NavItem>
@@ -279,9 +288,6 @@ function Sidebar() {
                 <NavItem to="/admin/decision-workbench" icon="pulse">
                   内控决策
                 </NavItem>
-            <NavItem to="/agent-tasks" icon="pulse">
-              Agent 任务
-            </NavItem>
                 <NavItem to="/admin/agent-runs" icon="pulse">
                   Agent 轨迹
                 </NavItem>
@@ -364,6 +370,8 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   { match: /^\/approvals\/tasks$/, label: "我的待办" },
   { match: /^\/suppliers$/, label: "合格供应商" },
   { match: /^\/budgets$/, label: "预算看板" },
+  // 履约工作台之前漏在 PAGE_LABELS 里，面包屑只剩一个"首页"
+  { match: /^\/fulfillment$/, label: "履约工作台" },
   // M11：制度问答。**不限角色**（制度是给所有人看的），所以父级是「首页」。
   { match: /^\/chat$/, label: "制度助手" },
   { match: /^\/admin\/categories$/, label: "采购品类", parent: { label: "系统管理", to: "/" } },
@@ -437,7 +445,9 @@ function TopBar() {
           本地演示 · 合成数据
         </span>
         <a
-          href="http://127.0.0.1:8000/docs"
+          // 相对路径 + 代理（dev 走 vite、容器走 nginx）：写死后端地址在
+          // 换端口或容器部署下必然 404（2026-12-20 审查）。
+          href="/docs"
           target="_blank"
           rel="noreferrer"
           className="transition-colors hover:text-ink"

@@ -34,7 +34,6 @@ import os
 import time
 from collections.abc import Mapping
 from contextvars import ContextVar
-from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +105,12 @@ def resident_memory_bytes() -> int:
     """读取当前 API 进程常驻内存；读不到时抛错，不用 0 冒充未知。"""
 
     if os.name == "nt":
+        # wintypes 只能在 Windows 上导入（CPython 在非 Windows 上对
+        # `VARIANT_BOOL(_type_="v")` 直接抛 ValueError），本模块又被
+        # main.py / database.py 无条件导入 —— 顶层 import 会让 Linux
+        # 容器在导入阶段就起不来，所以延迟到真正读内存的分支里。
+        from ctypes import wintypes
+
         class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
             _fields_ = (
                 ("cb", wintypes.DWORD),

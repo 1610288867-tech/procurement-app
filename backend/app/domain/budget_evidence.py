@@ -23,6 +23,8 @@ class BudgetEvidenceTotals:
     reserve_fen: int
     release_fen: int
     spend_fen: int
+    #: SPEND 里“从预留结转”的那部分；纠错追加支出（`corrected_spend`）不算在内。
+    settlement_spend_fen: int
     refund_fen: int
     reserved_outstanding_fen: int
     successful_payment_fen: int
@@ -57,6 +59,32 @@ def _amount(row: Mapping[str, Any], field: str) -> int:
     return value
 
 
+def _ledger_order(row: Mapping[str, Any]) -> int:
+    seq = row.get("seq", 0)
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        return 0
+    return seq
+
+
+def settlement_spend_fen(transactions: Sequence[Mapping[str, Any]]) -> int:
+    """SPEND 中“从预留结转”的部分 —— 纠错追加支出（`corrected_spend`）不占预留，必须剔除。
+
+    判据来自账本顺序（`seq` 升序，即 `list_transactions_for_request` 的返回顺序）：
+    结算永远发生在退款之前（钱先付出去才有得退），而纠错补差必然跟在
+    全额退款之后。所以**第一笔 REFUND 之前**的 SPEND 是预留结转，
+    之后的都是纠错追加。普通部分退款不写 SPEND，不受影响。
+    """
+    settlement = 0
+    refunded_seen = False
+    for row in sorted(transactions, key=_ledger_order):
+        kind = row.get("kind")
+        if kind == "REFUND":
+            refunded_seen = True
+        elif kind == "SPEND" and not refunded_seen:
+            settlement += _amount(row, "amount_fen")
+    return settlement
+
+
 def budget_evidence_totals(
     *,
     transactions: Sequence[Mapping[str, Any]],
@@ -85,12 +113,17 @@ def budget_evidence_totals(
         if row.get("status") in SUCCESSFUL_PAYMENT_STATUSES
     )
     refund_record = sum(_amount(row, "amount_fen") for row in refunds)
+    settlement_spend = settlement_spend_fen(transactions)
     return BudgetEvidenceTotals(
         reserve_fen=reserve,
         release_fen=release,
         spend_fen=spend,
+        settlement_spend_fen=settlement_spend,
         refund_fen=refund,
-        reserved_outstanding_fen=reserve - release - spend,
+        # 只减“预留结转”的支出：纠错追加支出没有预留可结，减进去会把
+        # 余额算成负数（纠错链 RESERVE R → SPEND P → RELEASE R−P →
+        # REFUND P → SPEND N 会得出 −N），把本已结清的预留判成未结清。
+        reserved_outstanding_fen=reserve - release - settlement_spend,
         successful_payment_fen=successful_payment,
         refund_record_fen=refund_record,
         net_spend_fen=spend - refund,
@@ -183,4 +216,5 @@ __all__ = [
     "SUCCESSFUL_PAYMENT_STATUSES",
     "budget_evidence_totals",
     "check_budget_evidence",
+    "settlement_spend_fen",
 ]

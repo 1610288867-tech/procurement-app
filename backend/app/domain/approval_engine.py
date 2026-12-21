@@ -23,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.domain.rules import RuleError, evaluate
+from app.domain.rules import ALLOWED_CONTEXT_KEYS, RuleError, collect_paths, evaluate
 
 #: 探测金额（单位：分）：0 / 1 元 / 10 元 / 100 元 / 1000 元 / 10000 元 / 100000 元。
 #: 用它反推"每个步骤是否至少被触发过一次、有没有金额算出空链"。
@@ -222,6 +222,72 @@ def _amount_thresholds(node: Any) -> set[int]:
     return out
 
 
+def _literals_at(node: Any, path: str) -> list[Any]:
+    """收集 when 条件里对 `path` 使用的比较字面量（期望值），供探针上下文用。
+
+    只认比较符形状（`{"eq": [path, 值]}`），递归 all/any/not；
+    结构非法时返回空 —— 可达性检查对非法结构本来就会另行报错。
+    """
+    found: list[Any] = []
+    if not isinstance(node, Mapping) or len(node) != 1:
+        return found
+    operator, operand = next(iter(node.items()))
+    if operator in ("all", "any") and isinstance(operand, (list, tuple)):
+        for sub in operand:
+            found.extend(_literals_at(sub, path))
+    elif operator == "not" and isinstance(operand, Mapping):
+        found.extend(_literals_at(operand, path))
+    elif isinstance(operand, (list, tuple)) and operand and operand[0] == path:
+        found.extend(value for value in operand[1:] if value is not None)
+    return found
+
+
+def _probe_contexts(
+    steps: Sequence[Any], urgency_step: Mapping[str, Any] | None
+) -> list[dict[str, Any]]:
+    """可达性探针的上下文组合：覆盖白名单里**策略真正引用**的字段。
+
+    只传 `amount_fen` 的话，合法使用 `department_id` / `category_id` /
+    `requester_id` / `framework_contract` 的条件因「缺字段判 False」
+    被误判成死步骤，合法策略会被 422 拒绝保存。探测值有两类：
+    策略里出现过的字面量（`eq` 类条件靠它证明可达）和一个**不同的哨兵值**
+    （让 `ne` / `not` 类条件也有翻真的机会）。组合数封顶，防止异常策略爆探针。
+    """
+    literals: dict[str, list[Any]] = {}
+    candidates = [step for step in steps if isinstance(step, Mapping)]
+    if urgency_step is not None:
+        candidates.append(urgency_step)
+    for step in candidates:
+        when = step.get("when")
+        if when is None:
+            continue
+        try:
+            paths = collect_paths(when)
+        except RuleError:
+            continue
+        for path in paths:
+            root = path.split(".")[0]
+            if root in ALLOWED_CONTEXT_KEYS and root not in ("amount_fen", "urgency"):
+                bucket = literals.setdefault(root, [])
+                for value in _literals_at(when, path):
+                    if value not in bucket:
+                        bucket.append(value)
+
+    contexts: list[dict[str, Any]] = [{}]
+    for root, values in literals.items():
+        if root == "framework_contract":
+            # 布尔开关：真假两个方向都探，不依赖策略里写了哪个
+            options: list[Any] = [False, True]
+        else:
+            options = [*values, "00000000-0000-4000-8000-000000000000"]
+        expanded: list[dict[str, Any]] = []
+        for context in contexts:
+            for option in options:
+                expanded.append({**context, root: option})
+        contexts = expanded[:64]
+    return contexts
+
+
 def amount_thresholds(*policies: Mapping[str, Any]) -> set[int]:
     """供策略模拟等调用方复用的公开阈值收集入口。
 
@@ -291,17 +357,21 @@ def check_reachability(
     )
 
     triggered: set[int] = set()
-    for amount in probes:
-        try:
-            chain = resolve_approval_chain(policy, {"amount_fen": amount})
-        except RuleError as exc:
-            problems.append(f"金额 {amount} 分评估失败：{exc}")
-            continue
-        if not chain:
-            problems.append(
-                f"金额 {amount} 分（{amount / 100:.2f} 元）算出的审批链为空（无人审批）"
-            )
-        triggered |= {step.order for step in chain}
+    urgency_candidate = (
+        urgency_step if isinstance(urgency_step, Mapping) else None
+    )
+    for context in _probe_contexts(steps, urgency_candidate):
+        for amount in probes:
+            try:
+                chain = resolve_approval_chain(policy, {**context, "amount_fen": amount})
+            except RuleError as exc:
+                problems.append(f"金额 {amount} 分评估失败：{exc}")
+                continue
+            if not chain:
+                problems.append(
+                    f"金额 {amount} 分（{amount / 100:.2f} 元）算出的审批链为空（无人审批）"
+                )
+            triggered |= {step.order for step in chain}
 
     for step in steps:
         if not isinstance(step, Mapping):

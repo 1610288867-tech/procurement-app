@@ -81,12 +81,16 @@ class PurchaseRepository:
                 form_data=dict(form_data),
                 needed_on=needed_on,
             )
-            self.session.add(record)
+            # savepoint 里重试：直接 `session.rollback()` 会把调用方
+            # 同事务里**未提交的其它写入**一起丢掉、并释放行锁 ——
+            # 仓库层只 flush、无权回滚别人的事务（分层纪律）。
+            # `begin_nested()` 只回滚本次插入，外层事务原样保留。
             try:
-                await self.session.flush()
+                async with self.session.begin_nested():
+                    self.session.add(record)
+                    await self.session.flush()
             except IntegrityError as exc:
-                # 整个事务已经被标记失败，必须先回滚到可用状态才能重试
-                await self.session.rollback()
+                # savepoint 已被上下文管理器回滚，事务仍可用，换一个单号再试
                 last_error = exc
                 continue
             return record

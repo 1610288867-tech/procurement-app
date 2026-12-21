@@ -103,7 +103,7 @@ KNOWLEDGE_EMBEDDING_PROVIDER=llamacpp
 LLAMACPP_CHAT_MANIFEST=config/models/qwen3-4b-instruct-2507-q4km.json
 ```
 
-- runtime 默认检测 `backend/.llamacpp/llama-server.exe`；该目录与权重不进 Git。运行时会自动加载同目录 `cuda_v12/ggml-cuda.dll`（设置 `GGML_BACKEND_PATH` 并补充 `PATH`）；手工指定 `GGML_BACKEND_PATH` 时以显式值为准。
+- runtime 默认检测 `backend/.llamacpp/llama-server.exe`；该目录与权重不进 Git。运行时会自动加载同目录 `cuda_v12/ggml-cuda.dll`（设置 `GGML_BACKEND_PATH` 并补充 `PATH`）；手工指定 `GGML_BACKEND_PATH` 时以显式值为准。2026-12-19 阶段 5 已移出未使用的 `cuda_v13`/`rocm_v7_1`/`vulkan` 后端，仅保留 `cuda_v12`；更新运行时包时需一并恢复所需后端目录。
 - 模型资产由 `backend/config/models/*.json` 钉住 URL、大小、SHA256、模板、上下文、许可证和 runtime version；缺失时 HTTPS 下载到临时文件、校验后原子改名（也支持清单声明的仓库内离线包）。
 - chat / embedding 懒加载在 8081 / 8082，仅监听 `127.0.0.1`；应用 lifespan 统一停机回收。
 - 真实协议冒烟：
@@ -328,7 +328,7 @@ cd D:\procurement-app
 - 普通恢复演练恢复进临时数据库、核对表和行数，结束后清理临时库。
 - PITR 演练验证指定时间点恢复，使用临时 5433 实例；源库会留下两行标记的 `pitr_probe` 证据表。
 - 备份与 WAL 当前同盘，生产必须改为异盘或对象存储。
-- WAL 归档回收必须先核对最新基础备份、PITR 窗口和归档器状态；不要按文件年龄自动删除。`wal_archive_inventory.py` 只生成清单。
+- WAL 归档回收必须先核对最新基础备份、PITR 窗口和归档器状态；不要按文件年龄自动删除。`wal_archive_inventory.py` 只生成清单。2026-12-19 阶段 5 已按此流程完成一次回收：新全量备份 `procurement-20261219T144237Z.sql.gz`、新基础备份 `base-20261219T144341Z`、恢复演练与 PITR 演练通过，旧 WAL 归档移出隔离区，`data/archive` 仅保留新基础备份之后的段。
 - 改迁移、备份或恢复实现后，应重新执行相应演练；不得使用 `docker compose down -v`。
 
 ## 四、常见故障

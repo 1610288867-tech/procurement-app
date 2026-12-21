@@ -26,8 +26,13 @@ export function useLogin() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: api.login,
-    // 后端已经返回了账号信息，直接写进缓存，省一次往返
-    onSuccess: (account: Account) => client.setQueryData(ME, account),
+    // 先整库清空再写 ME：缓存的 key 里不含用户（["requests", …]），
+    // 静默过期后**换一个账号**登录时，不清就会在 staleTime 内先渲染
+    // 上一个账号的数据（logout 才清是不够的 —— 过期自动跳登录那条路不经过它）。
+    onSuccess: (account: Account) => {
+      client.clear();
+      client.setQueryData(ME, account);
+    },
   });
 }
 

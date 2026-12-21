@@ -4,6 +4,7 @@ import type { ChangeEvent } from "react";
 
 import { request } from "../api/client";
 import { formatDateTime } from "../lib/datetime";
+import { useIdempotencyKey } from "../lib/idempotency";
 import {
   Badge,
   Button,
@@ -115,16 +116,22 @@ export default function AgentTasks() {
     },
     refetchInterval: 10_000,
   });
+  // 幂等键：键在**提交前**生成一次，成功后才轮换；失败时保留同一把 ——
+  // 超时后的重试必须让服务端认成"同一件事"。上一版在 mutationFn 里现生成
+  // `crypto.randomUUID()`：每次重试都是新键，等于没有幂等；
+  // 且 randomUUID 只在安全上下文可用（HTTP 直连会直接抛）。
+  const [startKey, rotateStartKey] = useIdempotencyKey();
   const start = useMutation({
     mutationFn: () =>
       request<AgentTask>("/api/v1/agent-tasks", {
         method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Idempotency-Key": startKey },
         body: JSON.stringify({ title, question }),
       }),
     onSuccess: () => {
       setTitle("");
       setQuestion("");
+      rotateStartKey();
       void queryClient.invalidateQueries({ queryKey: ["agent-tasks"] });
     },
   });

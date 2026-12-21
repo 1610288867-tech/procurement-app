@@ -13,7 +13,7 @@
 | `D:\develop\procurement\` | 旧基础设施目录：仅剩历史备份与旧 compose | 仓库外，只读保留，处置由用户决定 |
 | `D:\项目代码\-AI--main\` | 参考项目 | 只读，不修改 |
 
-根目录 `docker-compose.yml` 自 2026-12-02 起自包含：数据库、迁移、api、web（与可选监控）都在仓库内，数据在 `data/postgres`，WAL 归档在 `data/archive`，启动不再依赖仓库外目录。旧数据整体迁入，干净目录全栈启动已验证。
+根目录 `docker-compose.yml` 自 2026-12-02 起自包含：数据库、迁移、api、web（与可选监控）都在仓库内，数据在 `data/postgres`，WAL 归档在 `data/archive`，启动不再依赖仓库外目录。旧数据整体迁入，干净目录全栈启动已验证。2026-12-19 阶段 5 在新建基础备份并通过恢复/PITR 演练后回收了旧 WAL 归档（`data/archive` 仅保留新备份之后的段，归档器继续写入新段）。
 
 ## 二、端口
 
@@ -41,7 +41,7 @@
 | 前端 | Node 运行环境；React/Vite/TS 版本以 `frontend/package.json` 与 lockfile 为准 |
 | 浏览器 | 验收脚本使用独立无窗口 Edge，不操作用户现有浏览器 |
 
-默认对话模型为 `qwen3-4b-instruct-2507-q4km`（`Qwen3-4B-Instruct-2507-Q4_K_M.gguf`，清单 `backend/config/models/qwen3-4b-instruct-2507-q4km.json`），embedding 为 BGE-small GGUF；大小 / SHA256 / 上下文 / 许可证 / runtime version 见 `backend/config/models/*.json`。权重可从清单 HTTPS 地址下载或离线包安装；历史 3B/7B 清单保留作同引擎 A/B 证据，不再是默认路径；历史权重资产按计划留盘至阶段 5 清理。
+默认对话模型为 `qwen3-4b-instruct-2507-q4km`（`Qwen3-4B-Instruct-2507-Q4_K_M.gguf`，清单 `backend/config/models/qwen3-4b-instruct-2507-q4km.json`），embedding 为 BGE-small GGUF；大小 / SHA256 / 上下文 / 许可证 / runtime version 见 `backend/config/models/*.json`。权重可从清单 HTTPS 地址下载或离线包安装；历史 3B/7B 清单保留作同引擎 A/B 证据，不再是默认路径；历史 3B/7B 权重与 `.ollama` 已于 2026-12-19 阶段 5 清理，`backend/.llamacpp/` 仅保留 4B + BGE-small 权重与 `cuda_v12` 运行时（`cuda_v13`/`rocm_v7_1`/`vulkan` 已移出）。
 
 ## 四、配置
 

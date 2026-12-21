@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 import uuid
 from contextlib import suppress
 
@@ -22,10 +23,15 @@ from app.application.coordinators.agent_tasks import (  # noqa: E402
     AgentTaskSnapshot,
 )
 from app.application.coordinators.auth import Principal  # noqa: E402
+from app.application.knowledge_quota import (  # noqa: E402
+    charge_chat_quota,
+    ensure_chat_quota,
+)
 from app.boundaries.http.knowledge import knowledge_coordinator  # noqa: E402
 from app.database import SessionFactory  # noqa: E402
 from app.infrastructure.records.agent_run import AgentRunRecord  # noqa: E402
 from app.infrastructure.repositories.agent_run_repo import AgentRunRepository  # noqa: E402
+from app.infrastructure.token_quota import token_quota  # noqa: E402
 
 WORKER_ID = f"agent-task-worker-{uuid.uuid4().hex[:8]}"
 
@@ -39,6 +45,10 @@ async def _roles_for(actor_id: uuid.UUID) -> tuple[list[str], uuid.UUID | None]:
         user = await session.get(UserRecord, actor_id)
         if user is None:
             raise RuntimeError("任务账号不存在")
+        # 与登录/令牌校验同一口径（auth.login / decode_token）：停用账号不能
+        # 借在途或排队任务继续以其角色读数据。
+        if not user.active:
+            raise RuntimeError("任务账号已停用，任务终止")
         roles = list(
             (
                 await session.scalars(
@@ -104,13 +114,27 @@ async def answer(snapshot: AgentTaskSnapshot) -> dict[str, object]:
         }
     async with SessionFactory() as session:
         coordinator = knowledge_coordinator(session)
-        return await coordinator.ask(
+        # 与 HTTP 边界共用同一份配额闸门（application/knowledge_quota.py）：
+        # Worker 不过闸的话，"任意登录用户顺序提交任务"就是一条绕过
+        # token 配额的免费通道 —— 那正是配额最该拦的行为。
+        # 超限抛 ChatQuotaExceededError，由 Runner 归类为任务失败并写进 failure_reason。
+        now = time.time()
+        await ensure_chat_quota(token_quota, str(snapshot.actor_id), now=now)
+        body = await coordinator.ask(
             user_id=snapshot.actor_id,
             question=snapshot.question,
             session_id=previous.session_id if previous is not None else None,
             actor=principal,
             run_id=previous.id if previous is not None else None,
         )
+        await charge_chat_quota(
+            token_quota,
+            str(snapshot.actor_id),
+            body,
+            question=snapshot.question,
+            now=now,
+        )
+        return body
 
 
 async def main() -> int:

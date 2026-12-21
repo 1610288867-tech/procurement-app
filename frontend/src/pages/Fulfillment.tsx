@@ -32,6 +32,7 @@ import {
   useAward,
   useCloseRequest,
   useCompare,
+  useCorrectPaidInvoice,
   useCreatePayment,
   useFailPayment,
   useInvoices,
@@ -70,7 +71,7 @@ import {
   Select,
   Table,
 } from "../components/ui";
-import { newIdempotencyKey } from "../lib/idempotency";
+import { useIdempotencyKey } from "../lib/idempotency";
 import { formatDateTime } from "../lib/datetime";
 import { formatFen, fenToYuan, yuanToFen } from "../lib/money";
 import { PAYMENT_STATUS_LABEL, QUOTATION_STATUS_LABEL } from "../api/fulfillment";
@@ -87,21 +88,9 @@ function hasAny(roles: string[], wanted: readonly string[]): boolean {
   return roles.some((role) => wanted.includes(role));
 }
 
-/** 给"会改变结果"的动作配一把**会随动作轮换**的幂等键。
- *
- * 键在**动作发起前**生成一次，成功后才轮换。请求失败时保留同一把：
- * 服务端可能已经提交但响应丢失，下一次重试必须让它认成同一件事。
- * 如果业务本身失败，后端会清理这次占位，修正内容后用同一把键仍是安全的；
- * 每次渲染都新生成一把则等于没有幂等（测试可能全绿，真出网络抖动时才重复执行）。
- */
-function useIdempotencyKey(): [string, () => void] {
-  const [key, setKey] = useState(() => newIdempotencyKey());
-  return [key, () => setKey(newIdempotencyKey())];
-}
-
 export default function Fulfillment() {
   const me = useMe();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const roles = me.data?.roles ?? [];
 
   // URL 上带 ?request=<id> 就能直接打开某一张单子（详情页跳过来时用）
@@ -195,7 +184,16 @@ export default function Fulfillment() {
             key={pickedId}
             requestId={pickedId}
             roles={roles}
-            onClose={() => setPicked(null)}
+            onClose={() => {
+              setPicked(null);
+              // URL 上的 ?request= 也要清：pickedId 的兜底来源是它，
+              // 只清 picked 的话「收起」会立刻被 URL 参数重新顶回来，面板收不掉。
+              if (params.get("request")) {
+                const next = new URLSearchParams(params);
+                next.delete("request");
+                setParams(next, { replace: true });
+              }
+            }}
           />
         </div>
       )}
@@ -328,7 +326,7 @@ function RequestFulfillment({
         </div>
       </Card>
 
-      {(status === "SOURCING" || compare.data?.quotations.length) && (
+      {(status === "SOURCING" || (compare.data?.quotations.length ?? 0) > 0) && (
         <ComparePanel
           requestId={requestId}
           version={compare.data?.request.version ?? version}
@@ -368,6 +366,7 @@ function RequestFulfillment({
         <PaymentPanel
           requestId={requestId}
           version={version}
+          orderSupplierId={order.data?.order.supplier_id ?? ""}
           canWrite={hasAny(roles, ["FINANCE"])}
           status={status}
         />
@@ -898,6 +897,7 @@ function InvoicePanel({
   const [invoiceNo, setInvoiceNo] = useState("");
   const [amountYuan, setAmountYuan] = useState("");
   const [taxYuan, setTaxYuan] = useState("");
+  const [issuedOn, setIssuedOn] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [addKey, rotateAddKey] = useIdempotencyKey();
   const toast = useToast();
@@ -927,6 +927,7 @@ function InvoicePanel({
         invoice_no: invoiceNo.trim(),
         amount_fen: amount,
         tax_amount_fen: tax,
+        issued_on: issuedOn === "" ? null : issuedOn,
         version,
         idempotencyKey: addKey,
       },
@@ -935,6 +936,7 @@ function InvoicePanel({
           setInvoiceNo("");
           setAmountYuan("");
           setTaxYuan("");
+          setIssuedOn("");
           // 下一次登记是一张**新票**，所以要换一把新键 ——
           // 复用同一把会被服务端判成「同键不同载荷」（409 改了主意）。
           rotateAddKey();
@@ -1084,6 +1086,13 @@ function InvoicePanel({
               data-testid="invoice-tax"
               value={taxYuan}
               onChange={(event) => setTaxYuan(event.target.value)}
+            />
+          </Field>
+          <Field label="开票日期（可选）">
+            <Input
+              type="date"
+              value={issuedOn}
+              onChange={(event) => setIssuedOn(event.target.value)}
             />
           </Field>
           <div className="flex items-end">
@@ -1263,11 +1272,13 @@ function IssueCell({
 function PaymentPanel({
   requestId,
   version,
+  orderSupplierId,
   canWrite,
   status,
 }: {
   requestId: string;
   version: number;
+  orderSupplierId: string;
   canWrite: boolean;
   status: string;
 }) {
@@ -1276,29 +1287,40 @@ function PaymentPanel({
   const pay = usePay(requestId);
   const fail = useFailPayment(requestId);
   const refund = useRefundPayment(requestId);
+  const correct = useCorrectPaidInvoice(requestId);
   const close = useCloseRequest(requestId);
   const [createKey, rotateCreateKey] = useIdempotencyKey();
   const [payKey, rotatePayKey] = useIdempotencyKey();
   const [refundKey, rotateRefundKey] = useIdempotencyKey();
+  const [correctKey, rotateCorrectKey] = useIdempotencyKey();
   const toast = useToast();
   const confirm = useConfirm();
 
   /** 退款 / 标记失败这两个低频但"说错一句话就出事"的动作改用内联表单：
    *  `window.prompt` 看不到可退上限、没法校验、也没法回看自己填了什么。 */
-  const [mode, setMode] = useState<null | "refund" | "fail">(null);
+  const [mode, setMode] = useState<null | "refund" | "fail" | "correction">(null);
   const [refundYuan, setRefundYuan] = useState("");
   const [refundReason, setRefundReason] = useState("");
   const [failReason, setFailReason] = useState("银行退回");
+  const [correctInvoiceNo, setCorrectInvoiceNo] = useState("");
+  const [correctAmountYuan, setCorrectAmountYuan] = useState("");
+  const [correctTaxYuan, setCorrectTaxYuan] = useState("");
+  const [correctIssuedOn, setCorrectIssuedOn] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   const active = payments.data?.find((payment) => payment.status !== "FAILED") ?? null;
   const lastPaid = payments.data?.find((payment) => payment.status === "PAID") ?? null;
-  // 退款对象只可能是"付过款"的那一张：部分退仍是 PAID，退满变 REFUNDED（可退已为 0）
+  // 退款 / 纠错对象是"付过款且还没被退满"的那一张：部分退仍是 PAID，退满变 REFUNDED。
+  // 纠错之后列表是 [REFUNDED(旧), PAID(新)]（后端按 attempt_no 升序返回）——
+  // 必须先找 PAID 再兜底 REFUNDED；反过来的话会选中旧单，可退算成 0，
+  // 新付款单的退款按钮就消失了（实测踩到）。
   const paidOne =
-    payments.data?.find(
-      (payment) => payment.status === "PAID" || payment.status === "REFUNDED",
-    ) ?? null;
+    payments.data?.find((payment) => payment.status === "PAID") ??
+    payments.data?.find((payment) => payment.status === "REFUNDED") ??
+    null;
   const refundable = paidOne ? paidOne.amount_fen - paidOne.refunded_fen : 0;
+  // 纠错只允许从"未冲正过的 PAID"开始（后端同样校验）；退过的单子只能走普通退款。
+  const correctable = paidOne !== null && paidOne.status === "PAID" && paidOne.refunded_fen === 0;
 
   return (
     <Card
@@ -1435,6 +1457,23 @@ function PaymentPanel({
                 }}
               >
                 退款（可退 {formatFen(refundable)}）
+              </Button>
+            )}
+
+            {canWrite && status === "PAID" && correctable && (
+              <Button
+                variant="ghost"
+                disabled={correct.isPending}
+                onClick={() => {
+                  setFormError(null);
+                  setCorrectInvoiceNo("");
+                  setCorrectAmountYuan("");
+                  setCorrectTaxYuan("");
+                  setCorrectIssuedOn("");
+                  setMode("correction");
+                }}
+              >
+                错票纠错（全额退款后换票重付）
               </Button>
             )}
 
@@ -1617,6 +1656,138 @@ function PaymentPanel({
             </div>
           )}
 
+          {/* 错票纠错：一条原子资金链（全额退款 → 作废旧票 → 登记新票 → 再付款），
+              任一步失败整体回滚；金额与供应商仍由服务端按三单匹配复核。 */}
+          {mode === "correction" && paidOne && (
+            <div className="mt-3 rounded-md border border-line bg-section/60 p-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <Field label="新票发票号" className="w-44">
+                  <Input
+                    value={correctInvoiceNo}
+                    onChange={(event) => setCorrectInvoiceNo(event.target.value)}
+                    maxLength={64}
+                    placeholder="替换票的号码"
+                  />
+                </Field>
+                <Field label="新票金额（元）" className="w-40" hint="含税总额">
+                  <Input
+                    className="text-right"
+                    inputMode="decimal"
+                    value={correctAmountYuan}
+                    onChange={(event) => setCorrectAmountYuan(event.target.value)}
+                  />
+                </Field>
+                <Field label="税额（元）" className="w-32" hint="只记录，不参与匹配">
+                  <Input
+                    className="text-right"
+                    inputMode="decimal"
+                    value={correctTaxYuan}
+                    onChange={(event) => setCorrectTaxYuan(event.target.value)}
+                  />
+                </Field>
+                <Field label="开票日期（可选）" className="w-40">
+                  <Input
+                    type="date"
+                    value={correctIssuedOn}
+                    onChange={(event) => setCorrectIssuedOn(event.target.value)}
+                  />
+                </Field>
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                供应商固定为订单供应商（{orderSupplierId.slice(0, 8)}…）；
+                旧票款 {formatFen(paidOne.amount_fen)} 会全额退回预算，再按新票金额重新付款。
+              </p>
+              {formError && (
+                <p role="alert" className="mt-2 text-sm text-danger">
+                  {formError}
+                </p>
+              )}
+              <div className="mt-3 flex items-center gap-3">
+                <Button
+                  disabled={correct.isPending}
+                  onClick={async () => {
+                    setFormError(null);
+                    let amount: number;
+                    let tax: number;
+                    try {
+                      amount = yuanToFen(correctAmountYuan);
+                      tax = correctTaxYuan === "" ? 0 : yuanToFen(correctTaxYuan);
+                    } catch {
+                      setFormError("金额格式不对：最多两位小数");
+                      return;
+                    }
+                    if (!correctInvoiceNo.trim()) {
+                      setFormError("新票发票号不能为空");
+                      return;
+                    }
+                    if (amount <= 0) {
+                      setFormError("新票金额必须大于 0");
+                      return;
+                    }
+                    if (tax > amount) {
+                      setFormError("税额不能大于新票金额");
+                      return;
+                    }
+                    const ok = await confirm({
+                      title: "确认执行错票纠错？",
+                      description: (
+                        <>
+                          <p>
+                            这是一条原子资金链：全额退款{" "}
+                            {formatFen(paidOne.amount_fen)} → 作废旧票 → 登记新票 →
+                            按新票重新付款。
+                          </p>
+                          <p className="text-muted">
+                            任一步失败都会整体回滚；成功后旧付款单转「已全额退款」。
+                          </p>
+                        </>
+                      ),
+                      confirmLabel: "确认纠错",
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    correct.mutate(
+                      {
+                        paymentId: paidOne.id,
+                        supplier_id: orderSupplierId,
+                        invoice_no: correctInvoiceNo.trim(),
+                        amount_fen: amount,
+                        tax_amount_fen: tax,
+                        issued_on: correctIssuedOn === "" ? null : correctIssuedOn,
+                        version,
+                        idempotencyKey: correctKey,
+                      },
+                      {
+                        onSuccess: (result) => {
+                          rotateCorrectKey();
+                          setMode(null);
+                          toast.success(
+                            `纠错完成：旧单已全额退款，新单已付款 ${formatFen(
+                              result.second_payment_amount_fen,
+                            )}`,
+                          );
+                        },
+                        onError: (error) => {
+                          setFormError((error as Error).message);
+                          toast.error((error as Error).message);
+                        },
+                      },
+                    );
+                  }}
+                >
+                  {correct.isPending ? "纠错中…" : "确认纠错"}
+                </Button>
+                <button
+                  type="button"
+                  className="text-sm text-muted hover:underline"
+                  onClick={() => setMode(null)}
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+          )}
+
           {pay.isSuccess && (
             <div className="mt-3">
               <HintNote>
@@ -1640,6 +1811,16 @@ function PaymentPanel({
                 {refund.data.refundable_fen === 0
                   ? " 已退满，付款单转为「已全额退款」，预算同时冲正。"
                   : " 部分退款：付款单仍是「已付款」，预算已按本次退款冲正。"}
+              </HintNote>
+            </div>
+          )}
+          {correct.isSuccess && (
+            <div className="mt-3">
+              <HintNote>
+                纠错完成：退款 {formatFen(correct.data.refund_amount_fen)}，作废旧票{" "}
+                {correct.data.voided_invoice_ids.length} 张，新单已付款{" "}
+                {formatFen(correct.data.second_payment_amount_fen)}。
+                预算按退款冲正、再按新票金额入账，两笔都有流水。
               </HintNote>
             </div>
           )}

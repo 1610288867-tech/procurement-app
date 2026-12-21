@@ -35,7 +35,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { ApiError, request } from "../api/client";
+import { ApiError, refreshAccessToken, request } from "../api/client";
 import type { ApiErrorBody } from "../api/client";
 import type { ConfirmDraftOut, MessageOut, SessionOut } from "../api/generated/types.gen";
 import {
@@ -176,6 +176,10 @@ export default function Chat() {
   const [draft, setDraft] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [streaming, setStreaming] = useState(false);
+  // 本次访问里“由本页创建”的会话：它的全部消息已经活在 `turns` 里，
+  // 不能再挂 `HistoryStream` —— 否则 meta 一到就去查库，此刻库里只有 USER 消息
+  // （ASSISTANT 要等流结束才落库），会在流式回答上方渲染一条假的“这一轮没有回答”。
+  const [localSessions, setLocalSessions] = useState<Set<string>>(() => new Set());
 
   const nextSeq = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -245,6 +249,9 @@ export default function Chat() {
           // 同时让会话栏失效（这个新会话此刻才出现在列表里）。
           if (meta.session_id !== "" && meta.session_id !== sessionId) {
             setSessionId(meta.session_id);
+            // 新会话标记为"本页创建"：它的历史就是当前 `turns`，不要去查库
+            //（见 `localSessions` 的说明 —— 查库会拿到只有 USER 消息的中间态）。
+            setLocalSessions((prev) => new Set(prev).add(meta.session_id));
             void client.invalidateQueries({ queryKey: SESSIONS_KEY });
           }
         },
@@ -312,6 +319,7 @@ export default function Chat() {
   function startNewSession() {
     setSessionId(null);
     setTurns([]);
+    setLocalSessions(new Set());
   }
 
   /** 选会话：选中再点一次 = 回到新对话；传 null 直接回到新对话。 */
@@ -322,6 +330,9 @@ export default function Chat() {
     }
     setSessionId(id === sessionId ? null : id);
     setTurns([]);
+    // 轮次已清空，此后这个会话的历史由 `HistoryStream` 从库里回放
+    // —— "本页创建"的标记随之失效。
+    setLocalSessions(new Set());
   }
 
   const currentTitle =
@@ -365,6 +376,7 @@ export default function Chat() {
               const value = event.target.value;
               setSessionId(value === "" ? null : value);
               setTurns([]);
+              setLocalSessions(new Set());
             }}
           >
             <option value="">新对话</option>
@@ -396,7 +408,9 @@ export default function Chat() {
                   {streaming ? "助手正在回答" : "回答已结束"}
                 </p>
                 <div className="space-y-5" data-testid="chat-messages">
-                  {sessionId !== null && <HistoryStream sessionId={sessionId} />}
+                  {sessionId !== null && !localSessions.has(sessionId) && (
+                    <HistoryStream sessionId={sessionId} />
+                  )}
                   {turns.map((turn, index) => (
                     <TurnView
                       key={turn.seq}
@@ -1179,20 +1193,6 @@ async function openStream(payload: ChatRequest, signal: AbortSignal): Promise<Re
     );
   }
   return response;
-}
-
-/** 换一张新的 access 令牌。失败一律返回 `false`，让调用方看到原本那个 401。 */
-async function refreshAccessToken(): Promise<boolean> {
-  try {
-    const response = await fetch("/api/v1/auth/refresh", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-    });
-    return response.ok;
-  } catch {
-    return false;
-  }
 }
 
 /** 读一条流，沿途把事件交给调用方。

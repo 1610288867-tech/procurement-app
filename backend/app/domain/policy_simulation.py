@@ -226,19 +226,22 @@ def _unreachable_issues(
     if isinstance(urgency, Mapping) and urgency.get("role"):
         order = urgency.get("order", 5)
         role = str(urgency["role"])
-    if (
-        isinstance(order, int)
-        and not isinstance(order, bool)
-        and (order, role) not in triggered
-    ):
-        issues.append(
-            PolicySimulationIssue(
-                policy=side,
-                kind=ISSUE_STEP_UNREACHABLE,
-                detail=f"加急级 order={order} 的 {role} 在所有模拟场景都不会触发",
-                role=role,
+        # 这段判断必须在「确有加急级」的分支里：原先漏了缩进，
+        # 没配加急级时会拿循环残留的 order/role（或直接 UnboundLocalError → 500）
+        # 把普通步骤重复报成“加急级不可达”。
+        if (
+            isinstance(order, int)
+            and not isinstance(order, bool)
+            and (order, role) not in triggered
+        ):
+            issues.append(
+                PolicySimulationIssue(
+                    policy=side,
+                    kind=ISSUE_STEP_UNREACHABLE,
+                    detail=f"加急级 order={order} 的 {role} 在所有模拟场景都不会触发",
+                    role=role,
+                )
             )
-        )
     return issues
 
 

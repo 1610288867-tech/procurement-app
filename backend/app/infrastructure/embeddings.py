@@ -19,12 +19,15 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 
 import httpx
 
 from app.domain.embedding import LOCAL_MODEL_NAME, VECTOR_DIM, embed_text, resolve_dim
 from app.infrastructure.http_client import shared_http_client
+
+logger = logging.getLogger("procurement.embeddings")
 
 
 class EmbeddingError(RuntimeError):
@@ -97,8 +100,16 @@ class OpenAiCompatibleEmbedding:
                 response.raise_for_status()
                 payload = response.json()
             except (httpx.HTTPError, ValueError) as exc:
+                # 详情（URL、异常原文）只进日志：这个 message 会一路走到
+                # 客户端的错误提示里，带内部地址就等于把内网拓扑发出去。
+                logger.warning(
+                    "embedding call failed model=%s url=%s error=%s",
+                    self._model,
+                    self._url,
+                    exc,
+                )
                 raise EmbeddingError(
-                    f"调用 embedding 模型失败（{self._model} @ {self._url}）：{exc}"
+                    f"调用 embedding 模型失败（{self._model}）：{type(exc).__name__}"
                 ) from exc
             data = payload.get("data") if isinstance(payload, dict) else None
             if not isinstance(data, list) or len(data) != len(batch):

@@ -37,6 +37,16 @@ if (-not (Test-Path -LiteralPath $python)) {
     throw "找不到虚拟环境：$python`n先建一个：cd backend; py -3.12 -m venv .venv; .\.venv\Scripts\Activate.ps1; python -m pip install -r requirements.txt --only-binary=:all:"
 }
 
+$llama = Join-Path $backend '.llamacpp'
+$aiFiles = @(
+    (Join-Path $llama 'llama-server.exe'),
+    (Join-Path $llama 'models\Qwen3-4B-Instruct-2507-Q4_K_M.gguf'),
+    (Join-Path $llama 'models\bge-small-zh-v1.5-f16.gguf')
+)
+if ($aiFiles | Where-Object { -not (Test-Path -LiteralPath $_) }) {
+    Write-Warning "本地 AI 运行时或模型资产不完整：业务功能可正常使用，AI 问答/检索会明确失败；准备方法见 RUNBOOK 1.8。"
+}
+
 $busy = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 if ($busy) {
     throw "$Port 端口已被占用（PID $($busy[0].OwningProcess)）。先停掉它，或用 -Port 换一个端口。"

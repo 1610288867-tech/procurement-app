@@ -278,6 +278,35 @@ export function useCloseRequest(requestId: string) {
   });
 }
 
+export function useCorrectPaidInvoice(requestId: string) {
+  const invalidate = useFulfillmentInvalidate(requestId);
+  return useMutation({
+    mutationFn: (body: {
+      paymentId: string;
+      supplier_id: string;
+      invoice_no: string;
+      amount_fen: number;
+      tax_amount_fen: number;
+      issued_on?: string | null;
+      version: number;
+      idempotencyKey: string;
+    }) =>
+      fulfillmentApi.correctPaidInvoice(
+        body.paymentId,
+        {
+          supplier_id: body.supplier_id,
+          invoice_no: body.invoice_no,
+          amount_fen: body.amount_fen,
+          tax_amount_fen: body.tax_amount_fen,
+          issued_on: body.issued_on ?? null,
+          version: body.version,
+        },
+        body.idempotencyKey,
+      ),
+    onSuccess: invalidate,
+  });
+}
+
 // ------------------------------------------------ 纯计算（给界面用）
 
 /** 有效（未作废）发票的金额之和与张数。

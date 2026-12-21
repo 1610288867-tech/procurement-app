@@ -93,15 +93,24 @@ class IdempotencyRepository:
         actor_id: uuid.UUID,
         scope: str,
         key: str,
+        payload_hash: str,
         response: Mapping[str, Any],
     ) -> bool:
-        """回填响应并标记完成。**不 commit**，返回是否真的更新到了占位行。"""
+        """回填响应并标记完成。**不 commit**，返回是否真的更新到了占位行。
+
+        WHERE 里带上 `payload_hash` 与 `status = IN_PROGRESS`：占位行可能在
+        业务执行期间被过期清理删掉、又被**另一份载荷**的同键请求重新占走 ——
+        不加限定的话，这里会把别人的占位当成自己的改掉（完成或删除都一样）。
+        返回 False 就说明"我要完成的那一行已经不属于这次请求"。
+        """
         statement = (
             update(IdempotencyRecord)
             .where(
                 IdempotencyRecord.actor_id == actor_id,
                 IdempotencyRecord.scope == scope,
                 IdempotencyRecord.key == key,
+                IdempotencyRecord.payload_hash == payload_hash,
+                IdempotencyRecord.status == STATUS_IN_PROGRESS,
             )
             .values(status=STATUS_COMPLETED, response=dict(response))
             .returning(IdempotencyRecord.id)

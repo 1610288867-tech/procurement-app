@@ -48,9 +48,12 @@ def model_error_event(exc: BaseException) -> dict[str, Any]:
             "retry_after_seconds": round(exc.retry_after_seconds, 1),
             "hint": "上游模型连续失败，已暂时停止调用。请不要立即重试，也不要换一种问法再试；稍后再来。",
         }
+    # 异常原文可能带上游 URL / 内部地址（httpx 的报错就把它们拼在消息里），
+    # 这个 dict 会一路走到前端 —— 细节只进日志，外发只给固定话术。
+    logger.warning("model call failed error=%s", exc, exc_info=exc)
     return {
         "code": "MODEL_CALL_FAILED",
-        "message": f"模型调用失败：{exc}",
+        "message": "模型调用暂时失败，请稍后重试",
         "retryable": True,
     }
 

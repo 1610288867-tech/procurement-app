@@ -193,7 +193,34 @@ Invoke-Step "三条分层自查（应无任何输出）" {
     Remove-Item $probe -Force -ErrorAction SilentlyContinue
   }
 
-  "三条自查合计命中 0 处（扫描器自证通过：探针违约能被抓到）"
+  # ⑤ 自证（domain 导入扫描器）：种一个 `import httpx` 的违约文件，
+  #    断言扫描器抓得到 —— 否则"domain 无违规"可能只是"什么都没扫到"。
+  $probeDomain = Join-Path $appDir "domain\__probe_violation.py"
+  try {
+    Set-Content -Path $probeDomain -Value "import httpx`n" -Encoding ASCII
+    $domainHits = Get-ChildItem (Join-Path $appDir "domain") -Recurse -Filter *.py |
+      Select-String -Pattern "import (fastapi|sqlalchemy|redis|httpx|minio)"
+    if ($domainHits.Count -eq 0) {
+      throw "domain 导入扫描器失效：探针违约文件没被抓到（说明这次 0 命中不可信）"
+    }
+  } finally {
+    Remove-Item $probeDomain -Force -ErrorAction SilentlyContinue
+  }
+
+  # ⑥ 自证（仓库 commit 扫描器）：种一个 `session.commit()` 的违约文件
+  $probeRepo = Join-Path $appDir "infrastructure\repositories\__probe_violation.py"
+  try {
+    Set-Content -Path $probeRepo -Value "def probe():`n    session.commit()`n" -Encoding ASCII
+    $repoHits = Get-ChildItem (Join-Path $appDir "infrastructure\repositories") -Recurse -Filter *.py |
+      Select-String -Pattern "\.commit\(\)"
+    if ($repoHits.Count -eq 0) {
+      throw "仓库 commit 扫描器失效：探针违约文件没被抓到（说明这次 0 命中不可信）"
+    }
+  } finally {
+    Remove-Item $probeRepo -Force -ErrorAction SilentlyContinue
+  }
+
+  "三条自查合计命中 0 处（三个扫描器自证通过：各自探针违约都能被抓到）"
 }
 
 Invoke-Step "后端全量测试 pytest -m `"`"（unit + integration）" {

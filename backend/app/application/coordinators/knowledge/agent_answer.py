@@ -217,35 +217,30 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
                     yield "error", model_error_event(exc)
                     return
                 model_ms = int((time.perf_counter() - model_started) * 1000)
+                # ============================ 空回答是**必须拦住**的那种失败 ============================
+                # 实测踩到：回落分支第一版没接这段逻辑，两条真制度问题返回了**空正文**。
+                # 空回答比"拒答"更糟 —— 页面上一片空白，用户不知道是没查到还是坏了。
+                # 所以这里判"一个字都没吐出来"，就换成那句确定性的标准话术。
+                # ⚠️ `_finish` 只能调**一次**：第一版先 finish 一次再兜底 finish 一次，
+                # 同一提问落了两条 ASSISTANT 消息（第一条还是空正文）。
+                final_answer = "".join(pieces)
+                final_stop_reason = AgentStopReason.FELL_BACK_TO_POLICY
+                if not streamed or not final_answer.strip():
+                    final_answer = str(decision.fallback_answer)
+                    final_stop_reason = AgentStopReason.FELL_BACK_TO_POLICY_EMPTY
+                    yield "delta", {"text": final_answer}
                 result = await self._finish(
                     prepared,
-                    answer="".join(pieces),
+                    answer=final_answer,
                     model_ms=model_ms,
                     usage=fallback_usage[-1] if fallback_usage else usage,
                     # ⚠️ 传 False：Agent 一个工具都没调，**这次回答的依据是制度片段**、
                     # 不是 Agent 查到的业务数据。轨迹照旧落库（它是诊断信息）。
                     agent_used=False,
                     agent_steps=steps,
-                    agent_stop_reason=AgentStopReason.FELL_BACK_TO_POLICY.value,
+                    agent_stop_reason=final_stop_reason.value,
                     agent_run_id=str(actual_run_id) if actual_run_id else None,
                 )
-                # ============================ 空回答是**必须拦住**的那种失败 ============================
-                # 实测踩到：回落分支第一版没接这段逻辑，两条真制度问题返回了**空正文**。
-                # 空回答比"拒答"更糟 —— 页面上一片空白，用户不知道是没查到还是坏了。
-                # 所以这里判"一个字都没吐出来"，就换成那句确定性的标准话术。
-                if not streamed or not "".join(pieces).strip():
-                    empty_fallback = str(decision.fallback_answer)
-                    yield "delta", {"text": empty_fallback}
-                    result = await self._finish(
-                        prepared,
-                        answer=empty_fallback,
-                        model_ms=model_ms,
-                        usage=fallback_usage[-1] if fallback_usage else usage,
-                        agent_used=False,
-                        agent_steps=steps,
-                        agent_stop_reason=AgentStopReason.FELL_BACK_TO_POLICY_EMPTY.value,
-                        agent_run_id=str(actual_run_id) if actual_run_id else None,
-                    )
                 yield "done", self._done_payload(
                     result,
                     rounds=rounds,

@@ -88,7 +88,13 @@ function send(path: string, init: RequestInit): Promise<Response> {
  */
 let refreshing: Promise<boolean> | null = null;
 
-function refreshAccessToken(): Promise<boolean> {
+/** 换一张新的 access 令牌（**单飞**：同一时刻最多一次在飞）。
+ *
+ * 导出给复用方（如 Chat.tsx 的流式提问，`request()` 的 JSON 解出路径覆盖不了它）：
+ * 各自手写一份就会在"并发 401"时打出多次 /auth/refresh，互相踩。
+ * 失败一律返回 `false`，让调用方看到原本那个 401。
+ */
+export function refreshAccessToken(): Promise<boolean> {
   if (!refreshing) {
     const started = (async () => {
       try {
@@ -136,6 +142,20 @@ export async function sendWithRenewal(
   return response;
 }
 
+/** 会话彻底失效（续期也救不回来的 401）时的统一出口。
+ *
+ * 整页跳转到 /login：内存里的查询缓存随页面卸载一起清空 ——
+ * 这正是要的效果（换账号登录后不能先看到上一个账号的数据，见 useAuth 的说明）。
+ * 已经在 /login 时不跳（登录口令输错的 401 不能把用户踢来踢去）。
+ */
+function handleSessionExpired(): void {
+  // node 环境（单元测试）没有 window：跳过跳转，401 照常抛给调用方。
+  if (typeof window === "undefined") return;
+  if (window.location.pathname !== "/login") {
+    window.location.assign("/login?expired=1");
+  }
+}
+
 /** 发一次请求并解出 JSON。
  *
  * **导出**出去的用途：`fulfillment.ts`（M10 履约链）需要用它拼路由。
@@ -147,6 +167,13 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   const response = await sendWithRenewal(path, init);
 
   if (!response.ok) {
+    // 续期之后**仍然**是 401 = 会话彻底失效。统一出口跳 /login：
+    // 不做这个的话，access + refresh 双过期的用户会停在一个"看起来已登录"的页面上，
+    // 每个操作各报一次 401（2026-12-20 审查）。
+    // ⚠️ `/api/v1/auth/*` 除外：`/me` 的 401 是路由守卫的**常规流程**
+    //（守卫自己会带着 state.from 软跳到 /login）；在这里整页跳转会把
+    // state 冲掉，登录后只能回首页，"回到原来想去的页面"就断了（实测踩到）。
+    if (response.status === 401 && !path.startsWith("/api/v1/auth/")) handleSessionExpired();
     const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
     // 后端不可达时，Vite 代理会返回**空响应体的 500**，而不是连接错误。
     // 不特判的话页面只会显示"请求失败：500"，完全看不出是后端没启动。
@@ -888,10 +915,14 @@ export const api = {
    * 客户端已有的 401 → 续期 → 重放逻辑。这里先取成 Blob，成功才落盘。
    */
   downloadAttachment: async (attachmentId: string, fallbackName: string) => {
-    const response = await fetch(`${BASE}/api/v1/attachments/${attachmentId}/download`, {
-      credentials: "same-origin",
-    });
+    // 走 `sendWithRenewal`（注释里承诺的「401 → 续期 → 重放」）：
+    // 上一版是裸 fetch，令牌 15 分钟过期后下载直接 401。
+    const response = await sendWithRenewal(
+      `/api/v1/attachments/${attachmentId}/download`,
+      { credentials: "same-origin" },
+    );
     if (!response.ok) {
+      if (response.status === 401) handleSessionExpired();
       const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
       throw new ApiError(
         body.error?.message ?? `下载失败：${response.status}`,

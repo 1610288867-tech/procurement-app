@@ -14,7 +14,7 @@ cd D:\procurement-app
 ```
 
 打开 <http://localhost:5173>，用 `admin` / `Dev-Passw0rd!` 登录；演示账号见 [权限矩阵](docs/domain/权限矩阵.md)。
-5173 被 `procurement-web-1` 占用时，启动脚本会自动重建 web 镜像并更新容器，保证浏览器拿到当前前端源码。
+5173 被其它服务占用时启动脚本会报错退出；被已运行的前端占用时会识别并跳过。需要时先停止占用进程，或按 RUNBOOK 1.3 换端口。
 
 - AI 问答默认使用本地 llama.cpp 运行时（Qwen3-4B-Instruct-2507 Q4_K_M + BGE-small；模型清单见 `backend/config/models/`）。按 `KNOWLEDGE_LLM_PROVIDER` / `KNOWLEDGE_EMBEDDING_PROVIDER` 可切换 OpenAI 兼容远端或 `local` 离线 embedding；没有模型运行时会**明确报 embedding 失败**，不会静默退回哈希。准备与冒烟命令见 [RUNBOOK 1.8](RUNBOOK.md)。
 - 完整启动、故障处理、换端口见 [RUNBOOK](RUNBOOK.md)；不想开终端可双击 `启动项目.bat`。
@@ -25,7 +25,7 @@ cd D:\procurement-app
 | 层 | 技术 |
 | --- | --- |
 | 后端 | Python 3.12 / FastAPI / SQLAlchemy 2 async / Alembic。四层：`boundaries` → `application` → `domain`，`infrastructure` 实现端口 |
-| 数据 | PostgreSQL 16 + pgvector；**33 张表 / 34 个迁移** |
+| 数据 | PostgreSQL 16 + pgvector；**42 张表（2026-12-20 实测）/ 43 个迁移（alembic history 实测）** |
 | 前端 | React 18 / TypeScript / Vite / Tailwind v4 / TanStack Query |
 | 交付 | Docker Compose（db + migrate + api + web）/ GitHub Actions / Prometheus + Grafana |
 

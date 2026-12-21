@@ -113,4 +113,46 @@ describe("品类策略发布前模拟（浏览器）", () => {
     });
     expect(page.getByRole("button", { name: "保存策略" }).element()).toBeTruthy();
   });
+
+  it("会签/加急级等非简单形状拒绝进表单，避免保存时被静默改写", async () => {
+    // 这个形状表单表达不了：mode ALL 会签 + urgency_extra_step 加急级。
+    // 保存会固定写 SINGLE 并丢弃加急级 —— 所以入口必须直接拒绝。
+    const countersign: Category = {
+      ...CATEGORY,
+      id: "10000000-0000-4000-8000-000000000002",
+      code: "CAT-COUNTERSIGN",
+      approval_policy: {
+        steps: [
+          {
+            order: 10,
+            role: "DEPT_MANAGER",
+            mode: "ALL",
+            when: { gte: ["amount_fen", 0] },
+          },
+        ],
+        skip_when_framework_contract: false,
+        urgency_extra_step: {
+          order: 99,
+          role: "GM",
+          mode: "SINGLE",
+          when: { gte: ["amount_fen", 0] },
+        },
+      },
+    };
+    vi.mocked(api.adminListCategories).mockResolvedValue([countersign]);
+    render(<Harness />);
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("CAT-COUNTERSIGN")).toBeInTheDocument();
+    });
+
+    await page.getByRole("button", { name: "编辑策略" }).click();
+
+    await vi.waitFor(() => {
+      // toast 是整句文案（带前后缀），按正文包含断言而不是按元素精确匹配
+      expect(document.body.textContent).toContain("为避免静默改写审批链");
+    });
+    // 弹窗没开：保存按钮（在对话框里）不存在
+    expect(page.getByRole("button", { name: "保存策略" }).query()).toBeFalsy();
+    expect(update).not.toHaveBeenCalled();
+  });
 });

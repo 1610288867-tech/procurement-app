@@ -60,13 +60,15 @@ export default function AppRoutes() {
         }
       />
 
-      {/* 采购申请（M5）：不限角色，但**要求账号有归属部门**。
-          没有部门的账号（例如系统管理员）发起不了申请 —— 部门决定预算与审批链。
-          这一层只是"别让人白填一整张表"，真正的边界仍是后端那条 422 `NO_DEPARTMENT`。 */}
+      {/* 采购申请列表与详情：**查看不要求归属部门** —— 后端本来就允许
+          ADMIN / GM 跨部门看（domain/permissions），无部门的系统管理员
+          也会被这里挡住，首页"最近申请"、供应商绩效的链接点进去 404。
+          「查看谁能看」由后端的可见范围判定；「发起申请」才需要部门
+          （部门决定预算与审批链），所以只有 /requests/new 保留 requireDepartment。 */}
       <Route
         path="/requests"
         element={
-          <RequireAuth requireDepartment>
+          <RequireAuth>
             <RequestList />
           </RequireAuth>
         }
@@ -82,7 +84,7 @@ export default function AppRoutes() {
       <Route
         path="/requests/:id"
         element={
-          <RequireAuth requireDepartment>
+          <RequireAuth>
             <RequestDetail />
           </RequireAuth>
         }
