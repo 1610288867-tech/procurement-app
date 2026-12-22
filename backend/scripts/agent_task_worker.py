@@ -144,10 +144,40 @@ async def main() -> int:
         worker_id=WORKER_ID,
     )
     print(f"{WORKER_ID} 已启动，等待队列任务。", flush=True)
+    # 启动巡检（审查添加项 6 / RISKS #41）：上一个进程留下的卡死任务
+    # （租约过期、重试耗尽的 RUNNING / 半路的 CANCELLING）谁都认领不到，
+    # 不判死它们就会永远占着活跃配额（上限 2 之一）。
+    await _patrol()
+    last_patrol = time.monotonic()
     while True:
         claimed = await runner.run_once()
         if not claimed:
             await asyncio.sleep(1.0)
+        if time.monotonic() - last_patrol >= PATROL_INTERVAL_SECONDS:
+            await _patrol()
+            last_patrol = time.monotonic()
+
+
+#: 巡检周期（秒）。写死不给开关：它决定"发现卡死有多快"，不是部署差异。
+PATROL_INTERVAL_SECONDS = 60.0
+
+
+async def _patrol() -> None:
+    """判死卡死任务 + 审批滞留提醒。巡检失败不能把 Worker 带死 —— 记日志即可。"""
+    from app.application.coordinators.patrol import PatrolCoordinator
+
+    try:
+        async with SessionFactory() as session:
+            patrol = PatrolCoordinator(uow=session)
+            swept = await patrol.fail_stuck_agent_tasks()
+            reminded = await patrol.remind_overdue_approvals()
+        if swept or reminded:
+            print(
+                f"{WORKER_ID} 巡检：判死 {swept} 个卡死任务，补发 {reminded} 条滞留提醒。",
+                flush=True,
+            )
+    except Exception as exc:  # noqa: BLE001 - 巡检失败只记日志，不影响取任务
+        print(f"{WORKER_ID} 巡检失败（下轮重试）：{type(exc).__name__}: {exc}", flush=True)
 
 
 if __name__ == "__main__":

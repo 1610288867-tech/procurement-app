@@ -421,7 +421,26 @@ async def prometheus_metrics() -> Response:
     `/api/` 与 `/health/`，所以浏览器和公网拿不到它（见 `frontend/nginx.conf`）。
     真要对外暴露，应该在反代层加"只允许监控网段"，而不是给它配一个密码 ——
     Prometheus 抓取端发不了登录态，配了密码只会让人把密码写进抓取配置。
+
+    队列深度与 Outbox 积压（RISKS #41 的可观测三缺口）在抓取时**实时查库**：
+    Worker 不导出 /metrics，跨进程的 Gauge 只有这一条路。
+    抓取失败只降级（保留上一刻的值），绝不能让指标端点自己 500。
     """
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.application.coordinators.patrol import PatrolCoordinator
+    from app.database import SessionFactory
+    from app.infrastructure.metrics import AGENT_TASK_QUEUE, OUTBOX_PENDING
+
+    try:
+        async with SessionFactory() as session:
+            session_ref: AsyncSession = session
+            counts = await PatrolCoordinator(uow=session_ref).queue_counts()
+        for status, depth in counts["tasks"].items():
+            AGENT_TASK_QUEUE.labels(status=status).set(depth)
+        OUTBOX_PENDING.set(counts["outbox_pending"])
+    except Exception:  # noqa: BLE001 - 指标端点绝不能因巡检查询失败而 500
+        logger.warning("queue metrics unavailable this scrape", exc_info=True)
     return Response(content=render_metrics(), media_type=metrics_content_type())
 
 

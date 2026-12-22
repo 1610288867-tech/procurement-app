@@ -87,6 +87,17 @@ PROCESS_RESIDENT_MEMORY = Gauge(
     "process_resident_memory_bytes",
     "API 进程当前常驻内存；Windows 用 WorkingSet，Linux/WSL 用 VmRSS",
 )
+#: 队列可观测（审查添加项 6 / RISKS #41，2026-12-22）：抓取时实时查库，
+#: 不靠 Worker 上报 —— Worker 不导出 /metrics，跨进程的 Gauge 只有这一条路。
+AGENT_TASK_QUEUE = Gauge(
+    "agent_task_queue",
+    "Agent 任务队列深度（按状态）",
+    ["status"],
+)
+OUTBOX_PENDING = Gauge(
+    "outbox_pending_total",
+    "Outbox 里尚无任何投递记录的事件数（通知积压）",
+)
 
 #: 当前请求的 request_id。中间件写、数据库钩子读 —— 这样"慢查询"日志能和
 #: 访问日志对上，不用在 SQL 里塞 trace id。

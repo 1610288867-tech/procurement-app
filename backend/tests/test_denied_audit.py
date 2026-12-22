@@ -88,3 +88,67 @@ async def test_404_is_not_audited_as_denied(
     rows = await _denied_rows_for(request_id)
     assert rows == [], "404 不该进留痕表"
 
+
+# ---------------------------------------- 被拒留痕查看面（审查添加项 3，2026-12-22）
+
+
+@pytest.mark.anyio
+async def test_denied_attempts_are_readable_by_admin(
+    admin_client: AsyncClient, client: AsyncClient, user_factory: UserFactory
+) -> None:
+    """403 留痕之后，管理员能从只读端点把它查回来（写与读闭环）。"""
+    account: Account = await user_factory(roles=[ROLE_REQUESTER])
+    await login_as(client, account)
+    response = await client.get("/api/v1/admin/categories")
+    assert response.status_code == 403, response.text
+    request_id = response.headers["X-Request-Id"]
+
+    try:
+        listed = await admin_client.get(
+            f"/api/v1/admin/audit/denied?actor={account.id}&limit=50"
+        )
+        assert listed.status_code == 200, listed.text
+        page = listed.json()
+        row = next(
+            (item for item in page["items"] if item["request_id"] == request_id),
+            None,
+        )
+        assert row is not None, "刚才那次 403 必须能查回来"
+        assert row["path"] == "/api/v1/admin/categories"
+        assert row["code"] == "FORBIDDEN"
+        assert row["status_code"] == 403
+        assert row["detail"], "原因（缺什么角色）要带出来"
+
+        # 按路径片段筛
+        by_path = await admin_client.get(
+            "/api/v1/admin/audit/denied?path=/admin/categories&limit=50"
+        )
+        assert any(
+            item["request_id"] == request_id for item in by_path.json()["items"]
+        )
+    finally:
+        async with SessionFactory() as session:
+            await session.execute(
+                delete(DeniedAttemptRecord).where(
+                    DeniedAttemptRecord.request_id == request_id
+                )
+            )
+            await session.commit()
+
+
+@pytest.mark.anyio
+async def test_denied_attempts_are_admin_only(client: AsyncClient, user_factory: UserFactory) -> None:
+    """非管理员打被拒留痕端点 → 403（这本身也会留一条痕）。"""
+    account: Account = await user_factory(roles=[ROLE_REQUESTER])
+    await login_as(client, account)
+    response = await client.get("/api/v1/admin/audit/denied")
+    assert response.status_code == 403, response.text
+    request_id = response.headers["X-Request-Id"]
+    async with SessionFactory() as session:
+        await session.execute(
+            delete(DeniedAttemptRecord).where(
+                DeniedAttemptRecord.request_id == request_id
+            )
+        )
+        await session.commit()
+

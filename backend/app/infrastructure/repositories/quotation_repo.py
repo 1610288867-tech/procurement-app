@@ -29,6 +29,7 @@ from app.domain.sourcing_policy import (
     QUOTE_NOT_SELECTED,
     QUOTE_SELECTED,
     QUOTE_SUBMITTED,
+    QUOTE_SUPERSEDED,
     QuotationFacts,
 )
 from app.infrastructure.records.sourcing import QuotationRecord
@@ -179,14 +180,16 @@ class QuotationRepository:
         """其余报价标成 `NOT_SELECTED`（含已过期的那些）。
 
         为什么连过期的也改：这一轮结束了，其余报价不该还能被算进下一轮的家数。
-        **不动 `keep_id`**（选中的那条），也不动已经 `NOT_SELECTED` 的（幂等）。
+        **不动 `keep_id`**（选中的那条），也**不动 `SUPERSEDED`**（添加项 5）——
+        被更正掉的历史行不是这一轮的落选者，翻成落选会毁掉"当时报过多少"的痕迹。
+        用白名单（SUBMITTED / EXPIRED）而不是黑名单，新状态默认不被动。
         """
         statement = (
             update(QuotationRecord)
             .where(
                 QuotationRecord.request_id == request_id,
                 QuotationRecord.id != keep_id,
-                QuotationRecord.status != QUOTE_NOT_SELECTED,
+                QuotationRecord.status.in_([QUOTE_SUBMITTED, QUOTE_EXPIRED]),
             )
             .values(status=QUOTE_NOT_SELECTED)
             .returning(QuotationRecord.id)
@@ -194,6 +197,29 @@ class QuotationRepository:
         )
         result = await self.session.execute(statement)
         return len(list(result.scalars().all()))
+
+    async def mark_superseded(
+        self, quotation_id: uuid.UUID, *, request_id: uuid.UUID
+    ) -> bool:
+        """把被更正的那条报价置为 `SUPERSEDED`（**条件更新**，添加项 5）。
+
+        守卫全进 `WHERE`：属于这张申请、且仍是 `SUBMITTED` ——
+        与 `mark_awarded` 同一条纪律：协调者拿着请求行锁，但跨路径的写入
+        不该依赖调用方都记得先拿锁。
+        """
+        statement = (
+            update(QuotationRecord)
+            .where(
+                QuotationRecord.id == quotation_id,
+                QuotationRecord.request_id == request_id,
+                QuotationRecord.status == QUOTE_SUBMITTED,
+            )
+            .values(status=QUOTE_SUPERSEDED)
+            .returning(QuotationRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
 
 
 def quotation_facts(

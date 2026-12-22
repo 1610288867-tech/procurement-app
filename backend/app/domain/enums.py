@@ -123,12 +123,17 @@ class MatchIssueCode(StrEnum):
 
 
 class QuotationStatus(StrEnum):
-    """报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。"""
+    """报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。
+
+    `SUPERSEDED`（审查添加项 5，2026-12-22）：被更正的历史行 ——
+    更正报价不改动旧行，挂新行顶替它，历史报价与事件都留着。
+    """
 
     SUBMITTED = "SUBMITTED"
     EXPIRED = "EXPIRED"
     SELECTED = "SELECTED"
     NOT_SELECTED = "NOT_SELECTED"
+    SUPERSEDED = "SUPERSEDED"
 
 
 class PolicyCoverageStatus(StrEnum):

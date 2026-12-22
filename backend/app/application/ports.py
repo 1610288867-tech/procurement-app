@@ -153,6 +153,21 @@ class AuditLogView(Protocol):
     after: dict[str, Any] | None
 
 
+class DeniedAttemptView(Protocol):
+    """一条被拒留痕。ORM 记录在结构上满足它（审查添加项 3）。"""
+
+    id: Any
+    occurred_at: datetime
+    request_id: str | None
+    actor_id: Any
+    actor_role: str | None
+    method: str
+    path: str
+    status_code: int
+    code: str
+    detail: str
+
+
 class AuditLogRepositoryPort(Protocol):
     """审计只追加。**没有 update / delete**，这是它的全部意义。"""
 
@@ -179,6 +194,16 @@ class AuditLogRepositoryPort(Protocol):
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[Sequence[AuditLogView], int]: ...
+
+    async def list_denied(
+        self,
+        *,
+        code: str | None = None,
+        path_contains: str | None = None,
+        actor_id: Any | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[Sequence[DeniedAttemptView], int]: ...
 
 
 class UserView(Protocol):
@@ -215,6 +240,26 @@ class UserRepositoryPort(Protocol):
     async def add_role(self, *, user_id: Any, role: str) -> None: ...
 
     async def freeze(self, user_id: Any) -> bool: ...
+
+    # ---- 账号生命周期（审查添加项 2，2026-12-22）----
+
+    async def list_users(
+        self,
+        *,
+        q: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[Sequence[UserView], int]: ...
+
+    async def set_active(self, user_id: Any, *, active: bool) -> bool: ...
+
+    async def set_password_hash(self, user_id: Any, password_hash: str) -> bool: ...
+
+    async def set_department(self, user_id: Any, department_id: Any | None) -> None: ...
+
+    async def set_full_name(self, user_id: Any, full_name: str) -> None: ...
+
+    async def replace_roles(self, user_id: Any, roles: Sequence[str]) -> None: ...
 
 
 # ---------------------------------------------------------------- 采购申请（M5）
@@ -571,6 +616,12 @@ class QuotationRepositoryPort(Protocol):
 
     async def mark_not_selected(self, request_id: Any, *, keep_id: Any) -> int: ...
 
+    async def mark_superseded(
+        self, quotation_id: Any, *, request_id: Any
+    ) -> bool:
+        """被更正的报价置 SUPERSEDED（添加项 5；条件更新，守卫进 WHERE）。"""
+        ...
+
 
 class PurchaseRepositoryPort(Protocol):
     # ---- 主单 ----
@@ -751,7 +802,16 @@ class ApprovalRepositoryPort(Protocol):
         limit: int,
         offset: int,
     ) -> tuple[
-        Sequence[tuple[ApprovalTaskView, PurchaseRequestView, CategoryView]], int
+        Sequence[
+            tuple[
+                ApprovalTaskView,
+                PurchaseRequestView,
+                CategoryView,
+                UserView,
+                Any,
+            ]
+        ],
+        int,
     ]: ...
 
     async def decide(

@@ -185,6 +185,22 @@ class ItemsReplaceIn(BaseModel):
     items: list[ItemIn] = Field(default_factory=list)
 
 
+class DraftSaveIn(BaseModel):
+    """合并保存草稿（题面 + 明细一次提交，2026-12-22）。
+
+    之前的"先明细后题面"两个请求之间会留下半截草稿；这个接口把两步
+    收进后端同一个事务，顺序问题从根上消失。
+    """
+
+    version: int = Field(ge=1)
+    title: str = Field(min_length=1, max_length=200)
+    reason: str | None = Field(default=None, max_length=2000)
+    urgency: Literal["NORMAL", "URGENT"] = "NORMAL"
+    form_data: dict[str, Any] = Field(default_factory=dict)
+    needed_on: date | None = None
+    items: list[ItemIn] = Field(default_factory=list)
+
+
 class VersionIn(BaseModel):
     version: int = Field(ge=1)
 
@@ -571,6 +587,45 @@ async def replace_items(
     return _request_out(record)
 
 
+@router.put(
+    "/{request_id}/draft",
+    response_model=RequestOut,
+    summary="合并保存草稿（题面 + 明细一次提交）",
+    responses={
+        403: {"description": "申请可见但不是当前用户自己的申请"},
+        404: {"description": "不存在或不在可见范围内"},
+        409: {"description": "版本过期，或已经不是草稿"},
+        422: {"description": "题面或明细不合法（提示里带行号）"},
+    },
+)
+async def save_draft(
+    request_id: uuid.UUID,
+    payload: DraftSaveIn,
+    user: CurrentUser,
+    session: SessionDep,
+) -> RequestOut:
+    """合并保存草稿（2026-12-22）：题面与明细进**同一个事务**。
+
+    校验全部前置于第一次写入：题面或明细任何一处不合法时什么都没写，
+    不会留下"改了一半"的草稿。旧的 PATCH 与 PUT /items 保持可用
+    （提交预演等仍按字段分别读），前端保存动作统一走这里。
+    """
+    record = await purchase_coordinator(session).save_draft(
+        request_id=request_id,
+        actor_id=user.id,
+        department_id=user.department_id,
+        roles=user.roles,
+        expected_version=payload.version,
+        title=payload.title,
+        reason=payload.reason,
+        urgency=payload.urgency,
+        form_data=payload.form_data,
+        needed_on=payload.needed_on,
+        raw_items=[item.model_dump() for item in payload.items],
+    )
+    return _request_out(record)
+
+
 @router.post(
     "/{request_id}/submit",
     response_model=RequestOut,
@@ -718,6 +773,36 @@ async def discard_request(
         department_id=user.department_id,
         roles=user.roles,
         expected_version=payload.version,
+    )
+    return _request_out(record)
+
+
+@router.post(
+    "/{request_id}/copy",
+    response_model=RequestOut,
+    status_code=201,
+    summary="复制为新草稿（从已撤回/已驳回/已丢弃/已终止的申请）",
+    responses={
+        403: {"description": "申请可见但不是当前用户自己的申请"},
+        404: {"description": "不存在或不在可见范围内"},
+        409: {"description": "该状态不能复制"},
+    },
+)
+async def copy_request_as_draft(
+    request_id: uuid.UUID,
+    user: CurrentUser,
+    session: SessionDep,
+) -> RequestOut:
+    """复制为新草稿（审查添加项 4，2026-12-22）。
+
+    只带需求本身（品类/加急/题面/明细），不带附件、审批链与预算归属；
+    每次调用生成一张新草稿 —— 多点几次就是多张副本，丢弃即可。
+    """
+    record = await purchase_coordinator(session).copy_as_draft(
+        request_id=request_id,
+        actor_id=user.id,
+        department_id=user.department_id,
+        roles=user.roles,
     )
     return _request_out(record)
 

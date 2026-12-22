@@ -143,6 +143,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # ---- Agent 任务 Worker（审查添加项 6，2026-12-22）----
+  # 默认启动不含 Worker 时，提交的任务永远排队（只有 RUNBOOK 的手工命令）。
+  # Worker 与 api 共用同一镜像；它只读问答、不监听端口，还负责巡检：
+  # 启动即判死上一进程留下的卡死任务（RISKS #41），并每轮补发审批滞留提醒。
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "scripts/agent_task_worker.py"]
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://app:devpassword@db:5432/procurement
+      LOG_LEVEL: INFO
+      KNOWLEDGE_LLM_PROVIDER: ${KNOWLEDGE_LLM_PROVIDER:-openai}
+      KNOWLEDGE_LLM_BASE_URL: ${KNOWLEDGE_LLM_BASE_URL:-http://host.docker.internal:8081/v1}
+      KNOWLEDGE_LLM_API_KEY: ${KNOWLEDGE_LLM_API_KEY:-llama.cpp-local}
+      KNOWLEDGE_LLM_MODEL: ${KNOWLEDGE_LLM_MODEL:-qwen3-4b-instruct-2507-q4km}
+      KNOWLEDGE_EMBEDDING_PROVIDER: ${KNOWLEDGE_EMBEDDING_PROVIDER:-openai}
+      KNOWLEDGE_EMBEDDING_BASE_URL: ${KNOWLEDGE_EMBEDDING_BASE_URL:-http://host.docker.internal:8082/v1}
+      KNOWLEDGE_EMBEDDING_MODEL: ${KNOWLEDGE_EMBEDDING_MODEL:-quentinz/bge-small-zh-v1.5}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   # ---- 可观测（阶段 2）：只有显式加 --profile monitoring 才起 ----
   # 默认不起：它们会多占 500+ MB 内存与两个端口，而"只是跑个应用"用不到。
   #   docker compose --profile monitoring up -d prometheus grafana

@@ -135,11 +135,27 @@ class AgentOpsMixin(KnowledgeOpsCore):
             yield run.id, recorded, checkpoint, run_version
         except GeneratorExit:
             # 客户端断开（SSE 生成器被关闭）：这是**可续跑**的中断。
-            # ⚠️ 这里**不能 yield**（生成器正在关闭），只能用同步的收尾路径；
-            # 而 `commit` 是异步的 —— 所以退回"不写状态"，
-            # 让 `sweep_stale_running` 在下次请求时把它判成 INTERRUPTED。
-            # 少一次精确标记，换来的是不会在关闭过程中抛二次异常。
-            logger.info("Agent 运行 %s 的客户端断开，留给 sweep 判定中断", run.id)
+            # 断开**当场**标 INTERRUPTED（2026-12-22，审查"Agent 断开即标中断"）：
+            # 旧做法留给 sweep_stale_running 惰性判定，前端"接续跑"要等到
+            # 下一次请求触发 sweep 才认它是可续的 —— 断开与可续之间隔了一拍。
+            # 这里**可以 await**（生成器关闭只禁 yield，不禁 await）；
+            # 万一标失败（连接复位把任务一起取消），兜底仍是 sweep ——
+            # 少一次精确标记，换来不会在关闭过程中抛二次异常。
+            try:
+                interrupted = await self._run_repo.mark_interrupted(
+                    run_id=run.id,
+                    reason="客户端断开，运行标为中断（可接续跑）",
+                    expected_version=run_version,
+                )
+                if interrupted:
+                    await self._uow.commit()
+                    logger.info("Agent 运行 %s 因客户端断开标为中断", run.id)
+            except Exception:  # noqa: BLE001 - 关闭路径上不能再抛
+                logger.warning(
+                    "Agent 运行 %s 断开时标中断失败，留给 sweep 判定",
+                    run.id,
+                    exc_info=True,
+                )
             raise
         except Exception as exc:  # noqa: BLE001 - 要如实归类后重新抛出
             await self._run_repo.mark_failed(

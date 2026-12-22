@@ -345,6 +345,89 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         return await self._reload(request_id, actor_id=actor_id, roles=roles,
                                   department_id=department_id)
 
+    async def save_draft(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        department_id: uuid.UUID | None,
+        roles: Sequence[str],
+        expected_version: int,
+        title: str,
+        reason: str | None,
+        urgency: Any,
+        form_data: Mapping[str, Any] | None,
+        needed_on: date | str | None,
+        raw_items: Sequence[Mapping[str, Any]],
+    ) -> PurchaseRequestView:
+        """**一次请求**同时保存题面与明细（草稿合并接口，2026-12-22）。
+
+        之前前端要按"先明细、后题面"发两个请求：两个 HTTP 之间任何一步失败
+        都会留下"改了一半"的草稿（2026-12-21 为此专门调整过顺序，并在文案里
+        承认半截可能）。合并接口把两步收进**同一个事务**：
+        校验全部前置于第一次写入 —— 题面或明细任何一处不合法时什么都没写；
+        两步条件更新任何一步 0 行受影响即 409 并整体回滚。
+        顺序问题从根上消失，"先存哪个"不再是需要文档解释的事。
+        """
+        record = await self._require_own_draft(
+            request_id=request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
+        cleaned_title = title.strip()
+        if not cleaned_title:
+            raise BusinessError("标题不能为空", status_code=422, code="INVALID_REQUEST")
+        category = await self._active_category(record.category_id)
+        try:
+            cleaned_form = validate_form_data(category.form_schema, form_data)
+        except PurchaseError as exc:
+            code = (
+                "EXPECTED_DATE_MOVED"
+                if "expected_date" in str(exc)
+                else "INVALID_FORM_DATA"
+            )
+            raise BusinessError(str(exc), status_code=422, code=code) from exc
+        try:
+            lines = parse_lines(raw_items)
+        except PurchaseError as exc:
+            raise BusinessError(str(exc), status_code=422, code="INVALID_ITEMS") from exc
+
+        values: dict[str, Any] = {
+            "title": cleaned_title,
+            "reason": (reason or "").strip() or None,
+            "urgency": parse_urgency(urgency),
+            "form_data": cleaned_form,
+            "needed_on": parse_needed_on(needed_on),
+        }
+        moved_items = await self._requests.replace_items(
+            request_id=request_id,
+            expected_version=expected_version,
+            lines=lines,
+        )
+        if not moved_items:
+            raise ConflictError("版本已过期，或该申请已经不是草稿")
+        # replace_items 刚把版本 +1（同一事务内），题面用它的新版本做守卫
+        updated = await self._requests.apply_draft_patch(
+            request_id=request_id,
+            expected_version=expected_version + 1,
+            changes=values,
+        )
+        if not updated:  # pragma: no cover - 同事务内刚 +1，理论不可达
+            raise ConflictError("版本已过期，或该申请已经不是草稿")
+
+        await self._events.append(
+            request_id=request_id,
+            event_type=event_types.REQUEST_UPDATED,
+            actor_id=actor_id,
+            from_status=RequestStatus.DRAFT.value,
+            to_status=RequestStatus.DRAFT.value,
+            payload={"fields": sorted(values)},
+        )
+        await self._uow.commit()
+        return await self._reload(request_id, actor_id=actor_id, roles=roles,
+                                  department_id=department_id)
+
     async def replace_items(
         self,
         *,
@@ -385,6 +468,96 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         await self._uow.commit()
         return await self._reload(request_id, actor_id=actor_id, roles=roles,
                                   department_id=department_id)
+
+    # ------------------------------------------ 复制为新草稿（审查添加项 4）
+
+    #: 可复制为新草稿的来源状态：全部是"需求已经结束"的终态。
+    #: `TERMINATED`（口径⑤）与撤回/驳回/丢弃性质相同 —— 终止文案本身就
+    #: 引导"如需采购请重新创建申请"，复制正是那条路的捷径。
+    COPYABLE_STATUSES = frozenset(
+        {
+            RequestStatus.WITHDRAWN.value,
+            RequestStatus.REJECTED.value,
+            RequestStatus.DISCARDED.value,
+            RequestStatus.TERMINATED.value,
+        }
+    )
+
+    async def copy_as_draft(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        department_id: uuid.UUID | None,
+        roles: Sequence[str],
+    ) -> PurchaseRequestView:
+        """从已结束的申请复制一张**新草稿**（审查添加项 4，2026-12-22）。
+
+        只带入**需求本身**：品类、加急、题面（标题/说明/需求日期/动态表单）与明细。
+        附件、时间线、审批链、预算归属都不带 —— 复制的是"要买什么"，
+        不是"这张单子的历史"；新草稿的金额由明细重算，
+        提交时照常走"认领当年预算"的闸（跨年复制占的是新提交年度的预算）。
+
+        重复点几次就会有多张副本，这是**特性**不是缺陷：与"丢弃不幂等"同一条
+        口径 —— 建草稿是可重复的安全动作，多出来的副本丢弃即可。
+        """
+        source = await self._require_visible_and_owned(
+            request_id=request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
+        if source.status not in self.COPYABLE_STATUSES:
+            raise ConflictError(
+                f"当前状态是 {source.status}，"
+                "只有已撤回/已驳回/已丢弃/已终止的申请可以复制为新草稿"
+            )
+        source_items = await self._requests.list_items(request_id)
+
+        draft = await self.create_draft(
+            actor_id=actor_id,
+            department_id=department_id,
+            category_id=source.category_id,
+            title=f"{source.title}（副本）",
+            reason=source.reason,
+            urgency=source.urgency,
+            form_data=dict(source.form_data or {}),
+            needed_on=source.needed_on,
+            commit=False,
+        )
+        # 品类刚在 create_draft 里核过存在且启用；明细原样搬运，
+        # 金额由 replace_items 重算（不信任来源单上的旧合计）。
+        replaced = await self._requests.replace_items(
+            request_id=draft.id,
+            expected_version=draft.version,
+            lines=parse_lines(
+                [
+                    {
+                        "name": item.name,
+                        "spec": item.spec,
+                        "quantity": item.quantity,
+                        "unit": item.unit,
+                        "unit_price_fen": item.unit_price,
+                    }
+                    for item in source_items
+                ]
+            ),
+        )
+        if not replaced:  # pragma: no cover - 刚建的草稿必然可写
+            raise ConflictError("复制明细失败，请重试")
+
+        await self._events.append(
+            request_id=draft.id,
+            event_type=event_types.REQUEST_COPIED,
+            actor_id=actor_id,
+            from_status=RequestStatus.DRAFT.value,
+            to_status=RequestStatus.DRAFT.value,
+            payload={"source_id": str(source.id), "source_code": source.code},
+        )
+        await self._uow.commit()
+        return await self._reload(
+            draft.id, actor_id=actor_id, roles=roles, department_id=department_id
+        )
 
     # ------------------------------------------------------------------ 状态推进
 

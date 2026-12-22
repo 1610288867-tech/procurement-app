@@ -105,6 +105,42 @@ export function useReplaceItems() {
   });
 }
 
+/** 合并保存草稿（2026-12-22）：题面 + 明细一次提交，不留半截草稿。 */
+export function useSaveDraft() {
+  const invalidate = useInvalidateRequests();
+  return useMutation({
+    mutationFn: ({
+      id,
+      version,
+      title,
+      reason,
+      urgency,
+      form_data,
+      needed_on,
+      items,
+    }: {
+      id: string;
+      version: number;
+      title: string;
+      reason: string | null;
+      urgency: RequestUrgency;
+      form_data: Record<string, unknown>;
+      needed_on: string | null;
+      items: ItemInput[];
+    }) =>
+      api.saveDraft(id, {
+        version,
+        title,
+        reason,
+        urgency,
+        form_data,
+        needed_on,
+        items,
+      }),
+    onSuccess: (updated) => invalidate(updated.id),
+  });
+}
+
 export function useSubmitRequest() {
   const invalidate = useInvalidateRequests();
   return useMutation({
@@ -179,5 +215,14 @@ export function useConfirmTermination() {
       idempotencyKey: string;
     }) => api.confirmTermination(id, version, idempotencyKey),
     onSuccess: (updated) => invalidate(updated.id),
+  });
+}
+
+/** 复制为新草稿（添加项 4）：返回新草稿，由调用方跳转。 */
+export function useCopyAsDraft() {
+  const invalidate = useInvalidateRequests();
+  return useMutation({
+    mutationFn: ({ id }: { id: string }) => api.copyAsDraft(id),
+    onSuccess: (created) => invalidate(created.id),
   });
 }

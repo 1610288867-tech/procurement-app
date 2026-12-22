@@ -19,7 +19,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from app.application.ports import AuditLogRepositoryPort, AuditLogView
+from app.application.ports import AuditLogRepositoryPort, AuditLogView, DeniedAttemptView
 
 
 class AuditTrail:
@@ -80,6 +80,29 @@ class AuditCoordinator:
             actor_id=actor_id,
             target_type=target_type,
             target_id=target_id,
+            limit=max(1, min(limit, 200)),
+            offset=max(0, offset),
+        )
+
+    async def list_denied(
+        self,
+        *,
+        code: str | None = None,
+        path_contains: str | None = None,
+        actor_id: uuid.UUID | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[Sequence[DeniedAttemptView], int]:
+        """被拒留痕的只读视图（审查添加项 3，2026-12-22）。
+
+        M14 写入端早已存在（每个 403 一条），缺的是读的入口 ——
+        "授权失败留痕"只有写没有看，等于记了账没人对账，
+        误触发的拒绝（批次 A 撞到过三处）要靠翻库才能发现。
+        """
+        return await self._logs.list_denied(
+            code=code,
+            path_contains=path_contains,
+            actor_id=actor_id,
             limit=max(1, min(limit, 200)),
             offset=max(0, offset),
         )

@@ -5,10 +5,10 @@
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +35,17 @@ class UserRepository:
             select(UserRoleRecord.role).where(UserRoleRecord.user_id == user_id)
         )
         return list(roles.all())
+
+    async def names_of(self, user_ids: Sequence[Any]) -> dict[Any, str]:
+        """一批账号的姓名（审批视图显示"谁批的"，一次查询防 N+1）。"""
+        if not user_ids:
+            return {}
+        rows = await self.session.execute(
+            select(UserRecord.id, UserRecord.full_name).where(
+                UserRecord.id.in_(list(user_ids))
+            )
+        )
+        return {user_id: full_name for user_id, full_name in rows}
 
     async def find_by_role(
         self,
@@ -112,3 +123,93 @@ class UserRepository:
         )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none() is not None
+
+    # ---------------------------------------- 账号生命周期（审查添加项 2）
+
+    async def list_users(
+        self,
+        *,
+        q: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[UserRecord], int]:
+        """账号列表（管理员）：用户名或姓名包含匹配 + 分页，姓名序稳定输出。"""
+        filters = []
+        if q:
+            like = f"%{q.strip()}%"
+            filters.append(
+                UserRecord.username.ilike(like) | UserRecord.full_name.ilike(like)
+            )
+        total = int(
+            (
+                await self.session.scalars(
+                    select(func.count()).select_from(UserRecord).where(*filters)
+                )
+            ).one()
+        )
+        rows = (
+            await self.session.scalars(
+                select(UserRecord)
+                .where(*filters)
+                .order_by(UserRecord.username, UserRecord.id)
+                .limit(max(1, min(limit, 200)))
+                .offset(max(0, offset))
+            )
+        ).all()
+        return list(rows), total
+
+    async def set_active(self, user_id: uuid.UUID, *, active: bool) -> bool:
+        """启/停账号（条件更新 + `token_version` 自增一次）。
+
+        两个方向都把令牌版本 +1：停用让旧令牌立刻失效（同 `freeze`），
+        解冻也让版本前进 —— 解冻前发的令牌（若有）不该复活。
+        已是目标状态的行 0 行受影响（幂等），返回 False 由调用方定语义。
+        """
+        statement = (
+            update(UserRecord)
+            .where(UserRecord.id == user_id, UserRecord.active.is_not(active))
+            .values(active=active, token_version=UserRecord.token_version + 1)
+            .returning(UserRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
+
+    async def set_password_hash(self, user_id: uuid.UUID, password_hash: str) -> bool:
+        """重置口令并让**全部旧令牌立刻失效**（版本 +1，条件更新）。"""
+        statement = (
+            update(UserRecord)
+            .where(UserRecord.id == user_id)
+            .values(password_hash=password_hash, token_version=UserRecord.token_version + 1)
+            .returning(UserRecord.id)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none() is not None
+
+    async def set_department(self, user_id: uuid.UUID, department_id: uuid.UUID | None) -> None:
+        statement = (
+            update(UserRecord)
+            .where(UserRecord.id == user_id)
+            .values(department_id=department_id)
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.execute(statement)
+
+    async def set_full_name(self, user_id: uuid.UUID, full_name: str) -> None:
+        statement = (
+            update(UserRecord)
+            .where(UserRecord.id == user_id)
+            .values(full_name=full_name)
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.execute(statement)
+
+    async def replace_roles(self, user_id: uuid.UUID, roles: Sequence[str]) -> None:
+        """整体替换角色（先删后插）。调用方负责形状校验与非空。"""
+        await self.session.execute(
+            delete(UserRoleRecord).where(UserRoleRecord.user_id == user_id)
+        )
+        for role in roles:
+            self.session.add(UserRoleRecord(user_id=user_id, role=role))
+        await self.session.flush()

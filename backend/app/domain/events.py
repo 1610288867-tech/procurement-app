@@ -30,6 +30,10 @@ REQUEST_SUBMITTED = "REQUEST_SUBMITTED"
 REQUEST_WITHDRAWN = "REQUEST_WITHDRAWN"
 REQUEST_DISCARDED = "REQUEST_DISCARDED"
 
+#: 复制为新草稿（审查添加项 4，2026-12-22）：在新草稿上记一条来源指引，
+#: 让"这张副本从哪张单子来的"是事实而不是推断。
+REQUEST_COPIED = "REQUEST_COPIED"
+
 # ---- 审批（M6）----
 APPROVAL_STARTED = "APPROVAL_STARTED"
 APPROVAL_CLAIMED = "APPROVAL_CLAIMED"
@@ -56,6 +60,11 @@ ATTACHMENT_REMOVED = "ATTACHMENT_REMOVED"
 # ---- 询价与定标（M10 / 8.1）----
 #: 登记一家报价。**不改变主单状态**（主单还在 SOURCING）—— 它是过程动作。
 QUOTATION_ADDED = "QUOTATION_ADDED"
+
+#: 更正报价（审查添加项 5，2026-12-22）。**不改变主单状态**：
+#: 旧行置 SUPERSEDED、挂新行，历史报价与这条事件都留着 ——
+#: "当时报过多少、后来改成多少"是比价过程的一部分。
+QUOTATION_CORRECTED = "QUOTATION_CORRECTED"
 
 #: 定标。**这一条改变主单状态**（`SOURCING → AWARDED`）。
 #: payload 里记下成交供应商与成交单价 —— 订单金额以它为准（ER 图第 136-142 行）。
@@ -130,6 +139,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         REQUEST_SUBMITTED,
         REQUEST_WITHDRAWN,
         REQUEST_DISCARDED,
+        REQUEST_COPIED,
         APPROVAL_STARTED,
         APPROVAL_CLAIMED,
         APPROVAL_APPROVED,
@@ -138,6 +148,7 @@ EVENT_TYPES: frozenset[str] = frozenset(
         ATTACHMENT_ADDED,
         ATTACHMENT_REMOVED,
         QUOTATION_ADDED,
+        QUOTATION_CORRECTED,
         QUOTATION_AWARDED,
         ORDER_PLACED,
         GOODS_RECEIVED,
@@ -157,8 +168,9 @@ EVENT_TYPES: frozenset[str] = frozenset(
 # ============================ 申请人视角的事件收口（口径①，2026-12-21 拍板） ============================
 
 #: 非**商业角色**（见 `permissions.sees_commercial_details`）看时间线时
-#: **整条剔除**的事件类型：各家报价的供应商与金额明细全在 `QUOTATION_ADDED` 里。
-REQUESTER_HIDDEN_EVENT_TYPES: frozenset[str] = frozenset({QUOTATION_ADDED})
+#: **整条剔除**的事件类型：各家报价的供应商与金额明细全在 `QUOTATION_ADDED` 里；
+#: `QUOTATION_CORRECTED`（更正报价）同样是比价底牌 —— 新旧金额与供应商都在 payload 里。
+REQUESTER_HIDDEN_EVENT_TYPES: frozenset[str] = frozenset({QUOTATION_ADDED, QUOTATION_CORRECTED})
 
 #: 非**商业角色**看时间线时**裁剪字段**的事件 → 要剔掉的字段。
 #: 定标事件保留成交供应商与成交单价（口径①允许"成交供应商与成交价"可见），

@@ -41,7 +41,7 @@ from app.application.ports import (
     UnitOfWork,
 )
 from app.domain.enums import RequestStatus
-from app.domain.events import QUOTATION_ADDED, QUOTATION_AWARDED
+from app.domain.events import QUOTATION_ADDED, QUOTATION_AWARDED, QUOTATION_CORRECTED
 from app.domain.fulfillment import (
     SourcingOrderError,
     build_order_lines,
@@ -51,6 +51,7 @@ from app.domain.fulfillment import (
 from app.domain.permissions import sees_commercial_details
 from app.domain.sourcing_policy import (
     QUOTE_SELECTED,
+    QUOTE_SUBMITTED,
     QuotationFacts,
     award_plan,
     check_awardable,
@@ -399,6 +400,114 @@ class SourcingCoordinator:
                 "quotation_id": str(record.id),
                 "supplier_id": str(supplier_id),
                 "supplier_name": supplier.name,
+                "amount_fen": int(record.amount),
+                "valid_until": record.valid_until.isoformat() if record.valid_until else None,
+                "attachment_id": str(attachment_id) if attachment_id else None,
+            },
+        )
+        await self._uow.commit()
+        return record, supplier.name
+
+    # ------------------------------------------------------------------ 更正报价
+
+    async def correct_quotation(
+        self,
+        *,
+        request_id: uuid.UUID,
+        quotation_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+        amount_fen: int,
+        valid_until: datetime | None,
+        attachment_id: uuid.UUID | None,
+    ) -> tuple[QuotationView, str]:
+        """更正一家报价（审查添加项 5，2026-12-22）：旧行置 `SUPERSEDED`，挂新行。
+
+        ============================ 为什么不原地改金额 ============================
+        报价是比价过程的**证据**："当时报了多少、后来改成多少"必须都能回答 ——
+        原地 UPDATE 等于把"曾经报错价"从账上抹掉。挂新行顶旧行，
+        历史行、这条事件、定标时的 `effective_quotes` 快照都留着。
+
+        ============================ 三道校验，与登记同源 ============================
+        只有还没定标的 `SUBMITTED` 报价可以更正（`SELECTED` 已成定局；
+        `NOT_SELECTED` / `EXPIRED` / `SUPERSEDED` 是历史，改它们没有意义）；
+        供应商此刻合格、金额 > 0 照走登记报价的同一套校验。
+        唯一性由部分唯一索引兜底 —— 旧行 SUPERSEDED 之后同一家才允许再挂一条。
+        """
+        request = await self._require_visible_request(
+            request_id=request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+        )
+        # 与登记/定标拿同一把主单行锁：更正与并发定标、并发更正不会交错。
+        locked = await self._requests.lock_request(
+            request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
+            actor_id=actor_id,
+        )
+        if locked is None:  # pragma: no cover - 可见性已在上面核过
+            raise NotFoundError(f"采购申请不存在：{request_id}")
+        request = locked
+        if request.status != RequestStatus.SOURCING.value:
+            raise ConflictError(
+                f"这张单子现在是 {request.status}，"
+                "只有询价中（SOURCING）的申请可以更正报价"
+            )
+        target = await self._quotations.get(quotation_id)
+        if target is None or target.request_id != request_id:
+            raise NotFoundError(f"报价不存在：{quotation_id}")
+        if target.status != QUOTE_SUBMITTED:
+            raise ConflictError(
+                f"这条报价现在是 {target.status}，"
+                "只有已登记（SUBMITTED）的报价可以更正"
+            )
+        if amount_fen <= 0:
+            raise BusinessError(
+                "报价金额必须大于 0", status_code=422, code="QUOTATION_AMOUNT_INVALID"
+            )
+        supplier = await self._catalog.get_supplier(target.supplier_id)
+        if supplier is None:
+            raise BusinessError(
+                f"供应商不存在：{target.supplier_id}",
+                status_code=422,
+                code="SUPPLIER_NOT_FOUND",
+            )
+        if not await self._supplier_is_usable(target.supplier_id):
+            raise BusinessError(
+                "该供应商未通过准入（已停用或资质已过期），不能参与比价",
+                status_code=422,
+                code="SUPPLIER_NOT_QUALIFIED",
+            )
+
+        # **先顶旧行、再挂新行**：顺序反过来时，挂完新行再顶旧行若失败
+        # （比如状态刚被并发改掉），同一家就有两条有效报价撞唯一索引。
+        if not await self._quotations.mark_superseded(quotation_id, request_id=request_id):
+            raise ConflictError("这条报价刚刚已被别人更正（或状态已变），请刷新后重试")
+        record = await self._quotations.create(
+            request_id=request_id,
+            supplier_id=target.supplier_id,
+            amount_fen=amount_fen,
+            valid_until=valid_until,
+            attachment_id=attachment_id,
+            created_by=actor_id,
+        )
+
+        await self._events.append(
+            request_id=request_id,
+            event_type=QUOTATION_CORRECTED,
+            actor_id=actor_id,
+            from_status=request.status,
+            to_status=request.status,
+            payload={
+                "quotation_id": str(record.id),
+                "superseded_id": str(target.id),
+                "supplier_id": str(target.supplier_id),
+                "supplier_name": supplier.name,
+                "previous_amount_fen": int(target.amount),
                 "amount_fen": int(record.amount),
                 "valid_until": record.valid_until.isoformat() if record.valid_until else None,
                 "attachment_id": str(attachment_id) if attachment_id else None,

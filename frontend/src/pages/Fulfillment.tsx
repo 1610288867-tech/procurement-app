@@ -33,6 +33,7 @@ import {
   useCloseRequest,
   useCompare,
   useCorrectPaidInvoice,
+  useCorrectQuotation,
   useCreatePayment,
   useFailPayment,
   useInvoices,
@@ -443,6 +444,7 @@ export function ComparePanel({
   const compare = useCompare(requestId);
   const suppliers = useSuppliers();
   const add = useAddQuotation(requestId);
+  const correct = useCorrectQuotation(requestId);
   const award = useAward(requestId);
 
   const [supplierId, setSupplierId] = useState("");
@@ -451,6 +453,10 @@ export function ComparePanel({
   const [awardTarget, setAwardTarget] = useState<Quotation | null>(null);
   const [awardReason, setAwardReason] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  // 更正报价（添加项 5）：按行弹窗，供应商不变，只改金额/有效期
+  const [correctTarget, setCorrectTarget] = useState<Quotation | null>(null);
+  const [correctAmountYuan, setCorrectAmountYuan] = useState("");
+  const [correctValidUntil, setCorrectValidUntil] = useState("");
 
   // 定标的幂等键：**点下去之前生成一把**，重试复用；失败后轮换（见 useIdempotencyKey）
   const [awardKey, rotateAwardKey] = useIdempotencyKey();
@@ -537,16 +543,35 @@ export function ComparePanel({
                   </Cell>
                   <Cell>
                     {canAward && quotation.status === "SUBMITTED" && (
-                      <Button
-                        size="sm"
-                        disabled={award.isPending}
-                        onClick={() => {
-                          setAwardReason("");
-                          setAwardTarget(quotation);
-                        }}
-                      >
-                        定标
-                      </Button>
+                      <span className="flex gap-1.5">
+                        <Button
+                          size="sm"
+                          disabled={award.isPending}
+                          onClick={() => {
+                            setAwardReason("");
+                            setAwardTarget(quotation);
+                          }}
+                        >
+                          定标
+                        </Button>
+                        {/* 更正（添加项 5）：预填当前金额，供应商不变 */}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={correct.isPending}
+                          onClick={() => {
+                            setCorrectAmountYuan(fenToYuan(quotation.amount_fen));
+                            setCorrectValidUntil(
+                              quotation.valid_until
+                                ? quotation.valid_until.slice(0, 10)
+                                : "",
+                            );
+                            setCorrectTarget(quotation);
+                          }}
+                        >
+                          更正
+                        </Button>
+                      </span>
                     )}
                   </Cell>
                 </Row>
@@ -624,6 +649,84 @@ export function ComparePanel({
                 />
               </Field>
               {award.isError && <ErrorNote error={award.error} />}
+            </Dialog>
+          )}
+
+          {/* 更正报价（添加项 5）：旧行留档置 SUPERSEDED，挂新行顶替 ——
+              对话框预填当前值，供应商不可改（换供应商 = 撤了重报，不是更正）。 */}
+          {correctTarget && (
+            <Dialog
+              open
+              onOpenChange={(next) => {
+                if (!next && correct.isPending) return;
+                setCorrectTarget(null);
+              }}
+              title={`更正${correctTarget.supplier_name}的报价？`}
+              description={
+                <p className="text-muted">
+                  当前报价 {formatFen(correctTarget.amount_fen)}。旧报价会留档为
+                  「已更正」，比价表只显示新报价。
+                </p>
+              }
+              footer={
+                <>
+                  <Button
+                    variant="ghost"
+                    disabled={correct.isPending}
+                    onClick={() => setCorrectTarget(null)}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    loading={correct.isPending}
+                    disabled={correct.isPending}
+                    onClick={() => {
+                      let fen: number;
+                      try {
+                        fen = yuanToFen(correctAmountYuan);
+                      } catch (error) {
+                        setLocalError((error as Error).message);
+                        return;
+                      }
+                      correct.mutate(
+                        {
+                          quotationId: correctTarget.id,
+                          amount_fen: fen,
+                          valid_until: correctValidUntil
+                            ? new Date(`${correctValidUntil}T23:59:59`).toISOString()
+                            : null,
+                        },
+                        {
+                          onSuccess: () => {
+                            setCorrectTarget(null);
+                            setLocalError(null);
+                          },
+                        },
+                      );
+                    }}
+                  >
+                    {correct.isPending ? "提交中…" : "确认更正"}
+                  </Button>
+                </>
+              }
+            >
+              <Field label="报价单价（元，更正后）" hint="整数分入库，这里填元">
+                <Input
+                  data-testid="quotation-correct-amount"
+                  value={correctAmountYuan}
+                  onChange={(event) => setCorrectAmountYuan(event.target.value)}
+                  placeholder="例如 1200.00"
+                />
+              </Field>
+              <Field label="报价有效期" hint="留空 = 长期有效">
+                <Input
+                  type="date"
+                  value={correctValidUntil}
+                  onChange={(event) => setCorrectValidUntil(event.target.value)}
+                />
+              </Field>
+              {localError && <ErrorNote error={localError} />}
+              {correct.isError && <ErrorNote error={correct.error} />}
             </Dialog>
           )}
 

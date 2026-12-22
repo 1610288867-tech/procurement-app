@@ -21,7 +21,18 @@ const evidence = {
     match: { status: "NOT_PERMITTED", data: null },
     budget: { status: "DETACHED", data: { message: "历史单据" } },
   },
-  releases: [{ event_type: "REQUEST_CREATED" }],
+  releases: [
+    {
+      id: "e1",
+      request_id: "r1",
+      event_type: "REQUEST_CREATED",
+      from_status: null,
+      to_status: "DRAFT",
+      actor_id: "u1",
+      payload: {},
+      created_at: "2026-11-26T00:00:00Z",
+    },
+  ],
 } satisfies ControlEvidence;
 
 describe("evidenceExport", () => {

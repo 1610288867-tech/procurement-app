@@ -87,6 +87,22 @@ export function useAddQuotation(requestId: string) {
   });
 }
 
+/** 更正报价（添加项 5，2026-12-22）：旧行留档，挂新行顶替。 */
+export function useCorrectQuotation(requestId: string) {
+  const invalidate = useFulfillmentInvalidate(requestId);
+  return useMutation({
+    mutationFn: ({
+      quotationId,
+      ...body
+    }: {
+      quotationId: string;
+      amount_fen: number;
+      valid_until?: string | null;
+    }) => fulfillmentApi.correctQuotation(requestId, quotationId, body),
+    onSuccess: invalidate,
+  });
+}
+
 export function useAward(requestId: string) {
   const invalidate = useFulfillmentInvalidate(requestId);
   return useMutation({

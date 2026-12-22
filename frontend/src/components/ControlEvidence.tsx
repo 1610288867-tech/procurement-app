@@ -1,6 +1,7 @@
 import type { ControlEvidence } from "../api/client";
 import { useControlEvidence } from "../api/hooks/useControl";
 import { downloadControlEvidence } from "../lib/evidenceExport";
+import { formatDate } from "../lib/datetime";
 import { formatFen } from "../lib/money";
 import { Button, Card, ErrorNote, SkeletonTable } from "./ui";
 
@@ -12,6 +13,24 @@ const STATUS_LABEL = {
   NOT_PERMITTED: "当前角色不可见",
   DETACHED: "历史单据，当前未关联预算行",
 } as const;
+
+/** 事件 payload 里挑一个金额上屏（审查添加项 9）：报价/定标/订单/发票/付款
+ *  各有自己的键名，按优先级取第一个像金额的；没有就显示 "—"，不猜。 */
+function releaseAmount(payload: Record<string, unknown> | null): string {
+  const candidates = [
+    "amount_fen",
+    "deal_unit_price_fen",
+    "request_amount_fen",
+    "released_fen",
+  ];
+  for (const key of candidates) {
+    const value = payload?.[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      return formatFen(value);
+    }
+  }
+  return "—";
+}
 
 function Section({
   title,
@@ -242,6 +261,26 @@ export function ControlEvidence({
               <p className="text-xs text-muted">
                 {query.data.releases.length} 条只追加事件 · schema {query.data.schema_version}
               </p>
+              {query.data.releases.length > 0 && (
+                <table className="mt-2 w-full text-left text-xs">
+                  <thead>
+                    <tr className="text-muted">
+                      <th className="py-1 pr-3 font-normal">事件</th>
+                      <th className="py-1 pr-3 font-normal">金额</th>
+                      <th className="py-1 font-normal">时间</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {query.data.releases.map((release) => (
+                      <tr key={release.id} className="border-t border-line">
+                        <td className="py-1 pr-3 font-mono">{release.event_type}</td>
+                        <td className="py-1 pr-3 font-mono">{releaseAmount(release.payload)}</td>
+                        <td className="py-1">{formatDate(release.created_at)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </Section>
           </div>
         )}

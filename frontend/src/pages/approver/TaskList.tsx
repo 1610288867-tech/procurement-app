@@ -68,7 +68,7 @@ export default function TaskList() {
             caption="我的审批待办"
             sticky
             dense
-            head={["单号", "申请", "品类", "金额", "我的环节", "提交时间", ""]}
+            head={["单号", "申请", "申请人", "品类", "金额", "我的环节", "提交时间", ""]}
           >
             {items.map(({ task, request }) => (
               <Row key={task.id}>
@@ -85,6 +85,11 @@ export default function TaskList() {
                       加急
                     </span>
                   )}
+                </Cell>
+                <Cell>
+                  {/* 审批体验（添加项 8）：申请人与部门用姓名，不用 UUID */}
+                  <span className="block">{request.requester_name}</span>
+                  <span className="block text-xs text-faint">{request.department_name}</span>
                 </Cell>
                 <Cell>{request.category_name}</Cell>
                 <Cell align="right" className="whitespace-nowrap font-mono">

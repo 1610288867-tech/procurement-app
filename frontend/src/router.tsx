@@ -29,6 +29,7 @@ const Chat = lazy(() => import("./pages/Chat"));
 const AgentTasks = lazy(() => import("./pages/AgentTasks"));
 const AdminKnowledge = lazy(() => import("./pages/admin/Knowledge"));
 const AdminSuppliers = lazy(() => import("./pages/admin/Suppliers"));
+const AdminUsers = lazy(() => import("./pages/admin/Users"));
 const AdminCategories = lazy(() => import("./pages/admin/Categories"));
 const AdminBudgets = lazy(() => import("./pages/admin/Budgets"));
 const AdminPolicyCoverage = lazy(() => import("./pages/admin/PolicyCoverage"));
@@ -174,6 +175,16 @@ export default function AppRoutes() {
         element={
           <RequireAuth roles={["ADMIN"]}>
             <AdminSuppliers />
+          </RequireAuth>
+        }
+      />
+      {/* 账号生命周期（审查添加项 2，2026-12-22）：仅管理员。
+          停用/解冻/改角色部门/重置口令都写审计；不能对本人执行。 */}
+      <Route
+        path="/admin/users"
+        element={
+          <RequireAuth roles={["ADMIN"]}>
+            <AdminUsers />
           </RequireAuth>
         }
       />

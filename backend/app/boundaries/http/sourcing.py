@@ -132,6 +132,15 @@ class QuotationIn(BaseModel):
     attachment_id: uuid.UUID | None = None
 
 
+class QuotationCorrectIn(BaseModel):
+    """更正报价（添加项 5）：供应商不变，只改金额/有效期/附件。"""
+
+    #: 单位：分（界面上的"元"由 money.ts 换算）
+    amount_fen: int
+    valid_until: datetime | None = None
+    attachment_id: uuid.UUID | None = None
+
+
 class AwardIn(BaseModel):
     supplier_id: uuid.UUID
     version: int
@@ -226,6 +235,44 @@ async def add_quotation(
         roles=user.roles,
         department_id=user.department_id,
         supplier_id=payload.supplier_id,
+        amount_fen=payload.amount_fen,
+        valid_until=payload.valid_until,
+        attachment_id=payload.attachment_id,
+    )
+    return _quotation(record, supplier_name)
+
+
+@router.post(
+    "/api/v1/requests/{request_id}/quotations/{quotation_id}/correct",
+    response_model=QuotationOut,
+    status_code=201,
+    summary="更正报价（旧行留档置 SUPERSEDED，挂新行）",
+    dependencies=[Depends(require_roles(ROLE_PROCUREMENT))],
+    responses={
+        404: {"description": "申请或报价不存在"},
+        409: {"description": "申请不在询价中 / 报价不是 SUBMITTED / 刚被别人更正"},
+        422: {"description": "供应商不合格 / 金额非法"},
+    },
+)
+async def correct_quotation(
+    request_id: uuid.UUID,
+    quotation_id: uuid.UUID,
+    payload: QuotationCorrectIn,
+    user: CurrentUser,
+    session: SessionDep,
+) -> QuotationOut:
+    """更正报价（审查添加项 5，2026-12-22）。
+
+    **不原地改金额**：旧行置 `SUPERSEDED` 留档，挂新行顶替 ——
+    "当时报了多少、后来改成多少"都是比价过程的证据。
+    供应商与有效状态由后端核；只有还没定标的报价可以更正。
+    """
+    record, supplier_name = await sourcing_coordinator(session).correct_quotation(
+        request_id=request_id,
+        quotation_id=quotation_id,
+        actor_id=user.id,
+        roles=user.roles,
+        department_id=user.department_id,
         amount_fen=payload.amount_fen,
         valid_until=payload.valid_until,
         attachment_id=payload.attachment_id,

@@ -19,11 +19,17 @@ import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from app.application.coordinators.audit import AuditTrail
 from app.application.ports import UnitOfWork, UserRepositoryPort, UserView
 from app.domain.permissions import ALL_ROLES, Visibility, resolve_visibility
-from app.errors import BusinessError, TooManyAttemptsError, UnauthorizedError
+from app.errors import (
+    BusinessError,
+    NotFoundError,
+    TooManyAttemptsError,
+    UnauthorizedError,
+)
 from app.infrastructure.login_throttle import LoginThrottle
 from app.infrastructure.security import (
     TokenError,
@@ -222,6 +228,208 @@ class AuthCoordinator:
             )
         await self._uow.commit()
         return user, cleaned
+
+    # ------------------------------------------ 账号生命周期（审查添加项 2）
+
+    async def list_accounts(
+        self,
+        *,
+        q: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """账号列表（管理员）。每行带角色；分页上限 200。"""
+        rows, total = await self._users.list_users(q=q, limit=limit, offset=offset)
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            items.append(
+                {
+                    "id": str(row.id),
+                    "username": row.username,
+                    "full_name": row.full_name,
+                    "department_id": (
+                        str(row.department_id) if row.department_id else None
+                    ),
+                    "roles": await self._users.roles_of(row.id),
+                    "active": bool(row.active),
+                    "created_at": row.created_at.isoformat(),
+                }
+            )
+        return items, total
+
+    async def set_account_active(
+        self, *, user_id: uuid.UUID, actor_id: uuid.UUID, active: bool
+    ) -> dict[str, Any]:
+        """停用 / 解冻账号。
+
+        停用与解冻都让 `token_version` 前进（仓库层一条 UPDATE）：
+        旧令牌立刻失效，"停了还能用"不存在。**不能操作本人** ——
+        版本号一涨，管理员自己的会话当场断线，而这是最容易误触的操作。
+        """
+        if user_id == actor_id:
+            raise BusinessError(
+                "不能对当前登录的账号本人执行停用/解冻（会立刻断掉自己的会话）",
+                status_code=409,
+                code="SELF_ACCOUNT_ACTION",
+            )
+        user = await self._users.find_by_id(user_id)
+        if user is None:
+            raise NotFoundError(f"账号不存在：{user_id}")
+        changed = await self._users.set_active(user_id, active=active)
+        roles = await self._users.roles_of(user_id)
+        if self._audit is not None and changed:
+            await self._audit.record(
+                action="USER_SET_ACTIVE",
+                target_type="user",
+                target_id=str(user_id),
+                before={"active": not active},
+                after={"active": active, "username": user.username},
+            )
+        await self._uow.commit()
+        return {
+            "id": str(user_id),
+            "username": user.username,
+            "full_name": user.full_name,
+            "department_id": str(user.department_id) if user.department_id else None,
+            "roles": roles,
+            "active": active if changed else bool(user.active),
+            "created_at": user.created_at.isoformat(),
+        }
+
+    async def update_account(
+        self,
+        *,
+        user_id: uuid.UUID,
+        full_name: str | None,
+        roles: Sequence[str] | None,
+        department_id: uuid.UUID | None,
+    ) -> dict[str, Any]:
+        """改姓名 / 角色 / 部门。只改**传了的**字段；角色整体替换（先删后插）。
+
+        角色与建号同一套形状校验：认不出直接 422，不许悄悄丢掉；
+        审计记 before/after，改了什么一眼能对上。
+        """
+        user = await self._users.find_by_id(user_id)
+        if user is None:
+            raise NotFoundError(f"账号不存在：{user_id}")
+        before_roles = await self._users.roles_of(user_id)
+        before = {
+            "full_name": user.full_name,
+            "department_id": str(user.department_id) if user.department_id else None,
+            "roles": list(before_roles),
+        }
+
+        after_full_name = user.full_name
+        if full_name is not None:
+            cleaned_name = full_name.strip()
+            if not cleaned_name:
+                raise BusinessError(
+                    "姓名不能为空", status_code=422, code="INVALID_FULL_NAME"
+                )
+            after_full_name = cleaned_name
+            await self._users.set_full_name(user_id, cleaned_name)
+
+        after_department: uuid.UUID | None = user.department_id
+        if department_id is not None:
+            await self._users.set_department(user_id, department_id)
+            after_department = department_id
+
+        after_roles = before_roles
+        if roles is not None:
+            cleaned = self._clean_roles(list(roles))
+            await self._users.replace_roles(user_id, cleaned)
+            after_roles = cleaned
+
+        if self._audit is not None:
+            await self._audit.record(
+                action="USER_UPDATE",
+                target_type="user",
+                target_id=str(user_id),
+                before=before,
+                after={
+                    "full_name": after_full_name,
+                    "department_id": (
+                        str(after_department) if after_department else None
+                    ),
+                    "roles": list(after_roles),
+                },
+            )
+        await self._uow.commit()
+        return {
+            "id": str(user_id),
+            "username": user.username,
+            "full_name": after_full_name,
+            "department_id": str(after_department) if after_department else None,
+            "roles": list(after_roles),
+            "active": bool(user.active),
+            "created_at": user.created_at.isoformat(),
+        }
+
+    async def reset_account_password(
+        self, *, user_id: uuid.UUID, actor_id: uuid.UUID, password: str
+    ) -> None:
+        """管理员重置口令。旧令牌**当场作废**（版本 +1），口令与哈希不进审计。"""
+        if user_id == actor_id:
+            raise BusinessError(
+                "不能由管理员端重置当前登录账号自己的口令（会立刻断掉自己的会话）",
+                status_code=409,
+                code="SELF_ACCOUNT_ACTION",
+            )
+        user = await self._users.find_by_id(user_id)
+        if user is None:
+            raise NotFoundError(f"账号不存在：{user_id}")
+        if len(password) < MIN_PASSWORD_LENGTH:
+            raise BusinessError(
+                f"口令至少 {MIN_PASSWORD_LENGTH} 位",
+                status_code=422,
+                code="WEAK_PASSWORD",
+            )
+        await self._users.set_password_hash(user_id, hash_password(password))
+        if self._audit is not None:
+            await self._audit.record(
+                action="USER_PASSWORD_RESET",
+                target_type="user",
+                target_id=str(user_id),
+                before=None,
+                # 只有"发生了"这件事；口令原文与哈希都不落审计
+                after={"username": user.username},
+            )
+        await self._uow.commit()
+
+    async def get_account(self, user_id: uuid.UUID) -> dict[str, Any]:
+        """单个账号资料（管理员）。不存在 → 404。"""
+        user = await self._users.find_by_id(user_id)
+        if user is None:
+            raise NotFoundError(f"账号不存在：{user_id}")
+        return {
+            "id": str(user.id),
+            "username": user.username,
+            "full_name": user.full_name,
+            "department_id": str(user.department_id) if user.department_id else None,
+            "roles": await self._users.roles_of(user.id),
+            "active": bool(user.active),
+            "created_at": user.created_at.isoformat(),
+        }
+
+    def _clean_roles(self, roles: list[str]) -> list[str]:
+        """角色形状校验（与建号同一套）：去空白、统一大写、去重、拒未知。"""
+        cleaned: list[str] = []
+        unknown: list[str] = []
+        for raw in roles:
+            role = raw.strip().upper()
+            if role not in ALL_ROLES:
+                unknown.append(raw)
+            elif role not in cleaned:
+                cleaned.append(role)
+        if unknown:
+            raise BusinessError(
+                "不认识的角色：" + "、".join(unknown), status_code=422, code="INVALID_ROLE"
+            )
+        if not cleaned:
+            raise BusinessError(
+                "账号至少要有一个角色", status_code=422, code="NO_ROLE"
+            )
+        return cleaned
 
     # ---------------------------------------------------------------- 凭令牌
 

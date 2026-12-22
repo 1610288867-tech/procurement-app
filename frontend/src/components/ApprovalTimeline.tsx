@@ -130,7 +130,9 @@ export function ApprovalTimeline({
                 <ul className="mt-1 space-y-0.5">
                   {decided.map((task) => (
                     <li key={task.id} className="text-xs text-muted">
-                      {task.status === "APPROVED" ? "通过" : "驳回"}
+                      {/* 审批体验（添加项 8）：显示审批人姓名，后端带出 */}
+                      {task.decided_by_name ?? ""}
+                      {task.status === "APPROVED" ? " 通过" : " 驳回"}
                       {task.comment ? `：${task.comment}` : "（无意见）"}
                       {task.decided_at ? ` · ${formatDateTime(task.decided_at)}` : ""}
                     </li>

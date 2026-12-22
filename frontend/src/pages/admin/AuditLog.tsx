@@ -22,6 +22,7 @@ import { useSearchParams } from "react-router-dom";
 import { Check, ChevronRight, Copy, X } from "lucide-react";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import type { DeniedAttemptRow } from "../../api/client";
 import { request } from "../../api/client";
 import { Pagination } from "../../components/Pagination";
 import { formatDateTime } from "../../lib/datetime";
@@ -54,6 +55,8 @@ type AuditLog = {
 };
 
 type AuditList = { items: AuditLog[]; total: number };
+
+type DeniedList = { items: DeniedAttemptRow[]; total: number };
 
 const PAGE_SIZE = 50;
 
@@ -468,7 +471,135 @@ export default function AdminAuditLog() {
         ) : null}
       </Card>
 
+      <DeniedAttemptsCard />
+
       <AuditDrawer log={drawerLog} onClose={() => setDrawerId(null)} />
     </div>
   );
+}
+
+/** 被拒留痕（审查添加项 3，2026-12-22）：让"授权失败留痕"从只有写变成能看。
+ *
+ * 与上面的管理动作是**两张表**：`audit_logs` 记成功的管理动作，
+ * `denied_attempts` 记被拒的尝试 —— 各回答一个问题，不互相替代。
+ * 误触发的拒绝（批次 A 撞到过三处）在这里一眼能和真实越权分开：
+ * 前者是正常业务路径撞了闸，后者是"反复试探别人单号"的形状。
+ */
+function DeniedAttemptsCard() {
+  const [params, setParams] = useSearchParams();
+  const path = params.get("denied_path") ?? "";
+  const page = Math.max(1, Number(params.get("denied_page") ?? "1") || 1);
+  const [pathDraft, setPathDraft] = useState(path);
+
+  const denied = useQuery({
+    queryKey: ["admin", "audit-denied", path, page],
+    queryFn: () =>
+      request<DeniedList>("/api/v1/admin/audit/denied?" + buildDeniedQuery(path, page)),
+  });
+
+  useEffect(() => {
+    setPathDraft(path);
+  }, [path]);
+
+  function setDeniedParam(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
+
+  return (
+    <Card
+      title="被拒留痕（403）"
+      description="谁、什么时候、想访问什么、为什么被拒。只追加；404 不在这里（不在可见范围与不存在无法区分，记了全是噪声）。"
+    >
+      <ListToolbar
+        filters={
+          <Input
+            aria-label="按路径片段筛选"
+            className="w-72 font-mono text-xs"
+            placeholder="按路径片段筛（如 /admin/）"
+            value={pathDraft}
+            onChange={(event) => setPathDraft(event.target.value)}
+            onBlur={() => {
+              const next = new URLSearchParams(params);
+              if (pathDraft.trim()) next.set("denied_path", pathDraft.trim());
+              else next.delete("denied_path");
+              next.delete("denied_page");
+              setParams(next, { replace: true });
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                const next = new URLSearchParams(params);
+                if (pathDraft.trim()) next.set("denied_path", pathDraft.trim());
+                else next.delete("denied_path");
+                next.delete("denied_page");
+                setParams(next, { replace: true });
+              }
+            }}
+          />
+        }
+        resultInfo={
+          denied.isPending
+            ? null
+            : denied.data
+              ? "共 " + denied.data.total + " 条"
+              : null
+        }
+      />
+
+      {denied.isPending && <SkeletonTable rows={4} />}
+      <ErrorNote error={denied.error} />
+      {denied.data && denied.data.items.length === 0 ? (
+        <EmptyState>没有符合条件的被拒记录。</EmptyState>
+      ) : null}
+      {denied.data && denied.data.items.length > 0 ? (
+        <>
+          <Table
+            caption="被拒留痕"
+            sticky
+            dense
+            head={["时间", "操作人", "请求", "原因", "关联申请"]}
+          >
+            {denied.data.items.map((row) => (
+              <Row key={row.id}>
+                <Cell className="whitespace-nowrap text-xs text-muted">
+                  {formatDateTime(row.occurred_at)}
+                </Cell>
+                <Cell className="text-xs">
+                  <span className="block whitespace-nowrap">{row.actor_role ?? "—"}</span>
+                  <span className="block font-mono text-faint">
+                    {row.actor_id ? row.actor_id.slice(0, 8) + "…" : "未登录"}
+                  </span>
+                </Cell>
+                <Cell className="font-mono text-xs">
+                  {row.method} {row.path}
+                </Cell>
+                <Cell className="max-w-96 truncate text-xs text-body">
+                  <span title={row.detail}>{row.detail}</span>
+                </Cell>
+                <Cell className="font-mono text-xs text-faint">
+                  {row.request_id ?? "—"}
+                </Cell>
+              </Row>
+            ))}
+          </Table>
+          <Pagination
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={denied.data.total}
+            onChange={(next) => setDeniedParam("denied_page", String(next))}
+          />
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+function buildDeniedQuery(path: string, page: number): string {
+  const search = new URLSearchParams();
+  if (path) search.set("path", path);
+  search.set("limit", String(PAGE_SIZE));
+  search.set("offset", String((page - 1) * PAGE_SIZE));
+  return search.toString();
 }

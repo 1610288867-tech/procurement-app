@@ -569,6 +569,43 @@ export type ControlSection<T = unknown> = {
   data: T | null;
 };
 
+/** 事件 Releases 的一行（后端 `_release_row` 的形状；添加项 9 金额上屏用）。 */
+export type ControlReleaseRow = {
+  id: string;
+  request_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  actor_id: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+};
+
+/** 管理员账号列表的一行（审查添加项 2；响应不含任何口令/哈希）。 */
+export type AdminUserRow = {
+  id: string;
+  username: string;
+  full_name: string;
+  department_id: string | null;
+  roles: string[];
+  active: boolean;
+  created_at: string;
+};
+
+/** 一条被拒留痕（M14 写入 + 审查添加项 3 的只读面）。 */
+export type DeniedAttemptRow = {
+  id: string;
+  occurred_at: string;
+  request_id: string | null;
+  actor_id: string | null;
+  actor_role: string | null;
+  method: string;
+  path: string;
+  status_code: number;
+  code: string;
+  detail: string;
+};
+
 export type ControlEvidence = {
   schema_version: string;
   generated_at: string;
@@ -584,7 +621,7 @@ export type ControlEvidence = {
     match: ControlSection<Record<string, unknown>>;
     budget: ControlSection<Record<string, unknown>>;
   };
-  releases: Record<string, unknown>[];
+  releases: ControlReleaseRow[];
 };
 
 /** 预算流水类型（BudgetTransactionOut）。三类合起来必须能还原预算的每一次变动；
@@ -645,6 +682,53 @@ export const api = {
   listCategories: () => request<Category[]>("/api/v1/categories"),
 
   // 管理员（M3 起会带权限）
+
+  // ---- 账号生命周期（审查添加项 2，2026-12-22；仅 ADMIN，写审计）----
+  adminListUsers: (
+    q: string,
+    limit = 50,
+    offset = 0,
+  ) =>
+    request<{ items: AdminUserRow[]; total: number }>(
+      `/api/v1/admin/users?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`,
+    ),
+  adminUpdateUser: (
+    id: string,
+    body: {
+      full_name?: string;
+      roles?: string[];
+      department_id?: string | null;
+    },
+  ) =>
+    request<AdminUserRow>(`/api/v1/admin/users/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  adminDisableUser: (id: string) =>
+    request<AdminUserRow>(`/api/v1/admin/users/${id}/disable`, { method: "POST" }),
+  adminEnableUser: (id: string) =>
+    request<AdminUserRow>(`/api/v1/admin/users/${id}/enable`, { method: "POST" }),
+  adminResetUserPassword: (id: string, password: string) =>
+    request<AdminUserRow>(`/api/v1/admin/users/${id}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  /** 被拒留痕（审查添加项 3，2026-12-22）：谁、什么时候、想干什么、为什么被拒。 */
+  adminListDeniedAttempts: (
+    path: string,
+    code: string,
+    limit = 20,
+    offset = 0,
+  ) => {
+    const search = new URLSearchParams();
+    if (path) search.set("path", path);
+    if (code) search.set("code", code);
+    search.set("limit", String(limit));
+    search.set("offset", String(offset));
+    return request<{ items: DeniedAttemptRow[]; total: number }>(
+      `/api/v1/admin/audit/denied?${search.toString()}`,
+    );
+  },
   adminListSuppliers: () => request<Supplier[]>("/api/v1/admin/suppliers"),
   adminCreateSupplier: (body: {
     name: string;
@@ -752,6 +836,23 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ version, items }),
     }),
+  /** 合并保存草稿（2026-12-22）：题面 + 明细一次提交，后端同一事务，不留半截草稿。 */
+  saveDraft: (
+    id: string,
+    body: {
+      version: number;
+      title: string;
+      reason: string | null;
+      urgency: RequestUrgency;
+      form_data: Record<string, unknown>;
+      needed_on: string | null;
+      items: ItemInput[];
+    },
+  ) =>
+    request<PurchaseRequest>(`/api/v1/requests/${id}/draft`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   /** 提交 / 撤回：**必须带幂等键**（重复执行会改变结果的动作）。 */
   submitRequest: (id: string, version: number, idempotencyKey: string) =>
     request<PurchaseRequest>(`/api/v1/requests/${id}/submit`, {
@@ -783,6 +884,9 @@ export const api = {
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ version }),
     }),
+  /** 复制为新草稿（添加项 4）：从已撤回/已驳回/已丢弃/已终止的申请带品类/加急/明细。 */
+  copyAsDraft: (id: string) =>
+    request<PurchaseRequest>(`/api/v1/requests/${id}/copy`, { method: "POST" }),
   submissionPreview: (id: string) =>
     request<SubmissionPreview>(`/api/v1/requests/${id}/submission-preview`),
   controlEvidence: (id: string) =>

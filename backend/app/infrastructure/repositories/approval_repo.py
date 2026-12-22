@@ -35,7 +35,8 @@ from app.domain.enums import (
 )
 from app.domain.permissions import RequestScope
 from app.infrastructure.records.approval import ApprovalFlowRecord, ApprovalTaskRecord
-from app.infrastructure.records.catalog import PurchaseCategoryRecord
+from app.infrastructure.records.auth import UserRecord
+from app.infrastructure.records.catalog import DepartmentRecord, PurchaseCategoryRecord
 from app.infrastructure.records.purchase import PurchaseRequestRecord
 
 # 部门范围条件的**唯一落点**在采购仓库里（`_scope_conditions`），这里直接复用。
@@ -188,7 +189,18 @@ class ApprovalRepository:
         scope: RequestScope,
         limit: int,
         offset: int,
-    ) -> tuple[list[tuple[ApprovalTaskRecord, PurchaseRequestRecord, PurchaseCategoryRecord]], int]:
+    ) -> tuple[
+        list[
+            tuple[
+                ApprovalTaskRecord,
+                PurchaseRequestRecord,
+                PurchaseCategoryRecord,
+                UserRecord,
+                DepartmentRecord,
+            ]
+        ],
+        int,
+    ]:
         """我的待办：**一次 JOIN 查完**，并**只取当前这一级**。
 
         三个条件都关键：
@@ -221,7 +233,15 @@ class ApprovalRepository:
         visibility = or_(*candidates)
 
         base = (
-            select(ApprovalTaskRecord, PurchaseRequestRecord, PurchaseCategoryRecord)
+            select(
+                ApprovalTaskRecord,
+                PurchaseRequestRecord,
+                PurchaseCategoryRecord,
+                # 审批体验（添加项 8）：待办里要能看出"这是谁、哪个部门的申请"，
+                # 光有 UUID 审批人还得去别的页面查 —— 两个 JOIN 一次带出姓名。
+                UserRecord,
+                DepartmentRecord,
+            )
             .join(
                 ApprovalFlowRecord,
                 ApprovalFlowRecord.id == ApprovalTaskRecord.flow_id,
@@ -233,6 +253,14 @@ class ApprovalRepository:
             .join(
                 PurchaseCategoryRecord,
                 PurchaseRequestRecord.category_id == PurchaseCategoryRecord.id,
+            )
+            .join(
+                UserRecord,
+                UserRecord.id == PurchaseRequestRecord.requester_id,
+            )
+            .join(
+                DepartmentRecord,
+                DepartmentRecord.id == PurchaseRequestRecord.department_id,
             )
             .where(
                 ApprovalTaskRecord.status == TASK_PENDING,
@@ -258,8 +286,14 @@ class ApprovalRepository:
             ApprovalTaskRecord.created_at.desc(), ApprovalTaskRecord.id
         ).limit(limit).offset(offset)
         rows = [
-            (task, request, category)
-            for task, request, category in (await self.session.execute(statement)).all()
+            (task, request, category, requester, department)
+            for (
+                task,
+                request,
+                category,
+                requester,
+                department,
+            ) in (await self.session.execute(statement)).all()
         ]
         return rows, int(total)
 

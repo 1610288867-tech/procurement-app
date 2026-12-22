@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infrastructure.records.audit import AuditLogRecord
+from app.infrastructure.records.audit import AuditLogRecord, DeniedAttemptRecord
 
 
 class AuditLogRepository:
@@ -83,6 +83,48 @@ class AuditLogRepository:
                 select(AuditLogRecord)
                 .where(*filters)
                 .order_by(AuditLogRecord.occurred_at.desc(), AuditLogRecord.id.desc())
+                .limit(max(1, min(limit, 200)))
+                .offset(max(0, offset))
+            )
+        ).all()
+        return list(rows), total
+
+    async def list_denied(
+        self,
+        *,
+        code: str | None = None,
+        path_contains: str | None = None,
+        actor_id: Any | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[Sequence[DeniedAttemptRecord], int]:
+        """被拒留痕的只读分页（审查添加项 3，2026-12-22）。
+
+        与 `list_logs` 同一条纪律：只读、只追加的表没有改/删入口；
+        `path_contains` 用包含匹配（排障时往往只记得路径片段）。
+        """
+        filters = []
+        if code:
+            filters.append(DeniedAttemptRecord.code == code)
+        if path_contains:
+            filters.append(DeniedAttemptRecord.path.contains(path_contains))
+        if actor_id is not None:
+            filters.append(DeniedAttemptRecord.actor_id == actor_id)
+
+        total = int(
+            (
+                await self.session.scalars(
+                    select(func.count())
+                    .select_from(DeniedAttemptRecord)
+                    .where(*filters)
+                )
+            ).one()
+        )
+        rows = (
+            await self.session.scalars(
+                select(DeniedAttemptRecord)
+                .where(*filters)
+                .order_by(DeniedAttemptRecord.occurred_at.desc(), DeniedAttemptRecord.id.desc())
                 .limit(max(1, min(limit, 200)))
                 .offset(max(0, offset))
             )

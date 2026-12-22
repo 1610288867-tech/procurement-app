@@ -276,6 +276,9 @@ function Sidebar() {
                 <NavItem to="/admin/suppliers" icon="shield">
                   供应商管理
                 </NavItem>
+                <NavItem to="/admin/users" icon="inbox">
+                  账号管理
+                </NavItem>
                 <NavItem to="/admin/budgets" icon="wallet">
                   预算配置
                 </NavItem>
@@ -376,6 +379,7 @@ const PAGE_LABELS: { match: RegExp; label: string; parent?: { label: string; to:
   { match: /^\/chat$/, label: "制度助手" },
   { match: /^\/admin\/categories$/, label: "采购品类", parent: { label: "系统管理", to: "/" } },
   { match: /^\/admin\/suppliers$/, label: "供应商管理", parent: { label: "系统管理", to: "/" } },
+  { match: /^\/admin\/users$/, label: "账号管理", parent: { label: "系统管理", to: "/" } },
   { match: /^\/admin\/budgets$/, label: "预算配置", parent: { label: "系统管理", to: "/" } },
   { match: /^\/admin\/knowledge$/, label: "知识库", parent: { label: "系统管理", to: "/" } },
   {

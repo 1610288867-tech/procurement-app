@@ -73,7 +73,16 @@ MATCH_ISSUE_CODES = frozenset(
         "NO_INVOICE",
     }
 )
-QUOTATION_STATUSES = frozenset({"SUBMITTED", "EXPIRED", "SELECTED", "NOT_SELECTED"})
+QUOTATION_STATUSES = frozenset(
+    {
+        "SUBMITTED",
+        "EXPIRED",
+        "SELECTED",
+        "NOT_SELECTED",
+        # 更正报价（审查添加项 5，2026-12-22）：被顶替的历史行
+        "SUPERSEDED",
+    }
+)
 POLICY_COVERAGE_STATUSES = frozenset({"IMPLEMENTED", "UNVERIFIABLE", "GAP"})
 POLICY_DEVIATION_KINDS = frozenset({"MISSING", "EXTRA"})
 POLICY_DEVIATION_LEVELS = frozenset({"ALERT", "INFO"})

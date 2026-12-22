@@ -82,3 +82,61 @@ async def list_audit_logs(
         limit=limit,
         offset=offset,
     )
+
+
+class DeniedAttemptOut(BaseModel):
+    """一条被拒留痕（M14 写入端 + 本只读端点 = 审核闭环）。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    occurred_at: datetime
+    request_id: str | None = None
+    actor_id: uuid.UUID | None = None
+    actor_role: str | None = None
+    method: str
+    path: str
+    status_code: int
+    code: str
+    detail: str
+
+
+class DeniedListOut(BaseModel):
+    items: list[DeniedAttemptOut]
+    total: int
+    limit: int
+    offset: int
+
+
+@router.get(
+    "/denied",
+    response_model=DeniedListOut,
+    summary="被拒留痕（只读；谁、什么时候、想干什么、为什么被拒）",
+)
+async def list_denied_attempts(
+    session: SessionDep,
+    _user: CurrentUser,
+    code: Annotated[str | None, Query(max_length=64, description="按拒绝码筛（如 FORBIDDEN）")] = None,
+    path: Annotated[str | None, Query(max_length=200, description="按路径片段筛（包含匹配）")] = None,
+    actor: Annotated[uuid.UUID | None, Query(description="按操作人筛")] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DeniedListOut:
+    """审查添加项 3（2026-12-22）：让"授权失败留痕"从只有写变成能看。
+
+    三处误触发 403（批次 A 修过）就是靠翻库才发现的 ——
+    有了这个面，误触发与真实越权在页面上立刻能分开。
+    """
+    rows, total = await audit_coordinator(session).list_denied(
+        code=code,
+        path_contains=path,
+        actor_id=actor,
+        limit=limit,
+        offset=offset,
+    )
+    return DeniedListOut(
+        items=[DeniedAttemptOut.model_validate(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

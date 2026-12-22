@@ -28,10 +28,10 @@ import { useMe } from "../../api/hooks/useAuth";
 import { useRequestDetail } from "../../api/hooks/useRequests";
 import {
   useConfirmTermination,
+  useCopyAsDraft,
   useDiscardRequest,
-  usePatchRequest,
-  useReplaceItems,
   useRequestTermination,
+  useSaveDraft,
   useSubmitRequest,
   useWithdrawRequest,
 } from "../../api/hooks/useRequests";
@@ -122,13 +122,13 @@ export default function RequestDetail() {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const patch = usePatchRequest();
-  const replaceItems = useReplaceItems();
+  const saveDraft = useSaveDraft();
   const submit = useSubmitRequest();
   const withdraw = useWithdrawRequest();
   const discard = useDiscardRequest();
   const termination = useRequestTermination();
   const confirmTermination = useConfirmTermination();
+  const copyAsDraft = useCopyAsDraft();
 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
@@ -207,30 +207,18 @@ export default function RequestDetail() {
       return;
     }
 
-    // **先存明细、再存题面**（2026-12-21 修正）：带行号的 422（明细校验）
-    // 只在明细请求里出现 —— 明细先行时，校验失败发生在任何写入之前，
-    // 不会留下半截草稿；反过来（先题面）失败就必然是"改了一半"。
-    // 两次请求仍是独立的 HTTP（根治要等后端合并接口，冻结后做），
-    // 所以第二步失败时的文案必须说清"明细已保存、题面未保存"。
-    let patchedVersion: number;
+    // **合并保存**（2026-12-22）：题面与明细一次提交，后端同一个事务——
+    // 任何一处不合法时什么都没写，"先存哪个"的顺序问题从根上消失。
     try {
-      const replaced = await replaceItems.mutateAsync({
+      await saveDraft.mutateAsync({
         id: request.id,
         version: request.version,
-        items,
-      });
-      patchedVersion = replaced.version;
-    } catch {
-      // 明细失败：什么都没写进去，错误原文已由 ErrorNote 展示
-      return;
-    }
-    try {
-      await patch.mutateAsync({
-        id: request.id,
-        version: patchedVersion,
         title: title.trim(),
         reason: reason.trim() || null,
+        urgency: request.urgency,
+        form_data: request.form_data ?? {},
         needed_on: neededOn || null,
+        items,
       });
       setEditing(false);
       setSubmitKey(newIdempotencyKey());
@@ -238,7 +226,7 @@ export default function RequestDetail() {
       setShowPreview(false);
       toast.success("修改已保存");
     } catch {
-      setLocalError("明细已保存，但题面（标题/备注/需求日期）未保存 —— 请再点一次保存");
+      // 失败即整体未动，错误原文已由 ErrorNote 展示
     }
   }
 
@@ -372,6 +360,35 @@ export default function RequestDetail() {
     );
   }
 
+  /** 复制为新草稿（添加项 4）：带品类/加急/题面/明细，不带附件与审批历史。 */
+  async function onCopyAsDraft() {
+    if (!request) return;
+    const ok = await confirm({
+      title: "复制为新草稿？",
+      description: (
+        <>
+          <p>会基于 {request.code} 创建一张新草稿，带入品类、加急与明细。</p>
+          <p className="text-muted">
+            附件、审批记录与预算归属不会带入；原申请保持不变。
+          </p>
+        </>
+      ),
+      confirmLabel: "复制为新草稿",
+    });
+    if (!ok) return;
+
+    copyAsDraft.mutate(
+      { id: request.id },
+      {
+        onSuccess: (created) => {
+          toast.success("已创建新草稿");
+          navigate(`/requests/${created.id}`);
+        },
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
+  }
+
   if (detail.isPending) {
     return (
       <Card>
@@ -414,6 +431,10 @@ export default function RequestDetail() {
     terminable &&
     pendingTermination &&
     (roles.includes("FINANCE") || roles.includes("ADMIN"));
+  // 已结束的单子可以复制为新草稿（添加项 4）—— 后端仍有状态与属主闸
+  const copyable = ["WITHDRAWN", "REJECTED", "DISCARDED", "TERMINATED"].includes(
+    request.status,
+  );
 
   return (
     <>
@@ -610,9 +631,9 @@ export default function RequestDetail() {
                 <div className="flex items-center gap-3">
                   <Button
                     onClick={saveEdits}
-                    disabled={patch.isPending || replaceItems.isPending}
+                    disabled={saveDraft.isPending}
                   >
-                    {patch.isPending || replaceItems.isPending ? "保存中…" : "保存"}
+                    {saveDraft.isPending ? "保存中…" : "保存"}
                   </Button>
                   <button
                     type="button"
@@ -635,13 +656,13 @@ export default function RequestDetail() {
             )}
             <ErrorNote
               error={
-                patch.error ??
-                replaceItems.error ??
+                saveDraft.error ??
                 submit.error ??
                 withdraw.error ??
                 discard.error ??
                 termination.error ??
-                confirmTermination.error
+                confirmTermination.error ??
+                copyAsDraft.error
               }
             />
           </Card>
@@ -920,6 +941,16 @@ export default function RequestDetail() {
                 )}
                 {(request.status === "WITHDRAWN" || request.status === "DISCARDED") && (
                   <p className="text-xs text-muted">这张申请已经结束，不能再改动。</p>
+                )}
+                {copyable && (
+                  <Button
+                    variant="ghost"
+                    block
+                    disabled={copyAsDraft.isPending}
+                    onClick={() => void onCopyAsDraft()}
+                  >
+                    {copyAsDraft.isPending ? "复制中…" : "复制为新草稿"}
+                  </Button>
                 )}
               </div>
             )}

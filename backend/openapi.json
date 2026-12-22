@@ -3096,6 +3096,117 @@
         "title": "DeliveryOut",
         "type": "object"
       },
+      "DeniedAttemptOut": {
+        "description": "一条被拒留痕（M14 写入端 + 本只读端点 = 审核闭环）。",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "actor_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Role"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "occurred_at",
+          "method",
+          "path",
+          "status_code",
+          "code",
+          "detail"
+        ],
+        "title": "DeniedAttemptOut",
+        "type": "object"
+      },
+      "DeniedListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeniedAttemptOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "DeniedListOut",
+        "type": "object"
+      },
       "DepartmentIn": {
         "properties": {
           "code": {
@@ -3486,6 +3597,73 @@
           "recent_references"
         ],
         "title": "DocReferencesOut",
+        "type": "object"
+      },
+      "DraftSaveIn": {
+        "description": "合并保存草稿（题面 + 明细一次提交，2026-12-22）。\n\n之前的\"先明细后题面\"两个请求之间会留下半截草稿；这个接口把两步\n收进后端同一个事务，顺序问题从根上消失。",
+        "properties": {
+          "form_data": {
+            "additionalProperties": true,
+            "title": "Form Data",
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemIn"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "needed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed On"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "urgency": {
+            "default": "NORMAL",
+            "enum": [
+              "NORMAL",
+              "URGENT"
+            ],
+            "title": "Urgency",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "title"
+        ],
+        "title": "DraftSaveIn",
         "type": "object"
       },
       "EventNotificationListOut": {
@@ -5562,6 +5740,44 @@
         "title": "PolicySimulationOut",
         "type": "object"
       },
+      "QuotationCorrectIn": {
+        "description": "更正报价（添加项 5）：供应商不变，只改金额/有效期/附件。",
+        "properties": {
+          "amount_fen": {
+            "title": "Amount Fen",
+            "type": "integer"
+          },
+          "attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Id"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "amount_fen"
+        ],
+        "title": "QuotationCorrectIn",
+        "type": "object"
+      },
       "QuotationIn": {
         "properties": {
           "amount_fen": {
@@ -5701,12 +5917,13 @@
         "type": "object"
       },
       "QuotationStatus": {
-        "description": "报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。",
+        "description": "报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。\n\n`SUPERSEDED`（审查添加项 5，2026-12-22）：被更正的历史行 ——\n更正报价不改动旧行，挂新行顶替它，历史报价与事件都留着。",
         "enum": [
           "SUBMITTED",
           "EXPIRED",
           "SELECTED",
-          "NOT_SELECTED"
+          "NOT_SELECTED",
+          "SUPERSEDED"
         ],
         "title": "QuotationStatus",
         "type": "string"
@@ -6907,6 +7124,17 @@
             ],
             "title": "Decided By"
           },
+          "decided_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -7128,6 +7356,110 @@
         "title": "UserIn",
         "type": "object"
       },
+      "UserListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/app__boundaries__http__admin__UserOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "UserListOut",
+        "type": "object"
+      },
+      "UserPasswordResetIn": {
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "UserPasswordResetIn",
+        "type": "object"
+      },
+      "UserPatchIn": {
+        "description": "改账号（姓名/角色/部门）。只改**传了的**字段；角色整体替换。",
+        "properties": {
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "roles": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "REQUESTER",
+                    "DEPT_MANAGER",
+                    "DEPT_HEAD",
+                    "PROCUREMENT",
+                    "FINANCE",
+                    "GM",
+                    "RECEIVER",
+                    "ADMIN"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roles"
+          }
+        },
+        "title": "UserPatchIn",
+        "type": "object"
+      },
       "UserRole": {
         "description": "账号角色；权限判定按未知角色取最窄范围，响应不再开放任意字符串。",
         "enum": [
@@ -7274,7 +7606,7 @@
         "type": "object"
       },
       "app__boundaries__http__approvals__RequestSummaryOut": {
-        "description": "待办列表里要显示的申请摘要（一次 JOIN 带出的那几个字段）。",
+        "description": "待办列表里要显示的申请摘要（一次 JOIN 带出的那几个字段）。\n\n`requester_name` / `department_name`（审查添加项 8）：审批人要能一眼看出\n\"这是谁的、哪个部门的申请\" —— 光有 UUID 等于让人拿着 id 去别的页面查。",
         "properties": {
           "amount_total_fen": {
             "title": "Amount Total Fen",
@@ -7293,6 +7625,10 @@
             "title": "Code",
             "type": "string"
           },
+          "department_name": {
+            "title": "Department Name",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -7301,6 +7637,10 @@
           "requester_id": {
             "format": "uuid",
             "title": "Requester Id",
+            "type": "string"
+          },
+          "requester_name": {
+            "title": "Requester Name",
             "type": "string"
           },
           "status": {
@@ -7336,6 +7676,8 @@
           "code",
           "title",
           "requester_id",
+          "requester_name",
+          "department_name",
           "category_id",
           "category_name",
           "amount_total_fen",
@@ -7922,6 +8264,120 @@
           }
         },
         "summary": "管理动作审计（只读）",
+        "tags": [
+          "管理员·审计"
+        ]
+      }
+    },
+    "/api/v1/admin/audit/denied": {
+      "get": {
+        "description": "审查添加项 3（2026-12-22）：让\"授权失败留痕\"从只有写变成能看。\n\n三处误触发 403（批次 A 修过）就是靠翻库才发现的 ——\n有了这个面，误触发与真实越权在页面上立刻能分开。",
+        "operationId": "list_denied_attempts_api_v1_admin_audit_denied_get",
+        "parameters": [
+          {
+            "description": "按拒绝码筛（如 FORBIDDEN）",
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按拒绝码筛（如 FORBIDDEN）",
+              "title": "Code"
+            }
+          },
+          {
+            "description": "按路径片段筛（包含匹配）",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按路径片段筛（包含匹配）",
+              "title": "Path"
+            }
+          },
+          {
+            "description": "按操作人筛",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "按操作人筛",
+              "title": "Actor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "被拒留痕（只读；谁、什么时候、想干什么、为什么被拒）",
         "tags": [
           "管理员·审计"
         ]
@@ -8989,6 +9445,77 @@
       }
     },
     "/api/v1/admin/users": {
+      "get": {
+        "operationId": "admin_list_users_api_v1_admin_users_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "账号列表（用户名/姓名包含匹配 + 分页）",
+        "tags": [
+          "管理员·主数据"
+        ]
+      },
       "post": {
         "description": "建一个能登录的账号。\n\n`user` 参数让\"谁建的号\"进入审计（批次 A2）；建号动作本身由\n`AuthCoordinator.create_account` 落库，审计与它在同一个事务里。\n部门先查一次：外键违约会表现为 500，而这里该是 422 + 一句人话。",
         "operationId": "admin_create_user_api_v1_admin_users_post",
@@ -9021,6 +9548,208 @@
           }
         },
         "summary": "建号（管理员）：授权角色 + 口令走与登录同一套哈希",
+        "tags": [
+          "管理员·主数据"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}": {
+      "patch": {
+        "operationId": "admin_update_user_api_v1_admin_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__boundaries__http__admin__UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "账号不存在"
+          },
+          "409": {
+            "description": "不能对本人执行"
+          },
+          "422": {
+            "description": "角色不认识 / 姓名为空 / 部门不存在"
+          }
+        },
+        "summary": "改账号：姓名 / 角色（整体替换）/ 部门（写审计）",
+        "tags": [
+          "管理员·主数据"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/disable": {
+      "post": {
+        "operationId": "admin_disable_user_api_v1_admin_users__user_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__boundaries__http__admin__UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "账号不存在"
+          },
+          "409": {
+            "description": "不能对本人执行"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "停用账号（旧令牌立刻失效，写审计）",
+        "tags": [
+          "管理员·主数据"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/enable": {
+      "post": {
+        "operationId": "admin_enable_user_api_v1_admin_users__user_id__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__boundaries__http__admin__UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "账号不存在"
+          },
+          "409": {
+            "description": "不能对本人执行"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "解冻账号（写审计）",
+        "tags": [
+          "管理员·主数据"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/reset-password": {
+      "post": {
+        "operationId": "admin_reset_user_password_api_v1_admin_users__user_id__reset_password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPasswordResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__boundaries__http__admin__UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "账号不存在"
+          },
+          "409": {
+            "description": "不能对本人执行"
+          },
+          "422": {
+            "description": "口令太短"
+          }
+        },
+        "summary": "重置口令（旧令牌当场作废；口令与哈希不进审计）",
         "tags": [
           "管理员·主数据"
         ]
@@ -11541,6 +12270,59 @@
         ]
       }
     },
+    "/api/v1/requests/{request_id}/copy": {
+      "post": {
+        "description": "复制为新草稿（审查添加项 4，2026-12-22）。\n\n只带需求本身（品类/加急/题面/明细），不带附件、审批链与预算归属；\n每次调用生成一张新草稿 —— 多点几次就是多张副本，丢弃即可。",
+        "operationId": "copy_request_as_draft_api_v1_requests__request_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "申请可见但不是当前用户自己的申请"
+          },
+          "404": {
+            "description": "不存在或不在可见范围内"
+          },
+          "409": {
+            "description": "该状态不能复制"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "复制为新草稿（从已撤回/已驳回/已丢弃/已终止的申请）",
+        "tags": [
+          "采购申请"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}/decision": {
       "get": {
         "description": "展示提交时的输入、策略、条款与输出快照，以及当前计划/实际轨迹。",
@@ -11686,6 +12468,62 @@
           }
         },
         "summary": "丢弃草稿",
+        "tags": [
+          "采购申请"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/draft": {
+      "put": {
+        "description": "合并保存草稿（2026-12-22）：题面与明细进**同一个事务**。\n\n校验全部前置于第一次写入：题面或明细任何一处不合法时什么都没写，\n不会留下\"改了一半\"的草稿。旧的 PATCH 与 PUT /items 保持可用\n（提交预演等仍按字段分别读），前端保存动作统一走这里。",
+        "operationId": "save_draft_api_v1_requests__request_id__draft_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftSaveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "申请可见但不是当前用户自己的申请"
+          },
+          "404": {
+            "description": "不存在或不在可见范围内"
+          },
+          "409": {
+            "description": "版本过期，或已经不是草稿"
+          },
+          "422": {
+            "description": "题面或明细不合法（提示里带行号）"
+          }
+        },
+        "summary": "合并保存草稿（题面 + 明细一次提交）",
         "tags": [
           "采购申请"
         ]
@@ -12207,6 +13045,69 @@
           }
         },
         "summary": "登记供应商报价",
+        "tags": [
+          "询价与定标"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/quotations/{quotation_id}/correct": {
+      "post": {
+        "description": "更正报价（审查添加项 5，2026-12-22）。\n\n**不原地改金额**：旧行置 `SUPERSEDED` 留档，挂新行顶替 ——\n\"当时报了多少、后来改成多少\"都是比价过程的证据。\n供应商与有效状态由后端核；只有还没定标的报价可以更正。",
+        "operationId": "correct_quotation_api_v1_requests__request_id__quotations__quotation_id__correct_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "quotation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Quotation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotationCorrectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "申请或报价不存在"
+          },
+          "409": {
+            "description": "申请不在询价中 / 报价不是 SUBMITTED / 刚被别人更正"
+          },
+          "422": {
+            "description": "供应商不合格 / 金额非法"
+          }
+        },
+        "summary": "更正报价（旧行留档置 SUPERSEDED，挂新行）",
         "tags": [
           "询价与定标"
         ]

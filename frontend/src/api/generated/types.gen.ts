@@ -1896,6 +1896,76 @@ export type DeliveryOut = {
 };
 
 /**
+ * DeniedAttemptOut
+ *
+ * 一条被拒留痕（M14 写入端 + 本只读端点 = 审核闭环）。
+ */
+export type DeniedAttemptOut = {
+    /**
+     * Actor Id
+     */
+    actor_id?: string | null;
+    /**
+     * Actor Role
+     */
+    actor_role?: string | null;
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Detail
+     */
+    detail: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Method
+     */
+    method: string;
+    /**
+     * Occurred At
+     */
+    occurred_at: string;
+    /**
+     * Path
+     */
+    path: string;
+    /**
+     * Request Id
+     */
+    request_id?: string | null;
+    /**
+     * Status Code
+     */
+    status_code: number;
+};
+
+/**
+ * DeniedListOut
+ */
+export type DeniedListOut = {
+    /**
+     * Items
+     */
+    items: Array<DeniedAttemptOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * DepartmentIn
  */
 export type DepartmentIn = {
@@ -2140,6 +2210,47 @@ export type DocReferencesOut = {
      * Title
      */
     title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * DraftSaveIn
+ *
+ * 合并保存草稿（题面 + 明细一次提交，2026-12-22）。
+ *
+ * 之前的"先明细后题面"两个请求之间会留下半截草稿；这个接口把两步
+ * 收进后端同一个事务，顺序问题从根上消失。
+ */
+export type DraftSaveIn = {
+    /**
+     * Form Data
+     */
+    form_data?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Items
+     */
+    items?: Array<ItemIn>;
+    /**
+     * Needed On
+     */
+    needed_on?: string | null;
+    /**
+     * Reason
+     */
+    reason?: string | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Urgency
+     */
+    urgency?: 'NORMAL' | 'URGENT';
     /**
      * Version
      */
@@ -3429,6 +3540,26 @@ export type PolicySimulationOut = {
 };
 
 /**
+ * QuotationCorrectIn
+ *
+ * 更正报价（添加项 5）：供应商不变，只改金额/有效期/附件。
+ */
+export type QuotationCorrectIn = {
+    /**
+     * Amount Fen
+     */
+    amount_fen: number;
+    /**
+     * Attachment Id
+     */
+    attachment_id?: string | null;
+    /**
+     * Valid Until
+     */
+    valid_until?: string | null;
+};
+
+/**
  * QuotationIn
  */
 export type QuotationIn = {
@@ -3505,8 +3636,11 @@ export type QuotationOut = {
  * QuotationStatus
  *
  * 报价状态；`EXPIRED` 由有效期惰性结算，不另设定时任务。
+ *
+ * `SUPERSEDED`（审查添加项 5，2026-12-22）：被更正的历史行 ——
+ * 更正报价不改动旧行，挂新行顶替它，历史报价与事件都留着。
  */
-export type QuotationStatus = 'SUBMITTED' | 'EXPIRED' | 'SELECTED' | 'NOT_SELECTED';
+export type QuotationStatus = 'SUBMITTED' | 'EXPIRED' | 'SELECTED' | 'NOT_SELECTED' | 'SUPERSEDED';
 
 /**
  * ReceiptOut
@@ -4225,6 +4359,10 @@ export type TaskOut = {
      */
     decided_by?: string | null;
     /**
+     * Decided By Name
+     */
+    decided_by_name?: string | null;
+    /**
      * Id
      */
     id: string;
@@ -4353,6 +4491,58 @@ export type UserIn = {
 };
 
 /**
+ * UserListOut
+ */
+export type UserListOut = {
+    /**
+     * Items
+     */
+    items: Array<AppBoundariesHttpAdminUserOut>;
+    /**
+     * Limit
+     */
+    limit: number;
+    /**
+     * Offset
+     */
+    offset: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * UserPasswordResetIn
+ */
+export type UserPasswordResetIn = {
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
+ * UserPatchIn
+ *
+ * 改账号（姓名/角色/部门）。只改**传了的**字段；角色整体替换。
+ */
+export type UserPatchIn = {
+    /**
+     * Department Id
+     */
+    department_id?: string | null;
+    /**
+     * Full Name
+     */
+    full_name?: string | null;
+    /**
+     * Roles
+     */
+    roles?: Array<'REQUESTER' | 'DEPT_MANAGER' | 'DEPT_HEAD' | 'PROCUREMENT' | 'FINANCE' | 'GM' | 'RECEIVER' | 'ADMIN'> | null;
+};
+
+/**
  * UserRole
  *
  * 账号角色；权限判定按未知角色取最窄范围，响应不再开放任意字符串。
@@ -4449,6 +4639,9 @@ export type AppBoundariesHttpAdminUserOut = {
  * RequestSummaryOut
  *
  * 待办列表里要显示的申请摘要（一次 JOIN 带出的那几个字段）。
+ *
+ * `requester_name` / `department_name`（审查添加项 8）：审批人要能一眼看出
+ * "这是谁的、哪个部门的申请" —— 光有 UUID 等于让人拿着 id 去别的页面查。
  */
 export type AppBoundariesHttpApprovalsRequestSummaryOut = {
     /**
@@ -4468,6 +4661,10 @@ export type AppBoundariesHttpApprovalsRequestSummaryOut = {
      */
     code: string;
     /**
+     * Department Name
+     */
+    department_name: string;
+    /**
      * Id
      */
     id: string;
@@ -4475,6 +4672,10 @@ export type AppBoundariesHttpApprovalsRequestSummaryOut = {
      * Requester Id
      */
     requester_id: string;
+    /**
+     * Requester Name
+     */
+    requester_name: string;
     status: RequestStatus;
     /**
      * Submitted At
@@ -4833,6 +5034,58 @@ export type ListAuditLogsApiV1AdminAuditGetResponses = {
 };
 
 export type ListAuditLogsApiV1AdminAuditGetResponse = ListAuditLogsApiV1AdminAuditGetResponses[keyof ListAuditLogsApiV1AdminAuditGetResponses];
+
+export type ListDeniedAttemptsApiV1AdminAuditDeniedGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Code
+         *
+         * 按拒绝码筛（如 FORBIDDEN）
+         */
+        code?: string | null;
+        /**
+         * Path
+         *
+         * 按路径片段筛（包含匹配）
+         */
+        path?: string | null;
+        /**
+         * Actor
+         *
+         * 按操作人筛
+         */
+        actor?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/admin/audit/denied';
+};
+
+export type ListDeniedAttemptsApiV1AdminAuditDeniedGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListDeniedAttemptsApiV1AdminAuditDeniedGetError = ListDeniedAttemptsApiV1AdminAuditDeniedGetErrors[keyof ListDeniedAttemptsApiV1AdminAuditDeniedGetErrors];
+
+export type ListDeniedAttemptsApiV1AdminAuditDeniedGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DeniedListOut;
+};
+
+export type ListDeniedAttemptsApiV1AdminAuditDeniedGetResponse = ListDeniedAttemptsApiV1AdminAuditDeniedGetResponses[keyof ListDeniedAttemptsApiV1AdminAuditDeniedGetResponses];
 
 export type AdminListBudgetsApiV1AdminBudgetsGetData = {
     body?: never;
@@ -5547,6 +5800,44 @@ export type AdminDisableSupplierApiV1AdminSuppliersSupplierIdDisablePostResponse
 
 export type AdminDisableSupplierApiV1AdminSuppliersSupplierIdDisablePostResponse = AdminDisableSupplierApiV1AdminSuppliersSupplierIdDisablePostResponses[keyof AdminDisableSupplierApiV1AdminSuppliersSupplierIdDisablePostResponses];
 
+export type AdminListUsersApiV1AdminUsersGetData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/v1/admin/users';
+};
+
+export type AdminListUsersApiV1AdminUsersGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminListUsersApiV1AdminUsersGetError = AdminListUsersApiV1AdminUsersGetErrors[keyof AdminListUsersApiV1AdminUsersGetErrors];
+
+export type AdminListUsersApiV1AdminUsersGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: UserListOut;
+};
+
+export type AdminListUsersApiV1AdminUsersGetResponse = AdminListUsersApiV1AdminUsersGetResponses[keyof AdminListUsersApiV1AdminUsersGetResponses];
+
 export type AdminCreateUserApiV1AdminUsersPostData = {
     body: UserIn;
     path?: never;
@@ -5573,6 +5864,154 @@ export type AdminCreateUserApiV1AdminUsersPostResponses = {
 };
 
 export type AdminCreateUserApiV1AdminUsersPostResponse = AdminCreateUserApiV1AdminUsersPostResponses[keyof AdminCreateUserApiV1AdminUsersPostResponses];
+
+export type AdminUpdateUserApiV1AdminUsersUserIdPatchData = {
+    body: UserPatchIn;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/users/{user_id}';
+};
+
+export type AdminUpdateUserApiV1AdminUsersUserIdPatchErrors = {
+    /**
+     * 账号不存在
+     */
+    404: unknown;
+    /**
+     * 不能对本人执行
+     */
+    409: unknown;
+    /**
+     * 角色不认识 / 姓名为空 / 部门不存在
+     */
+    422: unknown;
+};
+
+export type AdminUpdateUserApiV1AdminUsersUserIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: AppBoundariesHttpAdminUserOut;
+};
+
+export type AdminUpdateUserApiV1AdminUsersUserIdPatchResponse = AdminUpdateUserApiV1AdminUsersUserIdPatchResponses[keyof AdminUpdateUserApiV1AdminUsersUserIdPatchResponses];
+
+export type AdminDisableUserApiV1AdminUsersUserIdDisablePostData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/users/{user_id}/disable';
+};
+
+export type AdminDisableUserApiV1AdminUsersUserIdDisablePostErrors = {
+    /**
+     * 账号不存在
+     */
+    404: unknown;
+    /**
+     * 不能对本人执行
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminDisableUserApiV1AdminUsersUserIdDisablePostError = AdminDisableUserApiV1AdminUsersUserIdDisablePostErrors[keyof AdminDisableUserApiV1AdminUsersUserIdDisablePostErrors];
+
+export type AdminDisableUserApiV1AdminUsersUserIdDisablePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AppBoundariesHttpAdminUserOut;
+};
+
+export type AdminDisableUserApiV1AdminUsersUserIdDisablePostResponse = AdminDisableUserApiV1AdminUsersUserIdDisablePostResponses[keyof AdminDisableUserApiV1AdminUsersUserIdDisablePostResponses];
+
+export type AdminEnableUserApiV1AdminUsersUserIdEnablePostData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/users/{user_id}/enable';
+};
+
+export type AdminEnableUserApiV1AdminUsersUserIdEnablePostErrors = {
+    /**
+     * 账号不存在
+     */
+    404: unknown;
+    /**
+     * 不能对本人执行
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AdminEnableUserApiV1AdminUsersUserIdEnablePostError = AdminEnableUserApiV1AdminUsersUserIdEnablePostErrors[keyof AdminEnableUserApiV1AdminUsersUserIdEnablePostErrors];
+
+export type AdminEnableUserApiV1AdminUsersUserIdEnablePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AppBoundariesHttpAdminUserOut;
+};
+
+export type AdminEnableUserApiV1AdminUsersUserIdEnablePostResponse = AdminEnableUserApiV1AdminUsersUserIdEnablePostResponses[keyof AdminEnableUserApiV1AdminUsersUserIdEnablePostResponses];
+
+export type AdminResetUserPasswordApiV1AdminUsersUserIdResetPasswordPostData = {
+    body: UserPasswordResetIn;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/users/{user_id}/reset-password';
+};
+
+export type AdminResetUserPasswordApiV1AdminUsersUserIdResetPasswordPostErrors = {
+    /**
+     * 账号不存在
+     */
+    404: unknown;
+    /**
+     * 不能对本人执行
+     */
+    409: unknown;
+    /**
+     * 口令太短
+     */
+    422: unknown;
+};
+
+export type AdminResetUserPasswordApiV1AdminUsersUserIdResetPasswordPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AppBoundariesHttpAdminUserOut;
+};
+
+export type AdminResetUserPasswordApiV1AdminUsersUserIdResetPasswordPostResponse = AdminResetUserPasswordApiV1AdminUsersUserIdResetPasswordPostResponses[keyof AdminResetUserPasswordApiV1AdminUsersUserIdResetPasswordPostResponses];
 
 export type ListTasksApiV1AgentTasksGetData = {
     body?: never;
@@ -7173,6 +7612,48 @@ export type ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponses = {
 
 export type ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponse = ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponses[keyof ControlEvidenceApiV1RequestsRequestIdControlEvidenceGetResponses];
 
+export type CopyRequestAsDraftApiV1RequestsRequestIdCopyPostData = {
+    body?: never;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/copy';
+};
+
+export type CopyRequestAsDraftApiV1RequestsRequestIdCopyPostErrors = {
+    /**
+     * 申请可见但不是当前用户自己的申请
+     */
+    403: unknown;
+    /**
+     * 不存在或不在可见范围内
+     */
+    404: unknown;
+    /**
+     * 该状态不能复制
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CopyRequestAsDraftApiV1RequestsRequestIdCopyPostError = CopyRequestAsDraftApiV1RequestsRequestIdCopyPostErrors[keyof CopyRequestAsDraftApiV1RequestsRequestIdCopyPostErrors];
+
+export type CopyRequestAsDraftApiV1RequestsRequestIdCopyPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: RequestOut;
+};
+
+export type CopyRequestAsDraftApiV1RequestsRequestIdCopyPostResponse = CopyRequestAsDraftApiV1RequestsRequestIdCopyPostResponses[keyof CopyRequestAsDraftApiV1RequestsRequestIdCopyPostResponses];
+
 export type GetDecisionApiV1RequestsRequestIdDecisionGetData = {
     body?: never;
     path: {
@@ -7274,6 +7755,46 @@ export type DiscardRequestApiV1RequestsRequestIdDiscardPostResponses = {
 };
 
 export type DiscardRequestApiV1RequestsRequestIdDiscardPostResponse = DiscardRequestApiV1RequestsRequestIdDiscardPostResponses[keyof DiscardRequestApiV1RequestsRequestIdDiscardPostResponses];
+
+export type SaveDraftApiV1RequestsRequestIdDraftPutData = {
+    body: DraftSaveIn;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/draft';
+};
+
+export type SaveDraftApiV1RequestsRequestIdDraftPutErrors = {
+    /**
+     * 申请可见但不是当前用户自己的申请
+     */
+    403: unknown;
+    /**
+     * 不存在或不在可见范围内
+     */
+    404: unknown;
+    /**
+     * 版本过期，或已经不是草稿
+     */
+    409: unknown;
+    /**
+     * 题面或明细不合法（提示里带行号）
+     */
+    422: unknown;
+};
+
+export type SaveDraftApiV1RequestsRequestIdDraftPutResponses = {
+    /**
+     * Successful Response
+     */
+    200: RequestOut;
+};
+
+export type SaveDraftApiV1RequestsRequestIdDraftPutResponse = SaveDraftApiV1RequestsRequestIdDraftPutResponses[keyof SaveDraftApiV1RequestsRequestIdDraftPutResponses];
 
 export type ListInvoicesApiV1RequestsRequestIdInvoicesGetData = {
     body?: never;
@@ -7616,6 +8137,46 @@ export type AddQuotationApiV1RequestsRequestIdQuotationsPostResponses = {
 };
 
 export type AddQuotationApiV1RequestsRequestIdQuotationsPostResponse = AddQuotationApiV1RequestsRequestIdQuotationsPostResponses[keyof AddQuotationApiV1RequestsRequestIdQuotationsPostResponses];
+
+export type CorrectQuotationApiV1RequestsRequestIdQuotationsQuotationIdCorrectPostData = {
+    body: QuotationCorrectIn;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+        /**
+         * Quotation Id
+         */
+        quotation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/quotations/{quotation_id}/correct';
+};
+
+export type CorrectQuotationApiV1RequestsRequestIdQuotationsQuotationIdCorrectPostErrors = {
+    /**
+     * 申请或报价不存在
+     */
+    404: unknown;
+    /**
+     * 申请不在询价中 / 报价不是 SUBMITTED / 刚被别人更正
+     */
+    409: unknown;
+    /**
+     * 供应商不合格 / 金额非法
+     */
+    422: unknown;
+};
+
+export type CorrectQuotationApiV1RequestsRequestIdQuotationsQuotationIdCorrectPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: QuotationOut;
+};
+
+export type CorrectQuotationApiV1RequestsRequestIdQuotationsQuotationIdCorrectPostResponse = CorrectQuotationApiV1RequestsRequestIdQuotationsQuotationIdCorrectPostResponses[keyof CorrectQuotationApiV1RequestsRequestIdQuotationsQuotationIdCorrectPostResponses];
 
 export type ReceiveGoodsApiV1RequestsRequestIdReceiptsPostData = {
     body: ReceiveIn;

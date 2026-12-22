@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -106,6 +107,8 @@ class TaskOut(BaseModel):
     status: Literal["PENDING", "APPROVED", "REJECTED", "CANCELLED"]
     assignee_id: uuid.UUID | None = None
     decided_by: uuid.UUID | None = None
+    #: 审批人姓名（审查添加项 8）：链上"前面谁批过了"要能读出人名。
+    decided_by_name: str | None = None
     decided_at: datetime | None = None
     comment: str | None = None
     version: int
@@ -115,12 +118,18 @@ class TaskOut(BaseModel):
 
 
 class RequestSummaryOut(BaseModel):
-    """待办列表里要显示的申请摘要（一次 JOIN 带出的那几个字段）。"""
+    """待办列表里要显示的申请摘要（一次 JOIN 带出的那几个字段）。
+
+    `requester_name` / `department_name`（审查添加项 8）：审批人要能一眼看出
+    "这是谁的、哪个部门的申请" —— 光有 UUID 等于让人拿着 id 去别的页面查。
+    """
 
     id: uuid.UUID
     code: str
     title: str
     requester_id: uuid.UUID
+    requester_name: str
+    department_name: str
     category_id: uuid.UUID
     category_name: str
     amount_total_fen: int
@@ -177,12 +186,17 @@ class DecisionOut(BaseModel):
 # ------------------------------------------------------------------ 序列化
 
 
-def _summary(request: Any, category: Any) -> RequestSummaryOut:
+def _summary(
+    request: Any, category: Any, requester_name: str | None = None,
+    department_name: str | None = None,
+) -> RequestSummaryOut:
     return RequestSummaryOut(
         id=request.id,
         code=request.code,
         title=request.title,
         requester_id=request.requester_id,
+        requester_name=requester_name or "（未知）",
+        department_name=department_name or "（未知）",
         category_id=request.category_id,
         category_name=category.name,
         amount_total_fen=request.amount_total,
@@ -190,6 +204,16 @@ def _summary(request: Any, category: Any) -> RequestSummaryOut:
         status=request.status,
         submitted_at=request.submitted_at,
     )
+
+
+async def _task_outs(session: Any, tasks: Sequence[Any]) -> list[TaskOut]:
+    """任务列表转响应模型，并补上 `decided_by_name`（一次查询防 N+1）。"""
+    ids = [task.decided_by for task in tasks if task.decided_by is not None]
+    names = await UserRepository(session).names_of(ids) if ids else {}
+    outs = [TaskOut.model_validate(task) for task in tasks]
+    for task, out in zip(tasks, outs, strict=True):
+        out.decided_by_name = names.get(task.decided_by)
+    return outs
 
 
 # ------------------------------------------------------------------ 接口
@@ -224,8 +248,11 @@ async def list_tasks(
     )
     return TodoPageOut(
         items=[
-            TodoItemOut(task=TaskOut.model_validate(task), request=_summary(request, category))
-            for task, request, category in rows
+            TodoItemOut(
+                task=(await _task_outs(session, [task]))[0],
+                request=_summary(request, category, requester.full_name, department.name),
+            )
+            for task, request, category, requester, department in rows
         ],
         total=total,
         limit=limit,
@@ -255,9 +282,9 @@ async def get_task(task_id: uuid.UUID, user: CurrentUser, session: SessionDep) -
         assignee_name = assignee.full_name if assignee is not None else None
     flow, _ = await approval_coordinator(session).list_flow(request_id=task.request_id)
     return TaskDetailOut(
-        task=TaskOut.model_validate(task),
+        task=(await _task_outs(session, [task]))[0],
         request=_summary(request, category),
-        steps=[TaskOut.model_validate(item) for item in steps],
+        steps=await _task_outs(session, list(steps)),
         current_step_order=flow.current_step_order,
         assignee_name=assignee_name,
     )
@@ -374,7 +401,7 @@ async def get_flow(request_id: uuid.UUID, user: CurrentUser, session: SessionDep
         approver_selection=list(flow.approver_selection or []),
         started_at=flow.started_at,
         completed_at=flow.completed_at,
-        steps=[TaskOut.model_validate(task) for task in steps],
+        steps=await _task_outs(session, list(steps)),
     )
 
 

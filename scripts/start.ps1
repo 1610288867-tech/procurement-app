@@ -220,6 +220,19 @@ if ($startWeb) {
     }
 }
 
+# ---- 启动 Agent 任务 Worker（审查添加项 6）----
+# 不监听端口，只看进程在不在；重复启动无害（第二个抢不到任务就空转，但会双份巡检），先查一次。
+if ($startApi) {
+    $workerRunning = Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+        Where-Object { $_.CommandLine -like '*agent_task_worker.py*' }
+    if ($workerRunning) {
+        Write-Host "Agent 任务 Worker 已在运行，跳过"
+    } else {
+        Start-InNewWindow -Script 'run-worker.ps1'
+        Write-Host "Agent 任务 Worker 已在新窗口启动（队列 + 巡检）"
+    }
+}
+
 if ($SkipWait) {
     Write-Host ""
     Write-Host "（-SkipWait：没有等待就绪）"

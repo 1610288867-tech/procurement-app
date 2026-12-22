@@ -395,7 +395,7 @@ async def _run_read(
         # 显式标注解包类型：`ApprovalTaskView` / 申请视图的协议里有两个 `Any`
         # 占位（历史原因），mypy 于是在解包处报 `has-type`。在这里标一次，
         # 比去改那些协议更小、也更能说明"这一行期望的是什么形状"。
-        typed_rows: list[tuple[Any, Any, Any]] = list(rows)
+        typed_rows: list[tuple[Any, Any, Any, Any, Any]] = list(rows)
         return ToolOutcome(
             ok=True,
             payload={
@@ -410,7 +410,7 @@ async def _run_read(
                         "role": task.role,
                         "status": task.status,
                     }
-                    for task, request, _flow in typed_rows
+                    for task, request, _category, _requester, _department in typed_rows
                 ],
             },
             summary=f"列出待办 {len(typed_rows)}/{total} 条",

@@ -123,6 +123,45 @@ function describe(event: RequestEvent): string | null {
       ? `已释放预留 ${formatFen(released)}`
       : null;
   }
+  // ---- 金额上屏（审查添加项 9，2026-12-22）：金额就在 payload 里，
+  // 页面只显示"N 条"等于让人对不上账。缺键或非数字时不显示（兜底往少显示）。
+  const amount = (key: string): string | null => {
+    const value = payload[key];
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? formatFen(value)
+      : null;
+  };
+  if (event.event_type === "QUOTATION_ADDED") {
+    const name = typeof payload.supplier_name === "string" ? payload.supplier_name : null;
+    const quoted = amount("amount_fen");
+    if (!quoted) return null;
+    return name ? `${name} 报价 ${quoted}` : `报价 ${quoted}`;
+  }
+  if (event.event_type === "QUOTATION_AWARDED") {
+    return amount("deal_unit_price_fen")
+      ? `成交单价 ${amount("deal_unit_price_fen")}`
+      : null;
+  }
+  if (event.event_type === "ORDER_PLACED") {
+    return amount("amount_fen") ? `订单金额 ${amount("amount_fen")}` : null;
+  }
+  if (event.event_type === "INVOICE_ADDED") {
+    const no = typeof payload.invoice_no === "string" ? payload.invoice_no : null;
+    const invoiceAmount = amount("amount_fen");
+    if (!invoiceAmount) return null;
+    return no ? `${no} 金额 ${invoiceAmount}` : `金额 ${invoiceAmount}`;
+  }
+  if (event.event_type === "PAYMENT_CREATED") {
+    return amount("amount_fen") ? `付款金额 ${amount("amount_fen")}` : null;
+  }
+  if (event.event_type === "PAYMENT_COMPLETED") {
+    const paid = amount("amount_fen");
+    const released = payload.released_fen;
+    if (!paid) return null;
+    return typeof released === "number" && released > 0
+      ? `实付 ${paid}（释放差额 ${formatFen(released)}）`
+      : `实付 ${paid}`;
+  }
   return null;
 }
 

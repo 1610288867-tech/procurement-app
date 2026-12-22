@@ -417,3 +417,86 @@ class AgentTaskRepository:
             .limit(limit)
         )
         return list((await self.session.scalars(statement)).all())
+
+    # ---------------------------------------- 巡检（审查添加项 6 / RISKS #41）
+
+    async def fail_stuck_tasks(self, *, now: datetime | None = None) -> int:
+        """把巡检判死的任务给出**终态**，返回处理条数。
+
+        ============================ 为什么要单独一步 ============================
+        `claim_next` 的 `attempts < max_attempts` 过滤意味着：租约过期**且**
+        重试次数已用尽的 RUNNING 任务谁都认领不到 —— 无终态、无 failure_reason、
+        无通知，还占活跃配额（上限 2 之一）。RISKS #41 的修法就是这里：
+        Worker 启动与每轮巡检调用，把这类任务直接判死。
+
+        判死口径（写死，不给开关）：
+        - `RUNNING` 且租约过期且重试用尽 → **FAILED**（带原因），
+          并照 `finish()` 的路径给任务主人发通知（Outbox）；
+        - `CANCELLING` 且租约过期 → **CANCELLED**：用户要的就是取消，
+          只是 Worker 死在半路没执行完 —— 补上用户想要的结果。
+
+        行锁 `FOR UPDATE SKIP LOCKED`：两个 Worker 同时巡检不会重复判死。
+        """
+        current = now or datetime.now(UTC)
+        exhausted = AgentTaskRecord.attempts >= AgentTaskRecord.max_attempts
+        stuck = list(
+            (
+                await self.session.scalars(
+                    select(AgentTaskRecord)
+                    .where(
+                        AgentTaskRecord.lease_until.is_not(None),
+                        AgentTaskRecord.lease_until < current,
+                        AgentTaskRecord.status.in_([TASK_RUNNING, TASK_CANCELLING]),
+                        exhausted | (AgentTaskRecord.status == TASK_CANCELLING),
+                    )
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+        )
+        swept = 0
+        for record in stuck:
+            cancelling = record.status == TASK_CANCELLING
+            final = TASK_CANCELLED if cancelling else TASK_FAILED
+            previous_status = record.status
+            record.status = final
+            record.finished_at = current
+            record.version += 1
+            record.claimed_by = None
+            record.lease_until = None
+            if not cancelling:
+                record.failure_reason = (
+                    "任务执行超过租约且重试次数已用尽，被巡检判为失败（RISKS #41 巡检）"
+                )
+            event = await self.append_event(
+                task_id=record.id,
+                event_type=f"TASK_{final}",
+                from_status=previous_status,
+                to_status=final,
+                actor_id=None,
+                payload={
+                    "swept": True,
+                    "failure_reason": record.failure_reason,
+                    "attempt": record.attempts,
+                },
+            )
+            if final == TASK_FAILED:
+                await EventOutboxRepository(self.session).route_task(
+                    event_id=event.id,
+                    event_type=event.event_type,
+                    source_event_seq=int(event.seq),
+                    task_id=record.id,
+                    actor_id=record.actor_id,
+                    title=record.title,
+                    payload=dict(event.payload or {}),
+                )
+            swept += 1
+        return swept
+
+    async def queue_status_counts(self) -> dict[str, int]:
+        """按状态计数（/metrics 的队列深度与卡死 RUNNING 巡检指标用）。"""
+        rows = await self.session.execute(
+            select(AgentTaskRecord.status, func.count()).group_by(
+                AgentTaskRecord.status
+            )
+        )
+        return {status: int(count) for status, count in rows}

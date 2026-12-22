@@ -179,6 +179,24 @@ export const fulfillmentApi = {
       body: JSON.stringify(body),
     }),
 
+  /** 更正报价（添加项 5，2026-12-22）：旧行留档置 SUPERSEDED，挂新行顶替。 */
+  correctQuotation: (
+    requestId: string,
+    quotationId: string,
+    body: {
+      amount_fen: number;
+      valid_until?: string | null;
+      attachment_id?: string | null;
+    },
+  ) =>
+    request<Quotation>(
+      `/api/v1/requests/${requestId}/quotations/${quotationId}/correct`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
+
   /** 定标。**必须带幂等键**：它改变了主单状态，超时重试要拿回第一次的结果。 */
   award: (
     requestId: string,
@@ -365,6 +383,7 @@ export const QUOTATION_STATUS_LABEL: Record<QuotationStatus, string> = {
   EXPIRED: "已过期",
   SELECTED: "已成交",
   NOT_SELECTED: "未成交",
+  SUPERSEDED: "已更正",
 };
 
 /** 付款状态的中文名（`domain/enums` 的 `PAYMENT_*`）。 */

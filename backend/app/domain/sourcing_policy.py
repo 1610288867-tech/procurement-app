@@ -48,6 +48,9 @@ QUOTE_SUBMITTED = QuotationStatus.SUBMITTED.value
 QUOTE_EXPIRED = QuotationStatus.EXPIRED.value
 QUOTE_SELECTED = QuotationStatus.SELECTED.value
 QUOTE_NOT_SELECTED = QuotationStatus.NOT_SELECTED.value
+#: 被更正的历史行（添加项 5）：不算有效报价（不在 BIDDABLE 里），
+#: 惰性结算也不碰它 —— 它是"当时报过这个数"的历史证据。
+QUOTE_SUPERSEDED = QuotationStatus.SUPERSEDED.value
 
 QUOTATION_STATUSES: tuple[str, ...] = tuple(status.value for status in QuotationStatus)
 
@@ -194,17 +197,23 @@ def award_plan(
 ) -> list[tuple[int, str]]:
     """定标计划：返回 `[(下标, 新状态), ...]`。
 
-    **选中者 `SELECTED`，其余一律 `NOT_SELECTED`** —— 包括那些没参与比价的
-    （过期 / 落选的）：定标是一个"这一轮结束了"的结论，其余报价不该还留在
-    `SUBMITTED` 上，否则下一轮询价会把它们算成有效家数。
+    **选中者的可投标行 `SELECTED`，其余一律 `NOT_SELECTED`** —— 包括那些
+    没参与比价的（过期 / 落选的）：定标是一个"这一轮结束了"的结论，
+    其余报价不该还留在 `SUBMITTED` 上，否则下一轮询价会把它们算成有效家数。
+
+    添加项 5（更正报价）：同一家可能挂**两行**（SUPERSEDED 旧行 + SUBMITTED 新行）。
+    只有**可投标的行**能被选中；`SUPERSEDED` 是"被顶替的历史"，
+    选它或把它翻成落选都会毁掉"当时报过多少"的痕迹 —— 保持原样不动。
 
     只给状态、不改金额：**成交单价取选中报价的原值**，
-    不允许在定标这一步顺手改价（改价要走"重新报价"，那才有痕迹）。
+    不允许在定标这一步顺手改价（改价要走"更正报价"，那才有痕迹）。
     """
     plan: list[tuple[int, str]] = []
     for index, item in enumerate(quotations):
-        if item.supplier_id == selected_supplier_id:
+        if item.supplier_id == selected_supplier_id and item.status in BIDDABLE_STATUSES:
             plan.append((index, QUOTE_SELECTED))
+        elif item.status == QUOTE_SUPERSEDED:
+            plan.append((index, QUOTE_SUPERSEDED))
         else:
             plan.append((index, QUOTE_NOT_SELECTED))
     return plan
@@ -257,9 +266,12 @@ def deal_unit_price_fen(quotations: Sequence[QuotationFacts], *, supplier_id: st
     所以"成交单价"这件事必须只有一个入口：写错一次（例如误用申请单价），
     订单总额就悄悄变回申请金额，而**三单匹配会跟着一起错**——
     发票金额与订单金额比，两者都错就抵消了，谁也不会报错。
+
+    添加项 5（更正报价）：同一家可能挂两行，**只认可投标的那行**（SUBMITTED）——
+    旧行 SUPERSEDED 上的历史价不是成交价。
     """
     for item in quotations:
-        if item.supplier_id == supplier_id:
+        if item.supplier_id == supplier_id and item.status in BIDDABLE_STATUSES:
             return item.amount_fen
     return None
 

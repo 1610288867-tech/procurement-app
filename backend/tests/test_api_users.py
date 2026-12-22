@@ -152,3 +152,126 @@ async def test_admin_role_can_be_granted_and_is_reported(
     assert response.status_code == 201, response.text
     assert response.json()["roles"] == [ROLE_ADMIN]
     assert ROLE_ADMIN == "ADMIN"
+
+
+# ---------------------------------------- 账号生命周期（审查添加项 2，2026-12-22）
+
+
+async def test_admin_can_list_and_search_accounts(
+    admin_client: AsyncClient, created_usernames: list[str]
+) -> None:
+    """列表 + 用户名/姓名包含匹配。"""
+    body = _payload(full_name="生命周期查找测试")
+    created_usernames.append(body["username"])
+    await admin_client.post("/api/v1/admin/users", json=body)
+
+    listed = await admin_client.get(
+        f"/api/v1/admin/users?q={body['username']}&limit=50"
+    )
+    assert listed.status_code == 200, listed.text
+    page = listed.json()
+    assert page["total"] >= 1
+    row = next(item for item in page["items"] if item["username"] == body["username"])
+    assert row["roles"] == [ROLE_PROCUREMENT]
+    assert row["active"] is True
+
+    by_name = await admin_client.get("/api/v1/admin/users?q=生命周期查找")
+    assert any(
+        item["username"] == body["username"] for item in by_name.json()["items"]
+    ), "姓名也能搜到"
+
+
+async def test_admin_can_disable_and_enable_account(
+    admin_client: AsyncClient, created_usernames: list[str]
+) -> None:
+    """停用 → 旧令牌立刻失效；解冻 → 能重新登录。"""
+    body = _payload()
+    created_usernames.append(body["username"])
+    created = (await admin_client.post("/api/v1/admin/users", json=body)).json()
+
+    # 先用它登录拿一个有效会话
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as http:
+        login = await http.post(
+            "/api/v1/auth/login",
+            json={"username": body["username"], "password": body["password"]},
+        )
+        assert login.status_code == 200, login.text
+
+        disabled = await admin_client.post(
+            f"/api/v1/admin/users/{created['id']}/disable"
+        )
+        assert disabled.status_code == 200, disabled.text
+        assert disabled.json()["active"] is False
+
+        # 旧 access 令牌当场失效
+        me = await http.get("/api/v1/auth/me")
+        assert me.status_code == 401, "停用后旧令牌必须立刻失效"
+
+    enabled = await admin_client.post(f"/api/v1/admin/users/{created['id']}/enable")
+    assert enabled.status_code == 200, enabled.text
+    assert enabled.json()["active"] is True
+
+    async with AsyncClient(transport=transport, base_url="http://test") as http:
+        again = await http.post(
+            "/api/v1/auth/login",
+            json={"username": body["username"], "password": body["password"]},
+        )
+        assert again.status_code == 200, "解冻后能重新登录"
+
+
+async def test_admin_cannot_disable_self(admin_client: AsyncClient) -> None:
+    """对自己执行停用/重置 → 409（会当场断掉管理员自己的会话）。"""
+    me = (await admin_client.get("/api/v1/auth/me")).json()
+    refused = await admin_client.post(f"/api/v1/admin/users/{me['id']}/disable")
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "SELF_ACCOUNT_ACTION"
+
+    reset = await admin_client.post(
+        f"/api/v1/admin/users/{me['id']}/reset-password",
+        json={"password": "another-pass-123"},
+    )
+    assert reset.status_code == 409, reset.text
+
+
+async def test_admin_can_update_roles_and_reset_password(
+    admin_client: AsyncClient, created_usernames: list[str]
+) -> None:
+    """改角色（整体替换）+ 重置口令：新口令能登录、旧口令不行。"""
+    body = _payload(roles=[ROLE_REQUESTER])
+    created_usernames.append(body["username"])
+    created = (await admin_client.post("/api/v1/admin/users", json=body)).json()
+    old_password = body["password"]
+
+    patched = await admin_client.patch(
+        f"/api/v1/admin/users/{created['id']}",
+        json={"roles": [ROLE_PROCUREMENT, ROLE_REQUESTER], "full_name": "改过名的人"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["roles"] == [ROLE_PROCUREMENT, ROLE_REQUESTER]
+    assert patched.json()["full_name"] == "改过名的人"
+
+    bad_roles = await admin_client.patch(
+        f"/api/v1/admin/users/{created['id']}", json={"roles": ["NO_SUCH_ROLE"]}
+    )
+    assert bad_roles.status_code == 422, bad_roles.text
+
+    new_password = "reset-pass-2026"
+    reset = await admin_client.post(
+        f"/api/v1/admin/users/{created['id']}/reset-password",
+        json={"password": new_password},
+    )
+    assert reset.status_code == 200, reset.text
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as http:
+        old_login = await http.post(
+            "/api/v1/auth/login",
+            json={"username": body["username"], "password": old_password},
+        )
+        assert old_login.status_code == 401, "旧口令必须已经登不上"
+        new_login = await http.post(
+            "/api/v1/auth/login",
+            json={"username": body["username"], "password": new_password},
+        )
+        assert new_login.status_code == 200, "新口令能登录"

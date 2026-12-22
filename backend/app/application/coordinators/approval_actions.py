@@ -49,7 +49,7 @@ class ApprovalActionOpsMixin(ApprovalOpsCore):
         department_id: uuid.UUID | None = None,
         limit: int = DEFAULT_PAGE_SIZE,
         offset: int = 0,
-    ) -> tuple[list[tuple[ApprovalTaskView, Any, Any]], int]:
+    ) -> tuple[list[tuple[ApprovalTaskView, Any, Any, Any, Any]], int]:
         """我的待办：**只列当前这一级**、**只列本部门范围**，且一次 JOIN 查完。
 
         `department_id` 是**部门级角色的范围来源**（`DEPT_MANAGER` / `DEPT_HEAD`）：

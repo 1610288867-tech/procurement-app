@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -523,6 +523,148 @@ async def admin_create_user(
         active=record.active,
         created_at=record.created_at,
     )
+
+
+# ---------------------------------------------------------------- 账号生命周期（审查添加项 2）
+
+
+class UserListOut(BaseModel):
+    items: list[UserOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class UserPatchIn(BaseModel):
+    """改账号（姓名/角色/部门）。只改**传了的**字段；角色整体替换。"""
+
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    roles: list[UserRole] | None = Field(default=None, min_length=1, max_length=8)
+    department_id: uuid.UUID | None = None
+
+
+class UserPasswordResetIn(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
+
+
+@router.get(
+    "/users",
+    response_model=UserListOut,
+    summary="账号列表（用户名/姓名包含匹配 + 分页）",
+)
+async def admin_list_users(
+    session: SessionDep,
+    _user: CurrentUser,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> UserListOut:
+    items, total = await auth_coordinator(session).list_accounts(
+        q=q, limit=limit, offset=offset
+    )
+    return UserListOut(
+        items=[UserOut.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=UserOut,
+    summary="改账号：姓名 / 角色（整体替换）/ 部门（写审计）",
+    responses={
+        404: {"description": "账号不存在"},
+        409: {"description": "不能对本人执行"},
+        422: {"description": "角色不认识 / 姓名为空 / 部门不存在"},
+    },
+)
+async def admin_update_user(
+    user_id: uuid.UUID,
+    payload: UserPatchIn,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> UserOut:
+    if payload.department_id is not None:
+        await catalog_coordinator(session).require_department(payload.department_id)
+    record = await auth_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).update_account(
+        user_id=user_id,
+        full_name=payload.full_name,
+        roles=payload.roles,
+        department_id=payload.department_id,
+    )
+    return UserOut.model_validate(record)
+
+
+@router.post(
+    "/users/{user_id}/disable",
+    response_model=UserOut,
+    summary="停用账号（旧令牌立刻失效，写审计）",
+    responses={
+        404: {"description": "账号不存在"},
+        409: {"description": "不能对本人执行"},
+    },
+)
+async def admin_disable_user(
+    user_id: uuid.UUID,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> UserOut:
+    record = await auth_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).set_account_active(user_id=user_id, actor_id=user.id, active=False)
+    return UserOut.model_validate(record)
+
+
+@router.post(
+    "/users/{user_id}/enable",
+    response_model=UserOut,
+    summary="解冻账号（写审计）",
+    responses={
+        404: {"description": "账号不存在"},
+        409: {"description": "不能对本人执行"},
+    },
+)
+async def admin_enable_user(
+    user_id: uuid.UUID,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> UserOut:
+    record = await auth_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).set_account_active(user_id=user_id, actor_id=user.id, active=True)
+    return UserOut.model_validate(record)
+
+
+@router.post(
+    "/users/{user_id}/reset-password",
+    response_model=UserOut,
+    summary="重置口令（旧令牌当场作废；口令与哈希不进审计）",
+    responses={
+        404: {"description": "账号不存在"},
+        409: {"description": "不能对本人执行"},
+        422: {"description": "口令太短"},
+    },
+)
+async def admin_reset_user_password(
+    user_id: uuid.UUID,
+    payload: UserPasswordResetIn,
+    user: CurrentUser,
+    request: Request,
+    session: SessionDep,
+) -> UserOut:
+    await auth_coordinator(
+        session, audit=_audit_trail(request, session, user)
+    ).reset_account_password(user_id=user_id, actor_id=user.id, password=payload.password)
+    # 重置后回读一份最新资料（响应不含任何口令信息）
+    record = await auth_coordinator(session).get_account(user_id)
+    return UserOut.model_validate(record)
 
 
 def _parse_optional_datetime(raw: str | None):

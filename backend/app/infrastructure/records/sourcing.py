@@ -6,9 +6,11 @@
 ============================ 三条不许破的纪律 ============================
 1. **`amount` 是整数分**（`BIGINT`），与全项目一致 —— 单位换算只允许出现在
    `frontend/src/lib/money.ts` 与后端的单一入口。
-2. **同一家供应商在同一张申请上只能报一次**：`UNIQUE(request_id, supplier_id)`。
+2. **同一家供应商在同一张申请上同时只有一条有效报价**：部分唯一索引
+   `(request_id, supplier_id) WHERE status IN ('SUBMITTED','SELECTED')`。
    少了它，"三家比价"可以靠同一家传三次凑出来 —— 而那条控制的全部意义
    就是"不同供应商之间的竞争"，凑数等于把控制架空。
+   更正报价（添加项 5）挂新行、旧行置 `SUPERSEDED` 留档，不占唯一名额。
 3. **`valid_until` 为 NULL = 长期有效**（不是"已过期"）。
    `domain/sourcing_policy.is_expired` 认这个语义，测试钉住了它。
 
@@ -36,13 +38,13 @@ from sqlalchemy import (
     Index,
     String,
     Text,
-    UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.domain.sourcing_policy import QUOTATION_STATUSES
+from app.domain.sourcing_policy import QUOTATION_STATUSES, QUOTE_SELECTED, QUOTE_SUBMITTED
 from app.infrastructure.records.base import Base
 
 
@@ -55,8 +57,17 @@ class QuotationRecord(Base):
             name="ck_quotation_status_known",
         ),
         CheckConstraint("amount > 0", name="ck_quotation_amount_positive"),
-        # 同一家在同一张申请上只能报一次（见文件头第 2 条）
-        UniqueConstraint("request_id", "supplier_id", name="uq_quotation_request_supplier"),
+        # 同一家在同一张申请上**同时只有一条有效报价**（见文件头第 2 条）。
+        # 更正报价（添加项 5）会挂新行顶替旧行，历史行置 SUPERSEDED 留档 ——
+        # 所以唯一性只约束"还在比价中的状态"（部分唯一索引），
+        # 全列唯一会把历史行挡死，凑数控制却一条没少。
+        Index(
+            "uq_quotation_active_supplier",
+            "request_id",
+            "supplier_id",
+            unique=True,
+            postgresql_where=text(f"status IN ('{QUOTE_SUBMITTED}', '{QUOTE_SELECTED}')"),
+        ),
         # 比价表主查询：按申请取全部报价
         Index("ix_quotations_request_created", "request_id", "created_at"),
     )

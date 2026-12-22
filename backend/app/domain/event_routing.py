@@ -27,6 +27,12 @@ REQUEST_EVENT_TYPES = frozenset(
 )
 TASK_EVENT_TYPES = frozenset({TASK_SUCCEEDED, TASK_FAILED})
 
+#: 审批滞留提醒（审查添加项 8，2026-12-22）。**不是 request_events 上的业务事件**：
+#: 它由巡检生成，走 Outbox 直接通知申请人（event_id 用 uuid5 决定性派生，
+#: 同一张申请同一窗口天然去重）。不进 REQUEST_EVENT_TYPES 白名单 ——
+#: 那份白名单管的是"业务事件顺带通知"，这里是"巡检主动提醒"，两条路不混。
+OVERDUE_REMINDER_TYPE = "APPROVAL_OVERDUE"
+
 
 def deviation_notification_event_id(source_event_id: uuid.UUID) -> uuid.UUID:
     """同一审批事件的偏差投影用稳定派生 ID，不覆盖业务事件自己的 Outbox。"""
@@ -42,6 +48,23 @@ class EventRoute:
     thread_id: uuid.UUID
     title: str
     status: str
+
+
+def route_overdue_reminder(
+    *,
+    request_id: uuid.UUID,
+    title: str,
+    code: str,
+    days: int,
+) -> EventRoute:
+    """审批滞留提醒的投递意图：给申请人（owner），NEEDS_ATTENTION。"""
+    return EventRoute(
+        event_type=OVERDUE_REMINDER_TYPE,
+        audience=AUDIENCE_OWNER,
+        thread_id=request_id,
+        title=f"「{title or code}」审批已滞留 {days} 天",
+        status="NEEDS_ATTENTION",
+    )
 
 
 def route_request_event(
