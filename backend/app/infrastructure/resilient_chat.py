@@ -103,6 +103,7 @@ class ResilientChatModel:
         self.name = getattr(inner, "name", "unknown")
         self.supports_tools = bool(getattr(inner, "supports_tools", False))
         self.execution_location = getattr(inner, "execution_location", "remote")
+        self.is_extractive = bool(getattr(inner, "is_extractive", False))
 
     # ---------------------------------------------------------------- 公开协议
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 TERMINAL_RESERVATION_STATUSES = frozenset(
-    {"WITHDRAWN", "REJECTED", "DISCARDED", "PAID", "CLOSED"}
+    {"WITHDRAWN", "REJECTED", "DISCARDED", "PAID", "CLOSED", "TERMINATED"}
 )
 SUCCESSFUL_PAYMENT_STATUSES = frozenset({"PAID", "REFUNDED"})
 

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from collections.abc import Sequence
@@ -94,16 +95,44 @@ class AuthCoordinator:
         key = username.strip().lower()
         now = time.time()
 
-        if await self._throttle.is_locked(key, now=now):
-            raise TooManyAttemptsError()
+        # **锁定期间仍然校验密码，密码正确就放行**（2026-12-21 修正）：
+        # 旧写法"先查锁再验密码"给了一条零成本的恶意锁定通道 —— 任何人
+        # 对着同事的用户名输错 5 次密码，就能把人锁在门外 5 分钟。
+        # 现在锁定的语义是"这个窗口内的**错误尝试**到此为止"：
+        # 密码错误 → 429（不透露"密码其实是对的"）；密码正确 → 放行并清零。
+        # 爆破上限不变：每个窗口仍然只能错 5 次。
+        #
+        # ============================ 但校验本身要限频（口径④） ============================
+        # B 组⑦留下另一面：锁定期间每次尝试都**真的跑 Argon2**（故意设计成
+        # 上百毫秒的慢哈希），答错 429 且不记失败 —— 猜测带宽退化为吞吐，
+        # NOW 里"爆破上限不变"不再成立（2026-12-21 全项目审查 P1#1）。
+        # 现在锁定窗口内每 60 秒只放行**一次**真实校验（`take_verify_lease`，
+        # 多实例安全的原子租约）：没拿到租约直接 429，连 Argon2 都不跑。
+        # 被恶意锁定的同事最多等 60 秒就能登进来；300 秒窗口 ≤ 5 次校验，
+        # 猜测上限回到与原口径一致。
+        locked = await self._throttle.is_locked(key, now=now)
+        if locked:
+            wait = await self._throttle.take_verify_lease(key, now=now)
+            if wait is not None:
+                raise TooManyAttemptsError()
 
         user = await self._users.find_by_username(key)
-        # 三个条件写在一起：不存在 / 已冻结 / 口令不对，对外表现完全一致
-        if user is None or not user.active or not verify_password(password, user.password_hash):
+        # Argon2 是 CPU 密集的慢哈希：在事件循环上同步跑，一次登录就能把
+        # 整个服务的响应拖住（未登录可持续占用事件循环 —— 同一轮审查点名）。
+        # 挪进线程池，事件循环不被阻塞。
+        password_ok = user is not None and user.active and await asyncio.to_thread(
+            verify_password, password, user.password_hash
+        )
+        if locked and not password_ok:
+            raise TooManyAttemptsError()
+
+        if not password_ok:
+            # 不存在 / 已冻结 / 口令不对，对外表现完全一致
             await self._throttle.record_failure(key, now=now)
             raise UnauthorizedError(_LOGIN_FAILED, code="INVALID_CREDENTIALS")
 
         await self._throttle.clear(key)
+        assert user is not None  # noqa: S101 - password_ok 已蕴含 user 不为 None
         principal = await self._build_principal(user)
         return LoginResult(
             principal=principal,

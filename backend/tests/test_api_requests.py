@@ -296,6 +296,50 @@ async def test_draft_with_three_lines_computes_amount_on_the_server(
         assert stored.status == RequestStatus.DRAFT.value
 
 
+async def test_draft_with_empty_title_is_rejected(world: dict, fixture: Fixture) -> None:
+    """空标题 → 422（B 组⑧的前置拦截；后端 `min_length=1` 是最后一道底线）。"""
+    client = world["client"]
+    response = await client.post(
+        "/api/v1/requests",
+        json={"category_id": world["category"]["id"], "title": ""},
+    )
+    assert response.status_code == 422, response.text
+
+
+async def test_items_survive_a_followup_draft_patch(
+    world: dict, fixture: Fixture
+) -> None:
+    """**先存明细、再补题面**：题面更新（PATCH）不吞掉已存的明细行。
+
+    B 组⑧把保存顺序改成"先明细、后题面"—— 用户"先传明细、回头再补标题"
+    是常用顺序；顺序错了的话，补题面那次保存会把明细一起冲掉。
+    """
+    client = world["client"]
+    draft = await _create_draft(client, world)
+    fixture.requests.append(uuid.UUID(draft["id"]))
+
+    updated = await _put_items(
+        client,
+        draft["id"],
+        draft["version"],
+        [{"name": "打印纸", "quantity": 2, "unit": "包", "unit_price_fen": 10_000}],
+    )
+    assert updated["amount_total_fen"] == 20_000
+
+    patched = await client.patch(
+        f"/api/v1/requests/{draft['id']}",
+        json={"version": updated["version"], "title": "补一个正经标题"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["title"] == "补一个正经标题"
+    assert patched.json()["amount_total_fen"] == 20_000, "题面更新不动金额"
+
+    detail = (await client.get(f"/api/v1/requests/{draft['id']}")).json()
+    assert [item["name"] for item in detail["items"]] == ["打印纸"], (
+        "题面更新后明细必须原样保留"
+    )
+
+
 async def test_client_supplied_amount_is_ignored(world: dict, fixture: Fixture) -> None:
     """前端传的金额一律不信任：接口里**根本没有** amount_total 这个入参。"""
     client = world["client"]

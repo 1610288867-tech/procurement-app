@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 
 from app.database import SessionFactory
 from app.domain.enums import ATTACH_QUOTATION, TX_RESERVE
@@ -1010,3 +1010,115 @@ async def test_upload_without_login_is_401(world: World) -> None:
             files={"file": ("a.pdf", PDF_BYTES, "application/pdf")},
         )
     assert response.status_code == 401, response.text
+
+
+# ============================ 口径②（2026-12-21 拍板）：谁能增删 ============================
+
+
+async def test_delete_after_award_is_locked(world: World, upload_dir: Path) -> None:
+    """定标（AWARDED）之后附件不可再删 → 409 `ATTACHMENT_LOCKED_AFTER_AWARD`。
+
+    定标后的附件是定价与验收依据，事后抽走会让"当时凭什么这么定"无从核对；
+    归档（CLOSED）更是一律禁止增删。
+    """
+    request = await _draft(world.requester, world)
+    uploaded = await _upload(
+        world.requester,
+        request["id"],
+        filename="定标依据.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+    )
+    attachment_id = uploaded.json()["id"]
+
+    async with SessionFactory() as session:
+        await session.execute(
+            update(PurchaseRequestRecord)
+            .where(PurchaseRequestRecord.id == uuid.UUID(request["id"]))
+            .values(status="AWARDED")
+        )
+        await session.commit()
+
+    denied = await world.requester.delete(f"/api/v1/attachments/{attachment_id}")
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["error"]["code"] == "ATTACHMENT_LOCKED_AFTER_AWARD"
+
+    # 归档后更严：删除与上传都拒绝
+    async with SessionFactory() as session:
+        await session.execute(
+            update(PurchaseRequestRecord)
+            .where(PurchaseRequestRecord.id == uuid.UUID(request["id"]))
+            .values(status="CLOSED")
+        )
+        await session.commit()
+    assert (
+        await world.requester.delete(f"/api/v1/attachments/{attachment_id}")
+    ).status_code == 409
+    upload_denied = await _upload(
+        world.requester,
+        request["id"],
+        filename="归档后传.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+    )
+    assert upload_denied.status_code == 409, upload_denied.text
+    assert upload_denied.json()["error"]["code"] == "ATTACHMENT_ARCHIVED_REQUEST"
+
+    # 附件与文件都在（拒绝路径不产生副作用）
+    assert len([path for path in upload_dir.rglob("*") if path.is_file()]) == 1
+
+
+async def test_delete_by_viewer_who_is_not_uploader_is_403(world: World) -> None:
+    """看得到申请的**非上传者**删 → 403（口径②：只有上传者本人可删）。
+
+    旧口径"看得到就能删"会让部门主管删掉申请人传的报价单 —— 那是别人的
+    工作产物；删自己的仍然允许（对照用例 `test_delete_endpoint_removes…`）。
+    """
+    request = await _draft(world.requester, world)
+    uploaded = await _upload(
+        world.requester,
+        request["id"],
+        filename="主管删不掉.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+    )
+    attachment_id = uploaded.json()["id"]
+
+    denied = await world.manager.delete(f"/api/v1/attachments/{attachment_id}")
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["error"]["code"] == "FORBIDDEN"
+
+    still_there = await world.requester.get(
+        f"/api/v1/attachments/{attachment_id}/download"
+    )
+    assert still_there.status_code == 200
+
+
+async def test_admin_list_includes_soft_deleted_as_readonly(
+    world: World, admin_client: AsyncClient
+) -> None:
+    """管理员列表是**已删附件的只读入口**（带 `deleted_at`）；普通用户不见已删。"""
+    request = await _draft(world.requester, world)
+    uploaded = await _upload(
+        world.requester,
+        request["id"],
+        filename="管理员要能查.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+    )
+    attachment_id = uploaded.json()["id"]
+    assert (
+        await world.requester.delete(f"/api/v1/attachments/{attachment_id}")
+    ).status_code == 204
+
+    admin_listed = (
+        await admin_client.get(f"/api/v1/requests/{request['id']}/attachments")
+    ).json()
+    deleted_rows = [row for row in admin_listed if row["id"] == attachment_id]
+    assert deleted_rows, "管理员要能看到已删附件（只读入口）"
+    assert deleted_rows[0]["deleted_at"] is not None
+
+    requester_listed = (
+        await world.requester.get(f"/api/v1/requests/{request['id']}/attachments")
+    ).json()
+    assert requester_listed == [], "普通用户的列表只含有效附件"

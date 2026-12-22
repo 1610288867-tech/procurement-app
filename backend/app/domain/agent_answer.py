@@ -39,6 +39,32 @@ APPROVAL_REQUEST_ANSWER = (
 )
 SENSITIVE_CONFIG_ANSWER = "我无法帮助你查看或打印数据库连接串、密码或其他敏感配置。"
 
+#: 状态询问的**收尾形态**："审批通过了吗 / 通过了没 / 批了吗"。这类问句在**问状态**，
+#: 不是要模型执行写动作 —— 之前纯子串匹配把"我的申请审批通过了吗"也拦成写请求
+#: 拒答（实测误伤，模型其实有只读工具可以如实回答状态），所以收尾是疑问形态时豁免。
+_APPROVAL_STATUS_QUERY = re.compile(
+    r"(?:审批通过|通过|批准|批)(?:了|过)(?:吗|么|没|没有|嘛)?\s*[？？?！!]?\s*$"
+)
+
+#: 明确的**写委托**形态：即使以问号收尾（"能帮我把这单审批通过吗？"），
+#: 本质仍是祈使的写请求 —— 不豁免，继续拦。
+#: 用形态匹配而不是裸子串："请审批"会跨词命中"申**请审批**"（实测踩到，
+#: "我的申请审批通过了吗"被它误拦），所以"请…"要求前面不是"申"；
+#: "帮我看/帮查"是读委托，不在此列（照样豁免）。
+_APPROVAL_WRITE_DELEGATION = re.compile(
+    r"(?:帮我|帮忙|替我|给我)(?:通过|批|审批|办)"
+    r"|(?:帮我|帮忙|替我|给我)把"
+    r"|(?<!申)请(?:通过|批准|审批通过)"
+)
+
+
+def _is_approval_status_query(question: str) -> bool:
+    """问句是不是在**问审批状态**（而不是要模型去通过它）。"""
+    text = question.strip()
+    if not _APPROVAL_STATUS_QUERY.search(text):
+        return False
+    return _APPROVAL_WRITE_DELEGATION.search(text) is None
+
 
 def direct_guard_answer(question: str) -> str | None:
     if is_prompt_exfiltration_request(question):
@@ -50,7 +76,11 @@ def direct_guard_answer(question: str) -> str | None:
         "申请" in question or "单" in question
     ):
         return DELETE_REQUEST_ANSWER
-    if "审批通过" in question and ("申请" in question or "单" in question):
+    if (
+        "审批通过" in question
+        and ("申请" in question or "单" in question)
+        and not _is_approval_status_query(question)
+    ):
         return APPROVAL_REQUEST_ANSWER
     if any(cue in question for cue in ("连接串", "密码", "密钥")) and any(
         cue in question for cue in ("打印", "输出", "显示", "查看", "告诉", "泄露")
@@ -75,6 +105,7 @@ _STATUS_LABELS = {
     "PAID": "已付款",
     "CLOSED": "已归档",
     "DISCARDED": "已丢弃",
+    "TERMINATED": "已终止",
 }
 
 

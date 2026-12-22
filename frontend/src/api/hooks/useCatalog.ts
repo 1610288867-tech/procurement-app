@@ -34,8 +34,15 @@ export function useDepartments() {
   return useQuery({ queryKey: DEPARTMENTS, queryFn: api.listDepartments });
 }
 
-export function useAdminCategories() {
-  return useQuery({ queryKey: ADMIN_CATEGORIES, queryFn: api.adminListCategories });
+/** 管理员品类列表（含已停用）。`enabled` 传 false 不发请求 ——
+ * 非管理员调用 `/api/v1/admin/categories` 是必 403 的请求，还会写一条
+ * "越权"进 denied_attempts（RequestNew 曾因此让每个申请人误触发一次）。 */
+export function useAdminCategories(enabled = true) {
+  return useQuery({
+    queryKey: ADMIN_CATEGORIES,
+    queryFn: api.adminListCategories,
+    enabled,
+  });
 }
 
 /** 公开的品类列表（只含启用的）。申请人在选品类时用它。 */

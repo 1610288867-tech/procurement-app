@@ -90,10 +90,12 @@ export default function AdminSupplierPerformance() {
 
   const suppliers = useQuery({
     queryKey: ["admin", "supplier-options"],
-    // 用 admin 全量端点而不是公开的 /api/v1/suppliers（后者只返回合格供应商）：
+    // 用全量端点而不是公开的 /api/v1/suppliers（后者只返回合格供应商）：
     // 文案承诺「停用/资质过期的也在下拉里」—— 停用供应商的绩效是历史事实，
-    // 管理员恰恰要回看；公开端点会让他们"没搜到就是没有"。
-    queryFn: () => api.adminListSuppliers(),
+    // 采购恰恰要回看；公开端点会让他们"没搜到就是没有"。
+    // 之前误用 `/api/v1/admin/suppliers`（仅管理员）：采购/财务打开页面 403，
+    // 整页只剩错误条 —— 现走 `/api/v1/suppliers/all`（同一批三角色）。
+    queryFn: () => api.listAllSuppliers(),
   });
 
   const selected = supplierId || suppliers.data?.[0]?.id || "";

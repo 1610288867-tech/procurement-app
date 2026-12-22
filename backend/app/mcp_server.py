@@ -11,8 +11,10 @@
    写操作必须走"模型提议 → 人确认 → 用令牌执行"那两段式，而 MCP 客户端
    没有那个确认界面 —— 暴露它等于给模型一条绕过人工确认的捷径。
 2. **身份不来自客户端参数**：本次以哪个用户身份查数据，由启动前设的环境变量
-   `MCP_ACTOR_USERNAME` 决定（默认 `admin`）。工具参数里**没有**任何身份字段，
-   与 HTTP 侧同一个约定（见 `application/tools.py` 的四道关口）。
+   `MCP_ACTOR_USERNAME` 决定（**不设就拒绝启动**，且账号必须存在、未停用；
+   启动时预检一次 —— 不做预检的话握手会成功、第一次调用才报错）。
+   工具参数里**没有**任何身份字段，与 HTTP 侧同一个约定
+   （见 `application/tools.py` 的四道关口）。
 3. **权限与审计走同一套**：这里不另写查询，直接调 `run_tool()` → 采购/审批用例层，
    于是"能看什么"的判定与接口完全一致（`resolve_request_scope` 只有一处）。
 
@@ -45,9 +47,9 @@ from app.infrastructure.repositories.user_repo import UserRepository
 
 logger = logging.getLogger("procurement.mcp")
 
-#: 以谁的身份查数据。**必须在启动前设好**，因为它决定可见范围。
+#: 以谁的身份查数据。**必须显式设置**：静默默认 admin 等于"配置漏了就以最大
+#: 可见范围跑"，那正是"配置错就应当起不来"要防的事（2026-12-20 审查）。
 ACTOR_ENV = "MCP_ACTOR_USERNAME"
-DEFAULT_ACTOR = "admin"
 
 #: 不暴露给 MCP 客户端的工具（写操作，需要人工确认那一步）。
 EXCLUDED_TOOLS = frozenset(
@@ -69,17 +71,27 @@ def _exposed_specs() -> list[Any]:
 
 
 async def _load_actor(session: Any) -> Principal:
-    """按 `MCP_ACTOR_USERNAME` 载入调用者身份；找不到就**直接失败**。
+    """按 `MCP_ACTOR_USERNAME` 载入调用者身份；配置缺失/账号不存在/**已停用**都直接失败。
 
-    为什么不给一个"匿名"兜底：只读工具照样会返回业务数据，匿名等于放开可见范围。
-    启动配置错了就应当起不来，而不是安静地以某个默认身份跑。
+    为什么不给一个"匿名"或"默认 admin"兜底：只读工具照样会返回业务数据，
+    兜底等于配置漏了还以最大可见范围跑。停用判断与登录
+    （`auth.login`）和 Agent 任务 Worker 同一口径 —— 停用账号不能借 MCP 读数据。
     """
-    username = (os.environ.get(ACTOR_ENV) or DEFAULT_ACTOR).strip().lower()
+    username = (os.environ.get(ACTOR_ENV) or "").strip().lower()
+    if not username:
+        raise RuntimeError(
+            f"必须设置 {ACTOR_ENV}（以哪个账号的身份查数据）；"
+            "MCP server 不带默认身份 —— 配置漏了就应当起不来"
+        )
     users = UserRepository(session)
     record = await users.find_by_username(username)
     if record is None:
         raise RuntimeError(
             f"{ACTOR_ENV}={username!r} 对应的账号不存在（MCP server 不会以匿名身份运行）"
+        )
+    if not record.active:
+        raise RuntimeError(
+            f"{ACTOR_ENV}={username!r} 对应的账号已停用；请换一个在用账号再启动"
         )
     roles = tuple(await users.roles_of(record.id))
     return Principal(
@@ -144,6 +156,17 @@ async def main() -> None:
         # 显式 stderr：stdio 传输里 stdout 是协议通道
         stream=sys.stderr,
     )
+    # ---- 启动预检：身份配置错了就**不进协议循环** ----
+    # 身份是每次调用时才加载的；不预检的话握手会成功，客户端到第一次调用才报错，
+    # 而那时它只会看到一条工具错误，不知道是启动配置坏了。
+    try:
+        async with SessionFactory() as session:
+            actor = await _load_actor(session)
+    except Exception as exc:
+        logger.error("mcp startup check failed: %s", exc)
+        raise SystemExit(2) from exc
+    logger.info("mcp server ready actor=%s roles=%s", actor.username, actor.roles)
+
     server = build_server()
     async with stdio_server() as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())

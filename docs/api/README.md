@@ -5,7 +5,7 @@
 >
 > 交互式文档：后端跑起来后 <http://127.0.0.1:8000/docs>（OpenAPI 自动生成）
 >
-> **实测规模**：**77 条路径 / 88 个操作**（`app.openapi()["paths"]`，2026-11-27 实测）
+> **实测规模**：**97 条路径 / 109 个操作**（`app.openapi()["paths"]`，2026-12-21 实测）
 >
 > 最后核实：2026-12-02（OpenAPI 契约生成接入：导出 / 生成 / CI 漂移门禁，见 [契约样例.md](契约样例.md) 第七节）
 
@@ -53,6 +53,8 @@
 | 接口 | 说明 | 认证 | 状态 |
 | --- | --- | --- | --- |
 | `/api/v1/requests/*` | 建草稿 / 列表 / 详情 / 改草稿 / 存明细 / 提交 / 撤回 / 丢弃 / 时间线 | 登录 + **有部门** | ✅ M5 |
+| `POST /api/v1/requests/{id}/termination` | **发起终止**（口径⑤，2026-12-21）：只写 `REQUEST_TERMINATION_REQUESTED` 事件、不改状态；理由必填；重复发起 409 | **`PROCUREMENT` / `ADMIN`** | ✅ 口径⑤ |
+| `POST /api/v1/requests/{id}/termination/confirm` | **确认终止**：`SOURCING / AWARDED → TERMINATED`（终态），同一事务释放预算预留；必须先有发起事件（409） | **`FINANCE` / `ADMIN`** | ✅ 口径⑤ |
 | `GET /api/v1/requests/{id}/submission-preview` | **提交前预演**：审批链计划、候选人数量、预算快照与问题清单；只读，预演不是授权依据。仅当前用户自己的草稿；可见非本人 403、非草稿 409 | 登录 + **本人草稿** | ✅ 控制 1 |
 | `GET /api/v1/requests/{id}/decision` | **提交时决策详情**：输入、策略与条款快照、输出链，以及计划/当前/实际轨迹分叉 | 登录 + 数据可见 | ✅ 决策重放 |
 | `POST /api/v1/requests/{id}/decision/replay` | **只读重放**：只用历史快照；不兼容引擎返回“只能查看历史结果”，不建任务、不改预算/事件/状态 | 登录 + 数据可见 | ✅ 决策重放 |

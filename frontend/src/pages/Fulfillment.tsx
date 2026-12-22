@@ -288,7 +288,10 @@ function RequestFulfillment({
   const compare = useCompare(requestId);
   const order = useOrder(requestId);
   const invoices = useInvoices(requestId);
-  const match = useMatch(requestId);
+  // /match 只放行采购与财务：申请人不发起这个必 403 的请求
+  //（每发一次就往 denied_attempts 写一条"越权"留痕；面板本来也只在
+  // match.data 存在时渲染，申请人从来拿不到它）。
+  const match = useMatch(requestId, hasAny(roles, ["FINANCE", "PROCUREMENT"]));
   const payments = usePayments(requestId);
 
   const status = compare.data?.request.status ?? order.data?.order.request_status ?? "";
@@ -469,7 +472,12 @@ export function ComparePanel({
       {
         supplier_id: supplierId,
         amount_fen: fen,
-        valid_until: validUntil ? new Date(validUntil).toISOString() : null,
+        // 「有效期至 12-31」含 12-31 全天：按本地时区的当天结束时刻发。
+        // 旧写法 new Date("2026-12-31") 是 UTC 零点 = 北京时间 12-31 08:00，
+        // 报价的最后一天大半已经"过期"。
+        valid_until: validUntil
+          ? new Date(`${validUntil}T23:59:59`).toISOString()
+          : null,
       },
       {
         onSuccess: () => {
@@ -1445,7 +1453,7 @@ function PaymentPanel({
               </>
             )}
 
-            {canWrite && paidOne && refundable > 0 && (
+            {canWrite && status === "PAID" && paidOne && refundable > 0 && (
               <Button
                 variant="ghost"
                 disabled={refund.isPending}

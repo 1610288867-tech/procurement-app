@@ -11,7 +11,7 @@ from app.application.coordinators.settlement_shared import (
     SCOPE_REFUND,
     payment_payload,
 )
-from app.domain.enums import PAYMENT_PAID
+from app.domain.enums import PAYMENT_PAID, RequestStatus
 from app.domain.events import (
     REFUND_COMPLETED,
 )
@@ -59,12 +59,23 @@ class RefundsOpsMixin(SettlementOpsCore):
         if payment is None:
             raise NotFoundError(f"付款单不存在：{payment_id}")
 
-        request = await self._require_visible_request(
-            request_id=payment.request_id,
+        # **锁主单再判状态**：退款与并发归档之间是"先查再写"竞态 ——
+        # 不锁的话，这里读到 PAID、归档先提交，退款就落在一张已终态的单子上。
+        # 付款、发票作废、错票纠错拿的都是同一把锁，口径一致。
+        request = await self._requests.lock_request(
+            payment.request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
             actor_id=actor_id,
-            roles=roles,
-            department_id=department_id,
         )
+        if request is None:
+            raise NotFoundError(f"采购申请不存在：{payment.request_id}")
+        if request.status == RequestStatus.CLOSED.value:
+            raise ConflictError(
+                "这张单子已归档（终态），不能再退款"
+                "（归档后付款、退款、改动都不允许；退款要在归档前处理）"
+            )
         if payment.status != PAYMENT_PAID:
             raise ConflictError(
                 f"这张付款单现在是 {payment.status}，不能退款"

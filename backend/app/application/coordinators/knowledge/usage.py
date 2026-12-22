@@ -154,13 +154,13 @@ class UsageOpsMixin(KnowledgeOpsCore):
         # ⚠️ 但判据是"**真的调过工具**"，不是"走了 Agent 路径"（同一类错漏的第三处）：
         # Agent 一个工具都没调时会退回本地兜底那句写死的话术 —— 那时采用的字**不是模型生成的**，
         # 记成"调用了模型"同样是说谎。`agent_used_tools` 是这条判据的唯一定义处。
-        used_remote = (
+        model_generated = (
             used_model_override
             if used_model_override is not None
-            else self._used_remote(
+            else self._model_generated(
                 # `bool(agent_steps)` 那一项覆盖**弱依据回落**：那时 Agent 跑过（所以有轨迹）、
                 # 一个工具都没调，而回答是**由模型**基于制度片段生成的 ——
-                # 远端模型确实被调用了，`used_model` 就该是 True。
+                # 模型确实被调用了，`used_model` 就该是 True。
                 prepared["decision"],
                 agent_used=went_through_tools or bool(agent_steps),
             )
@@ -168,7 +168,7 @@ class UsageOpsMixin(KnowledgeOpsCore):
         cost_micros = estimate_cost_micros(
             prompt_tokens=usage.prompt_tokens if usage else None,
             completion_tokens=usage.completion_tokens if usage else None,
-            price=self._price_for_remote(used_remote),
+            price=self._price_for_model(model_generated),
         )
 
         message = await self._knowledge.append_message(
@@ -196,7 +196,7 @@ class UsageOpsMixin(KnowledgeOpsCore):
             prompt_tokens=usage.prompt_tokens if usage else None,
             completion_tokens=usage.completion_tokens if usage else None,
             estimated_cost_micros=cost_micros,
-            used_model=used_remote,
+            used_model=model_generated,
         )
         await self._uow.commit()
         return {
@@ -215,10 +215,10 @@ class UsageOpsMixin(KnowledgeOpsCore):
             "prompt_tokens": usage.prompt_tokens if usage else None,
             "completion_tokens": usage.completion_tokens if usage else None,
             "estimated_cost_micros": cost_micros,
-            "used_model": used_remote,
+            "used_model": model_generated,
             "reason": self._reason(
                 prepared["decision"],
-                used_remote=used_remote,
+                model_generated=model_generated,
                 # "走过 Agent 路径"这件事由轨迹本身表达（有轨迹 ⇒ Agent 跑过）——
                 # 用它区分"制度问答没依据"与"Agent 答不了又没查数据"，否则前者的话术会指错方向
                 agent_ran=bool(agent_steps),
@@ -245,18 +245,19 @@ class UsageOpsMixin(KnowledgeOpsCore):
             },
         }
 
-    def _price_for_remote(self, used_remote: bool) -> ModelPrice | None:
+    def _price_for_model(self, model_generated: bool) -> ModelPrice | None:
         """这次调用该用哪条单价。
 
         ============================ 三种情况，必须分开 ============================
         · **本地兜底**（没调模型）→ 不产生费用。这里返回 `None`，
           但注意 `estimate_cost_micros` 也会因为**没有用量**而返回 `None` ——
           两个 `None` 叠加仍是"未知"，语义上正确（"没调用"本来就没有成本可言）；
-        · **远端模型，价格表里有它** → 用它算；
-        · **远端模型，价格表里没有** → `None`（未知）。**不拿别的模型的价去套** ——
+        · **模型，价格表里有它** → 用它算（本机 llama.cpp 一样按模型名查 ——
+          没配单价时落"未知"，这比"当成 0 成本"诚实）；
+        · **模型，价格表里没有** → `None`（未知）。**不拿别的模型的价去套** ——
           那会让成本报表看起来完整，实际上是编的。
         """
-        if not used_remote:
+        if not model_generated:
             return None
         prices, problems = parse_model_prices(self._price_config)
         if problems:
@@ -289,7 +290,7 @@ class UsageOpsMixin(KnowledgeOpsCore):
             seq=seq,
             sources=[self._source_payload(source) for source in prepared["sources"]],
             citation_problems=[reason],
-            used_model=self._used_remote(prepared["decision"]),
+            used_model=self._model_generated(prepared["decision"]),
             prompt_version=prepared.get("prompt_version"),
         )
         await self._uow.commit()

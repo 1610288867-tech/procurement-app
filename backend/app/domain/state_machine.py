@@ -36,9 +36,12 @@ TRANSITIONS: dict[RequestStatus, frozenset[RequestStatus]] = {
     RequestStatus.DISCARDED: frozenset(),
     RequestStatus.WITHDRAWN: frozenset(),
     # M10 / 8.1：定标成功进 AWARDED。8.2：定标之后下单、收货。
-    RequestStatus.SOURCING: frozenset({RequestStatus.AWARDED}),
+    # 口径⑤（2026-12-21）：SOURCING / AWARDED 可终止（TERMINATED，终态）——
+    # 审批通过后没有任何出口、预算预留永久占用是审查点名的 P1；ORDERED 已对
+    # 供应商发出订单，涉及对外义务，**不在**首批终止范围（拍板意见）。
+    RequestStatus.SOURCING: frozenset({RequestStatus.AWARDED, RequestStatus.TERMINATED}),
     RequestStatus.REJECTED: frozenset(),
-    RequestStatus.AWARDED: frozenset({RequestStatus.ORDERED}),
+    RequestStatus.AWARDED: frozenset({RequestStatus.ORDERED, RequestStatus.TERMINATED}),
     # ⚠️ **没有 PARTIALLY_RECEIVED**：第一版只做整单收货，
     # 而"收了一部分"由订单/收货表的明细表达，主单**不动**
     # （没收齐就一直停在 ORDERED）—— 留一个走不到的状态，
@@ -52,6 +55,8 @@ TRANSITIONS: dict[RequestStatus, frozenset[RequestStatus]] = {
     # can_transition 直接走仓储条件更新，但权威表必须与实现一致。
     RequestStatus.PAID: frozenset({RequestStatus.INVOICED, RequestStatus.CLOSED}),
     RequestStatus.CLOSED: frozenset(),
+    # 口径⑤：终止是终态（采购发起、财务确认后才进入）。
+    RequestStatus.TERMINATED: frozenset(),
 }
 
 

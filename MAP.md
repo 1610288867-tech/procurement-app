@@ -126,7 +126,7 @@ frontend/src/
 
 ## 八、数据模型入口
 
-当前 33 张业务表的清单、关系和不变量统一见 [docs/ER-图.md](docs/ER-图.md)；字段、索引与约束的实现事实以 ORM records 和 migrations 为准。MAP 不再复制表清单。
+当前 42 张表（2026-12-21 实测 `information_schema`，含 `alembic_version`）的清单、关系和不变量统一见 [docs/ER-图.md](docs/ER-图.md)；字段、索引与约束的实现事实以 ORM records 和 migrations 为准。MAP 不再复制表清单。
 
 ## 九、维护规则
 

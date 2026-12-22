@@ -19,6 +19,7 @@ from app.domain.events import (
     INVOICE_ADDED,
     INVOICE_VOIDED,
 )
+from app.domain.fulfillment import check_within_approved_amount
 from app.domain.settlement_policy import (
     InvoiceError,
     can_void_invoice,
@@ -169,6 +170,20 @@ class InvoicesOpsMixin(SettlementOpsCore):
                 code="INVOICE_TAX_INVALID",
             )
 
+        # 三单匹配的容差允许发票**高于**订单；订单顶格等于申请金额时，
+        # 高出的容差就会超过预留，在付款时 422 卡死 —— 登记时就按申请金额拦
+        #（与定标/下单同一个纯函数）。作废票不计入合计，纠错换票不受影响。
+        active_total, _active_count = await self._invoices.totals_of(request_id)
+        invoice_problem = check_within_approved_amount(
+            proposed_amount_fen=active_total + amount_fen,
+            request_amount_fen=int(request.amount_total),
+            stage="发票",
+        )
+        if invoice_problem:
+            raise BusinessError(
+                invoice_problem, status_code=422, code="INVOICE_OVER_REQUEST_AMOUNT"
+            )
+
         try:
             record = await self._invoices.create(
                 request_id=request_id,
@@ -266,7 +281,8 @@ class InvoicesOpsMixin(SettlementOpsCore):
         ============================ 三条拒绝 ============================
             重复作废     → 409（不是"成功"：痕迹只有一条，不能让人以为做了两次）
             主单已过付款  → 409（钱已经按这张票付过；作废会让
-                           "已付金额 vs 有效发票合计"在账上对不上，而系统没有退款流程）
+                           "已付金额 vs 有效发票合计"在账上对不上 —— 票开错了
+                           走「已付款错票纠错」，不走作废）
             可见范围外   → 404（发票继承它所属申请的可见范围）
 
         ⚠️ **不改主单状态**：主单留在 `INVOICED`。"这张单子收过票"是历史事实，

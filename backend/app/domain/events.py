@@ -22,6 +22,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 REQUEST_CREATED = "REQUEST_CREATED"
 REQUEST_UPDATED = "REQUEST_UPDATED"
 REQUEST_SUBMITTED = "REQUEST_SUBMITTED"
@@ -104,6 +106,16 @@ PAYMENT_FAILED = "PAYMENT_FAILED"
 #: 归档。**改变主单状态**（`PAID → CLOSED`，终态）。
 REQUEST_CLOSED = "REQUEST_CLOSED"
 
+# ---- 终止（口径⑤，2026-12-21 拍板）----
+#: 采购发起终止。**不改变主单状态**（还在 SOURCING / AWARDED 等财务确认）——
+#: 发起只是"请求终止"这件事的留痕；只有财务确认才真正改状态。
+REQUEST_TERMINATION_REQUESTED = "REQUEST_TERMINATION_REQUESTED"
+
+#: 财务确认终止。**改变主单状态**（`SOURCING / AWARDED → TERMINATED`，终态）。
+#: payload 里带释放的预留金额 —— 口径⑤的核心诉求就是"终止必须释放预留"，
+#: 预算不再被一张不会继续履约的单子永久占用。
+REQUEST_TERMINATED = "REQUEST_TERMINATED"
+
 #: 退款冲正（M16 / 16.2）。**不改变主单状态** —— 钱退回来不等于这张单子没发生过。
 #: payload 带本次退款额、累计已退、是否退满；`REFUNDED` 只是付款单的摘要状态，
 #: 时间线上要能按"退了几次、每次多少"重放，所以每次退款都单独记一条。
@@ -137,5 +149,37 @@ EVENT_TYPES: frozenset[str] = frozenset(
         PAYMENT_FAILED,
         REFUND_COMPLETED,
         REQUEST_CLOSED,
+        REQUEST_TERMINATION_REQUESTED,
+        REQUEST_TERMINATED,
     }
 )
+
+# ============================ 申请人视角的事件收口（口径①，2026-12-21 拍板） ============================
+
+#: 非**商业角色**（见 `permissions.sees_commercial_details`）看时间线时
+#: **整条剔除**的事件类型：各家报价的供应商与金额明细全在 `QUOTATION_ADDED` 里。
+REQUESTER_HIDDEN_EVENT_TYPES: frozenset[str] = frozenset({QUOTATION_ADDED})
+
+#: 非**商业角色**看时间线时**裁剪字段**的事件 → 要剔掉的字段。
+#: 定标事件保留成交供应商与成交单价（口径①允许"成交供应商与成交价"可见），
+#: 剔除定标理由与各家有效报价 —— 定标那一刻的比价底牌。
+REQUESTER_TRIMMED_EVENT_FIELDS: dict[str, frozenset[str]] = {
+    QUOTATION_AWARDED: frozenset({"selection_reason", "effective_quotes"}),
+}
+
+
+def requester_visible_event(
+    event_type: str, payload: Mapping[str, object]
+) -> tuple[bool, dict[str, object]]:
+    """这个事件在**申请人视角**下是否可见、payload 要不要裁剪。
+
+    这是收口的**唯一实现**：申请详情时间线、独立 timeline 端点、跟踪、
+    证据包 `releases`、Agent 工具五个出口都必须走它 —— 每多一处手写
+    过滤就多一处会漂移的旁路。
+    """
+    if event_type in REQUESTER_HIDDEN_EVENT_TYPES:
+        return False, {}
+    trimmed = REQUESTER_TRIMMED_EVENT_FIELDS.get(event_type)
+    if trimmed:
+        return True, {key: value for key, value in payload.items() if key not in trimmed}
+    return True, dict(payload)

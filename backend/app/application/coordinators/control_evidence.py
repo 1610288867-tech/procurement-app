@@ -13,11 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 from app.application.coordinators.settlement import invoice_payload, payment_payload
 from app.domain.budget_evidence import check_budget_evidence
+from app.domain.events import requester_visible_event
 from app.domain.permissions import (
     ROLE_ADMIN,
     ROLE_FINANCE,
     ROLE_PROCUREMENT,
     ROLE_RECEIVER,
+    sees_commercial_details,
 )
 from app.infrastructure.repositories.fulfillment_repo import FulfillmentRepository
 from app.infrastructure.repositories.quotation_repo import QuotationRepository
@@ -388,6 +390,38 @@ class ControlEvidenceCoordinator:
                     },
                 )
 
+        # ============================ releases 收口（口径①，2026-12-21 拍板） ============================
+        # releases 是事件原始 payload 的逐条回放 —— 各家报价、定标理由都在里面。
+        # 非商业角色走与时间线**同一个**收口函数（events.requester_visible_event）：
+        # 各家报价整条剔除、定标事件裁掉理由与各家报价，保留成交供应商与成交价。
+        commercial_viewer = sees_commercial_details(roles)
+
+        def _release_row(row: Any) -> dict[str, Any]:
+            if commercial_viewer:
+                payload: Any = row.payload
+            else:
+                keep, trimmed = requester_visible_event(
+                    row.event_type, dict(row.payload or {})
+                )
+                payload = trimmed if keep else row.payload
+            return {
+                "id": str(row.id),
+                "request_id": str(row.request_id),
+                "event_type": row.event_type,
+                "from_status": row.from_status,
+                "to_status": row.to_status,
+                "actor_id": str(row.actor_id),
+                "payload": payload,
+                "created_at": _iso(row.created_at),
+            }
+
+        visible_releases = [
+            _release_row(row)
+            for row in releases
+            if commercial_viewer
+            or requester_visible_event(row.event_type, dict(row.payload or {}))[0]
+        ]
+
         return {
             "schema_version": SCHEMA_VERSION,
             "generated_at": datetime.now(UTC),
@@ -412,19 +446,7 @@ class ControlEvidenceCoordinator:
                 "match": match_section,
                 "budget": budget_section,
             },
-            "releases": [
-                {
-                    "id": str(row.id),
-                    "request_id": str(row.request_id),
-                    "event_type": row.event_type,
-                    "from_status": row.from_status,
-                    "to_status": row.to_status,
-                    "actor_id": str(row.actor_id),
-                    "payload": row.payload,
-                    "created_at": _iso(row.created_at),
-                }
-                for row in releases
-            ],
+            "releases": visible_releases,
         }
 
 

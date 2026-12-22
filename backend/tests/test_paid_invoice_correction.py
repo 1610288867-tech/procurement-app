@@ -23,6 +23,7 @@ from app.infrastructure.records.payment import PaymentRecord, PaymentRefundRecor
 from app.infrastructure.records.purchase import RequestEventRecord
 from tests.test_api_payments import (
     ORDER_AMOUNT_FEN,
+    REQUEST_AMOUNT_FEN,
     World,
     _budget_numbers,
     _create_payment,
@@ -142,6 +143,40 @@ async def test_correction_after_partial_refund_is_refused_without_unlocking(
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "PAYMENT_REFUND_STATE_INVALID"
     assert (await _payment(str(case["old_payment_id"]))).status == "PAID"
+
+
+async def test_over_amount_replacement_invoice_is_refused_and_rolled_back(
+    world: World,
+) -> None:
+    """新票超过**申请审批金额** → 422，整链回滚。
+
+    纠错换票不该成为"实付超过审批金额"的旁路：登记新票与正常登记发票
+    走同一道闸（`check_within_approved_amount`）—— 超出预留的部分在付款时
+    必然被拒，提前拦并整体回滚，而不是让单子卡死或静默超支。
+    """
+    case = await _paid_case(world)
+    request_id = str(case["request_id"])
+    old_invoice = (
+        await world.finance.get(f"/api/v1/requests/{request_id}/invoices")
+    ).json()[0]
+
+    over_body = _correction_body(
+        case, invoice_no=f"FIX-OVER-{uuid.uuid4().hex[:6].upper()}"
+    )
+    over_body["amount_fen"] = REQUEST_AMOUNT_FEN + 100
+    response = await _correct(world, case, body=over_body)
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "INVOICE_OVER_REQUEST_AMOUNT"
+
+    # 整链回滚：旧票仍 ACTIVE、没有新票、付款单未动（仍 PAID、未冲正）
+    invoices = (
+        await world.finance.get(f"/api/v1/requests/{request_id}/invoices")
+    ).json()
+    assert [item["status"] for item in invoices] == ["ACTIVE"]
+    assert invoices[0]["id"] == old_invoice["id"]
+    payment = await _payment(str(case["old_payment_id"]))
+    assert payment.status == "PAID"
+    assert int(payment.refunded_fen) == 0
 
 
 async def test_archived_request_cannot_start_correction(world: World) -> None:

@@ -28,6 +28,7 @@ from app.domain.events import (
     PAYMENT_CREATED,
     REFUND_COMPLETED,
 )
+from app.domain.fulfillment import check_within_approved_amount
 from app.domain.payment_refund import RefundError, plan_refund
 from app.errors import BusinessError, ConflictError, NotFoundError
 
@@ -231,6 +232,23 @@ class CorrectionsOpsMixin(SettlementOpsCore):
                     "invoice_total_fen": old_invoice_total,
                     "invoice_count": len(active_old_invoices),
                 },
+            )
+
+        # ②.5 新票与正常登记走**同一道申请金额闸**：纠错换票不该成为
+        # "实付超过审批金额"的旁路 —— 三单匹配的容差允许发票高于订单，
+        # 订单顶格时高出的部分付款时必然被拒（与登记发票同一纯函数、同一错误码）。
+        # 作废旧票已在上面 mark_voided，totals_of 只含剩余有效票。
+        active_total_after_void, _void_count = await self._invoices.totals_of(
+            payment.request_id
+        )
+        invoice_problem = check_within_approved_amount(
+            proposed_amount_fen=active_total_after_void + amount_fen,
+            request_amount_fen=int(request.amount_total),
+            stage="发票",
+        )
+        if invoice_problem:
+            raise BusinessError(
+                invoice_problem, status_code=422, code="INVOICE_OVER_REQUEST_AMOUNT"
             )
 
         replacement = await self._invoices.create(

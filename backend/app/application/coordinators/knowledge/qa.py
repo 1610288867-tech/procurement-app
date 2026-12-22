@@ -270,30 +270,35 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
         # 没依据：Agent 是唯一还可能答得上来的路径（它去查真实业务数据）
         return True
 
-    def _used_remote(self, decision: Any, *, agent_used: bool = False) -> bool:
-        """这次回答有没有真的调用**远端模型**。
+    def _model_generated(self, decision: Any, *, agent_used: bool = False) -> bool:
+        """这次回答是否由**模型生成**（`used_model` 字段的权威判据）。
 
-        ⚠️ 语义是"远端模型有没有被调用"，**不是**"要不要生成回答"。
+        ⚠️ 语义是"回答是不是模型生成的"，**不是**"要不要生成回答"。
         两者在本地兜底时分开：那时 `decision.use_model` 是 True（有依据、可以生成），
-        但一次网络调用都没发生 —— 而 `used_model` 这个字段存在的意义，
+        但没有任何模型参与 —— 而 `used_model` 这个字段存在的意义，
         正是让"未调用模型"这件事在界面与日志里看得见（一条验收项）。
         实测踩到：把它写成 `decision.use_model`，那条验收项在本地兜底下永远显示错误。
 
+        ============================ 两个判据维度，别混 ============================
+        - `is_extractive`：回答是否抽取式兜底（检索原文摘录，模型没参与）
+          → **本判据用这个**；
+        - `execution_location`：执行位置（本机/远端）→ 只决定要不要套重试熔断
+          （`wrap_if_remote`），与"是不是模型"无关。
+        之前判据写成 `execution_location != "local"`：默认装配是 llama.cpp
+        （本机推理的**真模型**），于是制度直答明明由 4B 模型生成，
+        库里却记"未调用模型"，前端据此挂错徽标、成本恒为未知（实测踩到）。
+
         ============================ 第二个踩到的坑：Agent 走的是另一条路 ============================
-        上面那个 `isinstance(self._chat, LocalExtractiveChat)` 判断**只覆盖 `stream()`**。
-        Agent 走的是 `stream_turn()`，于是当 `decision.use_model` 是 False
-        （检索没依据）而模型**确实被调用了**（去查业务数据）时，
-        这个字段会返回 `False` —— **审计字段在说谎**。
+        抽取式判断**只覆盖 `stream()`**。Agent 走的是 `stream_turn()`，
+        于是当 `decision.use_model` 是 False（检索没依据）而模型**确实被调用了**
+        （去查业务数据）时，按 `decision` 算会返回 False —— **审计字段在说谎**。
         实测踩到：一个明明花了 4 秒模型时间的 Agent 回答，库里记的是"未调用模型"。
 
         所以调用方要把它知道的 Agent 事实传进来（`agent_used`）。
         """
         if agent_used:
             return True
-        return (
-            decision.use_model
-            and getattr(self._chat, "execution_location", "remote") != "local"
-        )
+        return decision.use_model and not getattr(self._chat, "is_extractive", False)
 
     async def ask_stream(
         self,
@@ -335,9 +340,9 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             prepared["sources"] = []
         sources: list[Source] = prepared["sources"]
         decision = prepared["decision"]
-        # `used_model` 的语义是"**远端模型**有没有被调用"，不是"要不要生成回答"。
+        # `used_model` 的语义是"回答**是不是模型生成的**"，不是"要不要生成回答"。
         # 两者的区别在本地兜底时体现出来：那时 `decision.use_model` 是 True
-        # （有依据、可以生成），但**一次网络调用都没发生**。
+        # （有依据、可以生成），但**没有任何模型参与**。
         # 实测踩到：把它写成 `decision.use_model`，于是"未调用模型"这条
         # 验收项在本地兜底下永远显示成"已调用" —— 而它恰恰是要证明这件事的字段。
         #
@@ -361,25 +366,25 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             if smalltalk or draft_guidance is not None
             else self._should_use_agent(prepared)
         )
-        used_remote = self._used_remote(decision, agent_used=will_use_agent)
+        model_generated = self._model_generated(decision, agent_used=will_use_agent)
         yield (
             "meta",
             {
                 "session_id": str(prepared["session"].id),
                 "sources": [self._source_payload(source) for source in sources],
-                "used_model": used_remote,
+                "used_model": model_generated,
                 "reason": (
                     "能力说明使用确定性话术，不调用模型"
                     if smalltalk
                     else self._reason(
                         decision,
-                        used_remote=used_remote,
+                        model_generated=model_generated,
                         # 预报：这一刻只知道"会不会走 Agent"。**事实**在 `done` 里
                         # （那里 `agent_ran` 按轨迹判断，前端应以 `done` 为准）。
                         agent_ran=will_use_agent,
                     )
                 ),
-                "model": self._chat.name if used_remote else None,
+                "model": self._chat.name if model_generated else None,
             },
         )
 
@@ -717,14 +722,14 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
         }
 
     def _reason(
-        self, decision: Any, *, used_remote: bool, agent_ran: bool = False
+        self, decision: Any, *, model_generated: bool, agent_ran: bool = False
     ) -> str:
         """给人和日志看的一句话：为什么是这个回答方式。
 
         四种情况要说得出区别，否则排障时分不清"没检索到"、"阈值太高"、
         "用的是兜底而不是模型"、"走了 Agent 但没用工具" —— 它们的修法完全不同。
         """
-        if agent_ran and not used_remote:
+        if agent_ran and not model_generated:
             # Agent 跑过、但一个工具都没调（于是退回本地兜底那句确定性话术）。
             # ⚠️ 不特判这一种的话，这里会回 `decision.reason`（"检索结果为空"之类）——
             # 那句话对制度问答是对的，对 Agent 却是**指错方向**：
@@ -732,9 +737,9 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             return "已交给 Agent 处理，但它没有调用任何工具；本次用本地兜底回答"
         if not decision.use_model:
             return decision.reason
-        if used_remote:
+        if model_generated:
             return decision.reason
-        return f"{decision.reason}；本次用**本地兜底**整理原文，未调用远端模型"
+        return f"{decision.reason}；本次用**本地兜底**整理原文，未调用模型"
 
     def _to_source(self, number: int, row: tuple[Any, Any, float]) -> Source:
         """检索结果 → 领域层的 `Source`。

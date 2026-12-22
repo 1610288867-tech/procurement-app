@@ -72,16 +72,23 @@ class SupplierPerformanceRepository:
         ]
 
     async def quantities(self, supplier_id: uuid.UUID) -> tuple[int, int]:
-        """(验收合格数量合计, 下单数量合计)。
+        """(验收合格数量合计, 已收货订单的下单数量合计)。
 
-        两个合计都按"这家的全部订单"取，分母相同 —— 否则一张单没收货就会
-        把合格率整体拉低，而那反映的是"还没到货"，不是"货不合格"。
+        分子分母取**同一个集合**（已收货的订单）—— 否则一张还没到货的单子
+        就会把合格率整体拉低，而那反映的是"还没到货"，不是"货不合格"。
+        旧实现分母按全部订单取（含未收货），与本注释承诺的口径正好相反；
+        未收货订单的交付情况由 `orders_of` 的超期未收货计数单独呈现。
         """
         ordered_stmt = (
             select(func.coalesce(func.sum(PurchaseOrderLineRecord.quantity), 0))
             .join(
                 PurchaseOrderRecord,
                 PurchaseOrderRecord.id == PurchaseOrderLineRecord.order_id,
+            )
+            # 分母只算已收货订单：与分子（验收数量必然来自收货单）同一集合
+            .join(
+                GoodsReceiptRecord,
+                GoodsReceiptRecord.order_id == PurchaseOrderRecord.id,
             )
             .where(PurchaseOrderRecord.supplier_id == supplier_id)
         )

@@ -682,6 +682,9 @@ class SettingsLlamaCppChat:
         ).model_name
         self.supports_tools = True
         self.execution_location = "local"
+        # 本机推理但确实是模型生成 —— `used_model` 的判据看这个标志，
+        # 不看 execution_location（那是"要不要套熔断"的维度）。
+        self.is_extractive = False
 
     async def _model(self) -> LlamaCppChat:
         if self._inner is None:

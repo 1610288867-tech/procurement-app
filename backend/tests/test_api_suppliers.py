@@ -19,8 +19,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.database import SessionFactory
+from app.domain.permissions import (
+    ROLE_FINANCE,
+    ROLE_PROCUREMENT,
+    ROLE_REQUESTER,
+)
 from app.infrastructure.records.catalog import SupplierRecord
 from app.main import app
+from tests.conftest import login_as
 
 pytestmark = pytest.mark.integration
 
@@ -226,5 +232,50 @@ async def test_supplier_without_expiry_stays_selectable(client: AsyncClient) -> 
 
         public = (await client.get("/api/v1/suppliers")).json()
         assert any(item["code"] == code for item in public), "没填有效期的应当长期可选"
+    finally:
+        await _purge([code])
+
+
+async def test_full_list_is_for_procurement_and_finance_not_requester(
+    admin_client: AsyncClient, user_factory
+) -> None:
+    """`/api/v1/suppliers/all`：采购 / 财务可读**全量**（含停用），申请人 403。
+
+    供应商绩效页放行采购/财务/管理员，但它的下拉曾误用 `/api/v1/admin/suppliers`
+    （仅管理员）—— 采购/财务打开整页 403（A 组 12-20 引入的回归）。
+    这条全量端点就是给同一批角色的；申请人不在其列 —— 绩效里有同行报价
+    与中标价的差额，口径与绩效端点一致。
+    """
+    code = _code("TSUP-ALL")
+
+    async def _client(roles: list[str]):
+        account = await user_factory(roles=roles, department_id=None)
+        c = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+        await login_as(c, account)
+        return c
+
+    try:
+        created = await admin_client.post(
+            "/api/v1/admin/suppliers", json={"name": "全量清单供应商", "code": code}
+        )
+        assert created.status_code == 201
+        await admin_client.post(
+            f"/api/v1/admin/suppliers/{created.json()['id']}/disable",
+            json={"reason": "全量清单测试"},
+        )
+
+        procurement = await _client([ROLE_PROCUREMENT])
+        finance = await _client([ROLE_FINANCE])
+        requester = await _client([ROLE_REQUESTER])
+
+        listed = (await procurement.get("/api/v1/suppliers/all")).json()
+        assert any(item["code"] == code for item in listed), (
+            "采购要能看到停用供应商（停用供应商的历史绩效要回看）"
+        )
+        finance_response = await finance.get("/api/v1/suppliers/all")
+        assert finance_response.status_code == 200, finance_response.text
+
+        denied = await requester.get("/api/v1/suppliers/all")
+        assert denied.status_code == 403, denied.text
     finally:
         await _purge([code])

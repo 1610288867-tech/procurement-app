@@ -59,6 +59,8 @@ class AttachmentOut(BaseModel):
     sha256: str
     uploaded_by: uuid.UUID
     created_at: datetime
+    #: 管理员列表（含已删的只读入口）才非空；普通用户的列表只含有效附件。
+    deleted_at: datetime | None = None
 
     @classmethod
     def of(cls, view: AttachmentView) -> AttachmentOut:
@@ -72,6 +74,7 @@ class AttachmentOut(BaseModel):
             sha256=view.sha256,
             uploaded_by=view.uploaded_by,
             created_at=view.created_at,
+            deleted_at=getattr(view, "deleted_at", None),
         )
 
 

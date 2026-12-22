@@ -54,6 +54,9 @@ REQUEST_STATUSES = frozenset(
         "INVOICED",
         "PAID",
         "CLOSED",
+        # 口径⑤（2026-12-21）：终止终态（`RequestStatus.TERMINATED` 有真实入口
+        # `confirm_termination`）—— 词表契约跟着数据库 CHECK 与枚举一起扩。
+        "TERMINATED",
     }
 )
 ORDER_STATUSES = frozenset({"ORDERED", "RECEIVED"})

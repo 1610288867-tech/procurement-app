@@ -273,65 +273,70 @@ export function offUploadProgress(token: string, listener: ProgressListener): vo
 
 /** 用 XHR 发一次 multipart 上传，并沿途上报进度。
  *
- * 为什么不复用 `request()`：那条路上的 401 → 续期 → 重放是围绕 `fetch` 写的，
- * 而这里**必须**用 XHR。两套各管一段，边界写在这里：本函数只负责
- * "把字节发出去 + 报进度 + 把响应/错误转成统一形状"，**不含续期**。
- * 上传接口要求登录，令牌过期时会拿到 401 —— 这是可接受的：
- * 用户重试一次即可（相比"为上传单独实现一套续期"，这个取舍更简单也更不容易错）。
+ * 为什么不复用 `request()`：那条路是围绕 `fetch` 写的，而进度上报**必须**用 XHR。
+ * 但 401 → 静默续期 → 重放这条横向语义与 `request()` **同口径**（2026-12-21 补齐）：
+ * 收到 401 先续期，成功后用**同一份 FormData** 重发一次（multipart 可重读；
+ * XHR 不能复用实例，所以 attempt() 每次新建），仍 401 才跳登录。
+ * 上一版"不含续期，用户重试一次即可"的取舍其实做不到 —— 重试走的还是
+ * 同一条不续期的路径，带的还是过期 Cookie，照样 401。
  */
 function uploadWithProgress(
   path: string,
   body: FormData,
   token: string,
 ): Promise<Attachment> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${BASE}${path}`);
-    xhr.withCredentials = true; // 同源也会带 Cookie，写出来是为了 M10 前后端分源
-    // ⚠️ **绝对不要 `setRequestHeader("Content-Type", …)`**：multipart 的
-    // Content-Type 里必须带 boundary，浏览器自己会填。手写（哪怕写空串）
-    // 都会让后端解析失败 → 422 "file: Field required"。实测踩过，与 `send()` 里那条同源。
+  /** 发一次 XHR，返回状态与解析好的响应体。网络中断/用户取消仍然 reject。 */
+  const attempt = () =>
+    new Promise<{ status: number; parsed: unknown }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${BASE}${path}`);
+      xhr.withCredentials = true; // 同源也会带 Cookie，写出来是为了 M10 前后端分源
+      // ⚠️ **绝对不要 `setRequestHeader("Content-Type", …)`**：multipart 的
+      // Content-Type 里必须带 boundary，浏览器自己会填。手写（哪怕写空串）
+      // 都会让后端解析失败 → 422 "file: Field required"。实测踩过，与 `send()` 里那条同源。
 
-    xhr.upload.addEventListener("progress", (event) => {
-      if (!event.lengthComputable) return;
-      // 到 100% 只是"字节发出去了"，响应还没回来 —— 界面上的措辞要区分这两段，
-      // 所以这里报的是**上传**进度，收尾由调用方的 pending 状态表达。
-      notifyProgress(token, Math.round((event.loaded / event.total) * 100));
-    });
+      xhr.upload.addEventListener("progress", (event) => {
+        if (!event.lengthComputable) return;
+        // 到 100% 只是"字节发出去了"，响应还没回来 —— 界面上的措辞要区分这两段，
+        // 所以这里报的是**上传**进度，收尾由调用方的 pending 状态表达。
+        notifyProgress(token, Math.round((event.loaded / event.total) * 100));
+      });
 
-    xhr.addEventListener("load", () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
+      xhr.addEventListener("load", () => {
+        let parsed: unknown;
         try {
-          resolve(JSON.parse(xhr.responseText) as Attachment);
+          parsed = JSON.parse(xhr.responseText);
         } catch {
-          reject(new ApiError("上传成功但响应无法解析", xhr.status));
+          parsed = {};
         }
-        return;
-      }
-      const body = (() => {
-        try {
-          return JSON.parse(xhr.responseText) as ApiErrorBody;
-        } catch {
-          return {} as ApiErrorBody;
-        }
-      })();
-      reject(
-        new ApiError(
-          body.error?.message ?? `上传失败：${xhr.status}`,
-          xhr.status,
-          body.error?.code,
-          body.error?.request_id,
-        ),
+        resolve({ status: xhr.status, parsed });
+      });
+
+      xhr.addEventListener("error", () =>
+        reject(new ApiError("上传失败：网络中断（后端可能没启动）", 0)),
       );
+      xhr.addEventListener("abort", () => reject(new ApiError("上传已取消", 0)));
+
+      xhr.send(body);
     });
 
-    xhr.addEventListener("error", () =>
-      reject(new ApiError("上传失败：网络中断（后端可能没启动）", 0)),
+  return (async () => {
+    let { status, parsed } = await attempt();
+    if (status === 401 && (await refreshAccessToken())) {
+      ({ status, parsed } = await attempt());
+    }
+    if (status >= 200 && status < 300) {
+      return parsed as Attachment;
+    }
+    const errorBody = (parsed ?? {}) as ApiErrorBody;
+    if (status === 401) handleSessionExpired();
+    throw new ApiError(
+      errorBody.error?.message ?? `上传失败：${status}`,
+      status,
+      errorBody.error?.code,
+      errorBody.error?.request_id,
     );
-    xhr.addEventListener("abort", () => reject(new ApiError("上传已取消", 0)));
-
-    xhr.send(body);
-  });
+  })();
 }
 
 // ------------------------------------------------------------------ 类型
@@ -436,7 +441,7 @@ export type Budget = BudgetOut;
  *  名字由后端带出来：财务没有"列出全部部门 / 品类"的权限（那是管理员接口）。 */
 export type BudgetBoardRow = BudgetBoardOut;
 
-/** 采购申请状态（M5 四个，M6 加两个，M10 履约链六个 —— 到这里状态机闭环）。
+/** 采购申请状态（M5 四个，M6 加两个，M10 履约链六个；口径⑤于 2026-12-21 加 TERMINATED 终态）。
  *
  * 每加一个状态都要同步 `components/ui.tsx` 的徽章与 `RequestTimeline.tsx` 的
  * 时间线文案 —— 三处不一致时，同一个状态会显示成两个词。
@@ -458,7 +463,8 @@ export type RequestStatus =
   | "RECEIVED"
   | "INVOICED"
   | "PAID"
-  | "CLOSED";
+  | "CLOSED"
+  | "TERMINATED";
 
 export type RequestUrgency = "NORMAL" | "URGENT";
 
@@ -633,6 +639,8 @@ export const api = {
 
   // 公开只读
   listSuppliers: () => request<Supplier[]>("/api/v1/suppliers"),
+  // 全量清单（含停用/资质过期）：采购 / 财务 / 管理员 —— 供应商绩效页的下拉数据源
+  listAllSuppliers: () => request<Supplier[]>("/api/v1/suppliers/all"),
   listDepartments: () => request<Department[]>("/api/v1/departments"),
   listCategories: () => request<Category[]>("/api/v1/categories"),
 
@@ -760,6 +768,19 @@ export const api = {
   discardRequest: (id: string, version: number) =>
     request<PurchaseRequest>(`/api/v1/requests/${id}/discard`, {
       method: "POST",
+      body: JSON.stringify({ version }),
+    }),
+  /** 终止两步（口径⑤，2026-12-21）：采购发起（不改状态）、财务确认（关单+释放预留）。 */
+  requestTermination: (id: string, reason: string, idempotencyKey: string) =>
+    request<PurchaseRequest>(`/api/v1/requests/${id}/termination`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ reason }),
+    }),
+  confirmTermination: (id: string, version: number, idempotencyKey: string) =>
+    request<PurchaseRequest>(`/api/v1/requests/${id}/termination/confirm`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify({ version }),
     }),
   submissionPreview: (id: string) =>

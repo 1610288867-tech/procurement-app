@@ -75,6 +75,7 @@ const REQUEST_STATUS_LABELS: Record<string, string> = {
   INVOICED: "已收票",
   PAID: "已付款",
   CLOSED: "已归档",
+  TERMINATED: "已终止",
 };
 
 function roleLabel(value: string): string {

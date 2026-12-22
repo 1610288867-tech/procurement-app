@@ -93,7 +93,9 @@ export default function AdminSuppliers() {
       {
         name: name.trim(),
         code: code.trim(),
-        qualification_expires_at: expiry ? `${expiry}T00:00:00+08:00` : null,
+        // 「资质有效期至 12-31」含 12-31 全天：按当天结束时刻发。
+        // 旧写法是 +08:00 零点，资质的最后一天 0 点起就算"已过期"。
+        qualification_expires_at: expiry ? `${expiry}T23:59:59+08:00` : null,
       },
       {
         onSuccess: () => {

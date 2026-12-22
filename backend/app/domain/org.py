@@ -54,3 +54,24 @@ def parent_map(
 ) -> dict[uuid.UUID, uuid.UUID | None]:
     """把 `(id, parent_id)` 序列变成映射。给 `descendant_ids` 用。"""
     return {dept_id: parent_id for dept_id, parent_id in rows}
+
+
+def ancestor_ids(
+    department_id: uuid.UUID,
+    parents: Mapping[uuid.UUID, uuid.UUID | None],
+) -> set[uuid.UUID]:
+    """收集 `department_id` 的全部祖先部门（**不含自己**）。
+
+    与 `descendant_ids` 同构的反向展开：审批链为部门级角色挑候选人时，
+    范围是「申请人所在部门及其上级」—— 与办事侧的判据（申请部门落在
+    审批人部门子树内）互为逆否，两边才严格一致。
+    成环时靠 `MAX_DEPTH` 停住，与 `descendant_ids` 同一策略。
+    """
+    found: set[uuid.UUID] = set()
+    cursor: uuid.UUID | None = department_id
+    for _ in range(MAX_DEPTH):
+        cursor = parents.get(cursor)  # type: ignore[arg-type]
+        if cursor is None or cursor in found or cursor == department_id:
+            break  # 没有上级，或成环（转回自己/已访问过）
+        found.add(cursor)
+    return found

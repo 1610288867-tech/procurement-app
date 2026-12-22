@@ -565,6 +565,7 @@ const REQUEST_STATUS_STYLE: Record<string, { label: string; className: string }>
   REJECTED: { label: "已驳回", className: "bg-danger-bg text-danger" },
   WITHDRAWN: { label: "已撤回", className: "bg-section text-faint" },
   DISCARDED: { label: "已丢弃", className: "bg-section text-faint" },
+  TERMINATED: { label: "已终止", className: "bg-section text-faint" },
 };
 
 export function RequestStatusBadge({ status }: { status: string }) {

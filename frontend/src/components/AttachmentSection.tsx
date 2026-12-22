@@ -49,6 +49,7 @@ import {
   useUploadAttachment,
 } from "../api/hooks/useAttachments";
 import { api } from "../api/client";
+import { useMe } from "../api/hooks/useAuth";
 import { formatDateTime } from "../lib/datetime";
 import { useConfirm, useToast } from "./Feedback";
 import { Button, ErrorNote, Loading, Select } from "./ui";
@@ -115,6 +116,10 @@ export function AttachmentSection({
   const remove = useDeleteAttachment(requestId);
   const confirm = useConfirm();
   const toast = useToast();
+  // 口径②：只有**上传者本人**能删 —— 按钮对非上传者直接隐藏，
+  // 不让人点出一次注定 403 的请求（每次都会写一条"越权"留痕）。
+  const me = useMe();
+  const currentUserId = me.data?.id;
 
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [kind, setKind] = useState<AttachmentKind>("QUOTATION");
@@ -303,7 +308,7 @@ export function AttachmentSection({
               >
                 {downloading === row.id ? "下载中…" : "下载"}
               </button>
-              {canUpload && (
+              {canUpload && currentUserId === row.uploaded_by && (
                 <button
                   type="button"
                   className="text-xs text-danger underline underline-offset-2 disabled:opacity-50"

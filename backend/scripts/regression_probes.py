@@ -805,7 +805,8 @@ def main() -> int:
         #
         #   ① `used_model` 说谎。Agent 的 `decision.use_model` 是 False（检索没依据），
         #      而它**确实调用了模型**（去查业务数据）。
-        #      `_used_remote` 原本只判 `isinstance(chat, LocalExtractiveChat)` ——
+        #      `_model_generated`（曾用名 `_used_remote`）原本只判
+        #      `isinstance(chat, LocalExtractiveChat)` ——
         #      那只覆盖 `stream()`，而 Agent 走的是 `stream_turn()`。
         #      于是库里把一个花了几秒模型时间的回答记成"未调用模型"。
         #      **这是一条验收项字段，不能给它错的值。**
@@ -849,12 +850,32 @@ def main() -> int:
 
         coordinator = KnowledgeCoordinator.__new__(KnowledgeCoordinator)
         coordinator._chat = _StubChat()  # type: ignore[assignment]
-        agent_used = coordinator._used_remote(_StubDecision(), agent_used=True)
-        no_agent = coordinator._used_remote(_StubDecision(), agent_used=False)
+        agent_used = coordinator._model_generated(_StubDecision(), agent_used=True)
+        no_agent = coordinator._model_generated(_StubDecision(), agent_used=False)
         check(
             agent_used is True and no_agent is False,
             "接缝⑦：Agent 走 `stream_turn` 也算『调用了模型』（used_model 不能说谎）",
             f"agent_used→{agent_used}  无 Agent→{no_agent}",
+        )
+        # 本机推理的**真模型**（llama.cpp：execution_location="local"、is_extractive=False）
+        # 直答时必须算"调用了模型"—— 判据看 is_extractive，不看执行位置
+        # （曾因判据写成 `execution_location != "local"` 而恒记"未调用模型"）。
+        class _StubLocalModelChat:
+            supports_tools = True
+            name = "probe-stub-local"
+            execution_location = "local"
+            is_extractive = False
+
+        coordinator._chat = _StubLocalModelChat()  # type: ignore[assignment]
+
+        class _StubModelDecision:
+            use_model = True
+
+        local_model = coordinator._model_generated(_StubModelDecision(), agent_used=False)
+        check(
+            local_model is True,
+            "接缝⑦：本机推理的真模型直答也算『调用了模型』（判据看 is_extractive）",
+            f"local_model→{local_model}",
         )
         # 分流判据必须**只有一处**（`ask` 与 `ask_stream` 调同一个方法）。
         # 这里断言"没注入工具依赖时不走 Agent"—— 任何一条输入被漏掉，

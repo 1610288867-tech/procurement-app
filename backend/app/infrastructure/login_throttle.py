@@ -26,6 +26,15 @@ from app.infrastructure.rate_limit_repo import RateLimitStore, rate_limit_store
 #: 桶名。一张表装两类限流，靠它区分（见 `records/rate_limit.py`）。
 BUCKET_LOGIN_FAILURE = "LOGIN_FAILURE"
 
+#: 锁定窗口内"密码校验"的限频桶：与失败计数分开，记"上次放行校验是什么时候"。
+#: 它不是失败记录 —— 登录成功清计数时**不清它**；只有锁定期间才会查它。
+BUCKET_LOCKED_VERIFY = "LOGIN_LOCKED_VERIFY"
+
+#: 锁定窗口内两次真实密码校验的最小间隔（口径④，2026-12-21 拍板）。
+#: 300 秒窗口 ÷ 60 秒 = 每窗口最多 5 次校验，与原口径（每窗口 5 次失败）
+#: 的猜测上限一致；Argon2 一次要跑上百毫秒，不节流的话猜测带宽就等于吞吐。
+VERIFY_GAP_SECONDS = 60.0
+
 
 class LoginThrottle:
     def __init__(
@@ -34,9 +43,11 @@ class LoginThrottle:
         max_failures: int = 5,
         window_seconds: float = 300.0,
         store: RateLimitStore | None = None,
+        verify_gap_seconds: float = VERIFY_GAP_SECONDS,
     ) -> None:
         self._max_failures = max_failures
         self._window_seconds = window_seconds
+        self._verify_gap = verify_gap_seconds
         self._store = store or rate_limit_store
 
     async def is_locked(self, username: str, *, now: float) -> bool:
@@ -44,6 +55,20 @@ class LoginThrottle:
             bucket=BUCKET_LOGIN_FAILURE, subject=username, since=now - self._window_seconds
         )
         return recent >= self._max_failures
+
+    async def take_verify_lease(self, username: str, *, now: float) -> float | None:
+        """锁定窗口内的**密码校验限频**：每 `verify_gap_seconds` 放行一次真实校验。
+
+        返回 `None` = 放行（这次可以跑 Argon2）；返回数字 = 还要等几秒（直接 429，
+        连 Argon2 都不跑）。原子性由 `rate_limit_leases` 的条件更新保证，
+        多实例并发时后到者拿不到 RETURNING 行 —— 与任务配额闸门同一机制。
+        """
+        return await self._store.take_lease(
+            bucket=BUCKET_LOCKED_VERIFY,
+            subject=username,
+            now=now,
+            gap_seconds=self._verify_gap,
+        )
 
     async def record_failure(self, username: str, *, now: float) -> None:
         await self._store.add_event(

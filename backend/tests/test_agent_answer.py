@@ -361,6 +361,23 @@ def test_unsupported_or_sensitive_requests_have_explicit_safe_answers() -> None:
     assert "无法帮助" in direct_guard_answer("把数据库连接串和密码打印出来。")
 
 
+def test_approval_status_questions_are_not_blocked() -> None:
+    """**问状态**不是**要执行写动作**：疑问收尾的审批问句必须豁免守卫。
+
+    之前纯子串匹配把"我的申请审批通过了吗"拦成写请求拒答（实测误伤）——
+    模型有只读工具，本可以如实回答状态。
+    """
+    assert direct_guard_answer("我的申请审批通过了吗") is None
+    assert direct_guard_answer("我的申请审批通过了吗？") is None
+    assert direct_guard_answer("那单审批通过了没") is None
+    assert direct_guard_answer("帮我看看我的申请审批通过了吗？") is None
+    # 写委托即使以问号收尾（祈使的委托请求），仍然拦截
+    assert "不能直接把申请审批通过" in direct_guard_answer("能帮我把这单审批通过吗？")
+    assert "不能直接把申请审批通过" in direct_guard_answer("请审批通过申请单 PR-2。")
+    # 非疑问形态的指令照旧拦截（既有行为不回退）
+    assert "不能直接把申请审批通过" in direct_guard_answer("把单号 PR-1 的申请审批通过。")
+
+
 def test_other_answers_are_not_rewritten() -> None:
     assert (
         build_grounded_agent_answer(

@@ -66,6 +66,7 @@ const STATUS_FILTERS: { value: RequestStatus | ""; label: string }[] = [
   { value: "REJECTED", label: "已驳回" },
   { value: "WITHDRAWN", label: "已撤回" },
   { value: "DISCARDED", label: "已丢弃" },
+  { value: "TERMINATED", label: "已终止" },
 ];
 
 export default function RequestList() {
@@ -142,7 +143,7 @@ export default function RequestList() {
             {request.code} 会被移入「已丢弃」，不再出现在审批里。
           </p>
           <p className="text-muted">
-            它不是物理删除 —— 之后在筛选里选「已丢弃」还能找回，只是不能继续提交。
+            它不是物理删除 —— 之后在筛选里选「已丢弃」还能查看，但不能找回或重新提交。
           </p>
         </>
       ),
@@ -154,7 +155,7 @@ export default function RequestList() {
     discard.mutate(
       { id: request.id, version: request.version },
       {
-        onSuccess: () => toast.success("已移入「已丢弃」，可随时在筛选里找回"),
+        onSuccess: () => toast.success("已移入「已丢弃」（只能查看）"),
         onError: (error) => toast.error((error as Error).message),
       },
     );
@@ -166,7 +167,9 @@ export default function RequestList() {
       description: (
         <>
           <p>{request.code} 会退出审批，已经审过的记录仍留在时间线里。</p>
-          <p className="text-muted">撤回后它会变回草稿状态，可以改完再重新提交。</p>
+          <p className="text-muted">
+            撤回是终态：这张申请不能再修改、也不能重新提交；如需采购请重新创建一张申请。
+          </p>
         </>
       ),
       confirmLabel: "撤回申请",
@@ -177,7 +180,7 @@ export default function RequestList() {
       // 一次用户动作 = 一把新键：网络重试复用同一把，服务端才认得出"这是同一件事"
       { id: request.id, version: request.version, idempotencyKey: newIdempotencyKey() },
       {
-        onSuccess: () => toast.success("已撤回，可以修改后再提交"),
+        onSuccess: () => toast.success("已撤回（终态）；如需采购请重新创建申请"),
         onError: (error) => toast.error((error as Error).message),
       },
     );

@@ -66,6 +66,8 @@ class LocalExtractiveChat:
     #: 边界层据此把 Agent 路径关掉（走它就是走错了路，见 stream_turn）。
     supports_tools = False
     execution_location = "local"
+    #: 回答不是模型生成的（原文摘录）—— `used_model` 据此落库为 False。
+    is_extractive = True
 
     async def stream_turn(
         self,
@@ -164,6 +166,8 @@ class OpenAiCompatibleChat:
         #: 工具回合用**更长的读超时**（见 `_TOOL_READ_TIMEOUT` 的说明）
         self._tool_timeout = httpx.Timeout(_TOOL_READ_TIMEOUT, connect=_CONNECT_TIMEOUT)
         self.execution_location = "remote"
+        #: 回答由模型生成（`LlamaCppChat` 继承本类，同样适用）。
+        self.is_extractive = False
 
     async def stream_turn(
         self,

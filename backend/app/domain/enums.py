@@ -60,6 +60,7 @@ STATUS_RECEIVED = "RECEIVED"  # 已收货，等待发票（M10 / 8.2）
 STATUS_INVOICED = "INVOICED"  # 已收到发票，等待付款（M10 / 8.3）
 STATUS_PAID = "PAID"  # 已付款，等待归档（M10 / 8.4）
 STATUS_CLOSED = "CLOSED"  # 已归档（终态）
+STATUS_TERMINATED = "TERMINATED"  # 已终止（终态；口径⑤，2026-12-21 拍板）
 
 
 class RequestStatus(StrEnum):
@@ -82,7 +83,9 @@ class RequestStatus(StrEnum):
     INVOICED = STATUS_INVOICED
     PAID = STATUS_PAID
     CLOSED = STATUS_CLOSED
-    # ⚠️ 到此为止是**全部** 12 个状态里的 11 个正常态。
+    TERMINATED = STATUS_TERMINATED  # 口径⑤：SOURCING / AWARDED 可终止并释放预留
+    # ⚠️ 到此为止是全部正常态（TERMINATED 由口径⑤在 2026-12-21 加入，
+    # 有真实入口：采购发起 + 财务确认）。
     # `PARTIALLY_RECEIVED` **永远不该加**：第一版只做整单收货，
     # 留一个走不到的状态会让"合法/非法转移"那批测试失去意义
     # （`domain/state_machine.py` 的文件头写了这条纪律）。

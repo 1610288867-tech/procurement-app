@@ -10,6 +10,7 @@ import json
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 from app.application.coordinators.purchase_core import (
@@ -30,6 +31,8 @@ from app.domain.budget_policy import (
     available_fen,
 )
 from app.domain.enums import RequestStatus
+from app.domain.events import requester_visible_event
+from app.domain.permissions import sees_commercial_details
 from app.domain.purchase import (
     PATCHABLE_FIELDS,
     PurchaseError,
@@ -185,7 +188,7 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         if record is None:
             raise NotFoundError(f"采购申请不存在：{request_id}")
         items = await self._requests.list_items(request_id)
-        timeline = await self._events.list_for_request(request_id)
+        timeline = self._timeline_for(roles, await self._events.list_for_request(request_id))
         return record, items, timeline
 
     async def get_request_detail_by_code(
@@ -211,8 +214,48 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         if record is None:
             raise NotFoundError(f"采购申请不存在，或你没有权限查看：{code}")
         items = await self._requests.list_items(record.id)
-        timeline = await self._events.list_for_request(record.id)
+        timeline = self._timeline_for(roles, await self._events.list_for_request(record.id))
         return record, items, timeline
+
+    @staticmethod
+    def _timeline_for(
+        roles: Sequence[str], timeline: Sequence[RequestEventView]
+    ) -> Sequence[RequestEventView]:
+        """按**申请人的信息口径**过滤时间线（口径①，同源唯一实现）。
+
+        商业角色（采购/财务/GM/管理员）原样返回；其余角色走
+        `events.requester_visible_event`：各家报价整条剔除、定标事件裁掉
+        理由与各家报价。申请详情、独立 timeline 端点与 Agent 工具
+        （`get_purchase_request*`）都经 `get_request_detail*` 走到这里 ——
+        一处收口，旁路不存在。
+        """
+        if sees_commercial_details(roles):
+            return timeline
+        filtered: list[RequestEventView] = []
+        for event in timeline:
+            keep, payload = requester_visible_event(
+                event.event_type, dict(event.payload or {})
+            )
+            if not keep:
+                continue
+            if payload != event.payload:
+                # 只裁了字段的重建一份只读视图（**不改 ORM 对象**：
+                # payload 是 JSON 列，改它会被当成脏数据写回库）
+                filtered.append(
+                    SimpleNamespace(
+                        id=event.id,
+                        request_id=event.request_id,
+                        event_type=event.event_type,
+                        from_status=event.from_status,
+                        to_status=event.to_status,
+                        actor_id=event.actor_id,
+                        created_at=event.created_at,
+                        payload=payload,
+                    )
+                )
+            else:
+                filtered.append(event)
+        return filtered
 
     async def patch_draft(
         self,

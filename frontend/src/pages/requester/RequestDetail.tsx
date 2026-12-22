@@ -27,9 +27,11 @@ import { useCategories } from "../../api/hooks/useCatalog";
 import { useMe } from "../../api/hooks/useAuth";
 import { useRequestDetail } from "../../api/hooks/useRequests";
 import {
+  useConfirmTermination,
   useDiscardRequest,
   usePatchRequest,
   useReplaceItems,
+  useRequestTermination,
   useSubmitRequest,
   useWithdrawRequest,
 } from "../../api/hooks/useRequests";
@@ -125,12 +127,16 @@ export default function RequestDetail() {
   const submit = useSubmitRequest();
   const withdraw = useWithdrawRequest();
   const discard = useDiscardRequest();
+  const termination = useRequestTermination();
+  const confirmTermination = useConfirmTermination();
 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
   const [neededOn, setNeededOn] = useState("");
   const [lines, setLines] = useState<LineRow[]>([]);
+  const [showTermination, setShowTermination] = useState(false);
+  const [terminationReason, setTerminationReason] = useState("");
   // 幂等键**不能整页复用**：保存修改会把 version +1，同一个键再提交就是
   // "同键不同载荷"（409），这张单子从此提交不了。保存成功与提交成功之后都换一把新的。
   const [submitKey, setSubmitKey] = useState(() => newIdempotencyKey());
@@ -170,6 +176,12 @@ export default function RequestDetail() {
   async function saveEdits() {
     if (!request) return;
     setLocalError(null);
+    // 空标题在**发请求之前**就拦下：明细校验通过而标题为空时，
+    // 旧顺序会先落一次主单再在明细上失败，留下"题面已改、明细没改"的半截草稿。
+    if (!title.trim()) {
+      setLocalError("标题不能为空");
+      return;
+    }
 
     let items: ItemInput[];
     try {
@@ -195,19 +207,30 @@ export default function RequestDetail() {
       return;
     }
 
+    // **先存明细、再存题面**（2026-12-21 修正）：带行号的 422（明细校验）
+    // 只在明细请求里出现 —— 明细先行时，校验失败发生在任何写入之前，
+    // 不会留下半截草稿；反过来（先题面）失败就必然是"改了一半"。
+    // 两次请求仍是独立的 HTTP（根治要等后端合并接口，冻结后做），
+    // 所以第二步失败时的文案必须说清"明细已保存、题面未保存"。
+    let patchedVersion: number;
     try {
-      const patched = await patch.mutateAsync({
+      const replaced = await replaceItems.mutateAsync({
         id: request.id,
         version: request.version,
+        items,
+      });
+      patchedVersion = replaced.version;
+    } catch {
+      // 明细失败：什么都没写进去，错误原文已由 ErrorNote 展示
+      return;
+    }
+    try {
+      await patch.mutateAsync({
+        id: request.id,
+        version: patchedVersion,
         title: title.trim(),
         reason: reason.trim() || null,
         needed_on: neededOn || null,
-      });
-      // 明细整批覆盖：金额与明细在同一个事务里更新，题面不会和明细对不上
-      await replaceItems.mutateAsync({
-        id: request.id,
-        version: patched.version,
-        items,
       });
       setEditing(false);
       setSubmitKey(newIdempotencyKey());
@@ -215,7 +238,7 @@ export default function RequestDetail() {
       setShowPreview(false);
       toast.success("修改已保存");
     } catch {
-      // 错误已经落在 mutation.error 里，由 ErrorNote 原样展示（含后端 409/422 原文）
+      setLocalError("明细已保存，但题面（标题/备注/需求日期）未保存 —— 请再点一次保存");
     }
   }
 
@@ -241,7 +264,9 @@ export default function RequestDetail() {
       description: (
         <>
           <p>{request.code} 会退出审批，已经审过的记录仍留在时间线里。</p>
-          <p className="text-muted">撤回后可以修改，再重新提交。</p>
+          <p className="text-muted">
+            撤回是终态：这张申请不能再修改、也不能重新提交；如需采购请重新创建一张申请。
+          </p>
         </>
       ),
       confirmLabel: "撤回申请",
@@ -251,7 +276,7 @@ export default function RequestDetail() {
     withdraw.mutate(
       { id: request.id, version: request.version, idempotencyKey: newIdempotencyKey() },
       {
-        onSuccess: () => toast.success("已撤回，可以修改后再提交"),
+        onSuccess: () => toast.success("已撤回（终态）；如需采购请重新创建申请"),
         onError: (error) => toast.error((error as Error).message),
       },
     );
@@ -264,7 +289,9 @@ export default function RequestDetail() {
       description: (
         <>
           <p>{request.code} 会被移入「已丢弃」，不再出现在审批里。</p>
-          <p className="text-muted">它不是物理删除 —— 之后在筛选里选「已丢弃」还能找回。</p>
+          <p className="text-muted">
+            它不是物理删除 —— 之后在筛选里选「已丢弃」还能查看，但不能找回或重新提交。
+          </p>
         </>
       ),
       confirmLabel: "丢弃这张申请",
@@ -279,6 +306,67 @@ export default function RequestDetail() {
           toast.success("已移入「已丢弃」");
           navigate("/requests");
         },
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
+  }
+
+  /** 终止两步（口径⑤）：发起不改状态、只挂终止意愿；财务确认才关单并释放预留。 */
+  async function onRequestTermination() {
+    if (!request) return;
+    const trimmed = terminationReason.trim();
+    if (!trimmed) {
+      setLocalError("发起终止必须写明理由");
+      return;
+    }
+    const ok = await confirm({
+      title: "发起终止这张申请？",
+      description: (
+        <>
+          <p>{request.code} 会被挂起一笔待财务确认的终止记录。</p>
+          <p className="text-muted">
+            发起不改变状态：财务确认后才正式终止并释放预算预留。
+          </p>
+        </>
+      ),
+      confirmLabel: "发起终止",
+    });
+    if (!ok) return;
+
+    termination.mutate(
+      { id: request.id, reason: trimmed, idempotencyKey: newIdempotencyKey() },
+      {
+        onSuccess: () => {
+          setShowTermination(false);
+          setTerminationReason("");
+          toast.success("已发起终止，等待财务确认");
+        },
+        onError: (error) => toast.error((error as Error).message),
+      },
+    );
+  }
+
+  async function onConfirmTermination() {
+    if (!request) return;
+    const ok = await confirm({
+      title: "确认终止这张申请？",
+      description: (
+        <>
+          <p>{request.code} 会推进到「已终止」（终态），预算预留同时释放。</p>
+          <p className="text-muted">
+            这一步不可撤销：询价、定标、下单都不会再进行。
+          </p>
+        </>
+      ),
+      confirmLabel: "确认终止",
+      danger: true,
+    });
+    if (!ok) return;
+
+    confirmTermination.mutate(
+      { id: request.id, version: request.version, idempotencyKey: newIdempotencyKey() },
+      {
+        onSuccess: () => toast.success("已终止，预算预留已释放"),
         onError: (error) => toast.error((error as Error).message),
       },
     );
@@ -310,6 +398,22 @@ export default function RequestDetail() {
     ([key]) => key !== "expected_date",
   );
   const properties = (category?.form_schema as FormSchema | undefined)?.properties ?? {};
+
+  // ---- 终止（口径⑤）：入口由「角色 × 状态 × 是否已有挂起的发起」共同决定 ----
+  // 前端藏按钮只是别让人点了白点，真正的拦截在后端（require_roles + 状态机 + 事件守卫）。
+  const roles = me.data?.roles ?? [];
+  const terminable = request.status === "SOURCING" || request.status === "AWARDED";
+  const pendingTermination =
+    detail.data.timeline.some((event) => event.event_type === "REQUEST_TERMINATION_REQUESTED") &&
+    !detail.data.timeline.some((event) => event.event_type === "REQUEST_TERMINATED");
+  const canInitiateTermination =
+    terminable &&
+    !pendingTermination &&
+    (roles.includes("PROCUREMENT") || roles.includes("ADMIN"));
+  const canConfirmTermination =
+    terminable &&
+    pendingTermination &&
+    (roles.includes("FINANCE") || roles.includes("ADMIN"));
 
   return (
     <>
@@ -531,7 +635,13 @@ export default function RequestDetail() {
             )}
             <ErrorNote
               error={
-                patch.error ?? replaceItems.error ?? submit.error ?? withdraw.error ?? discard.error
+                patch.error ??
+                replaceItems.error ??
+                submit.error ??
+                withdraw.error ??
+                discard.error ??
+                termination.error ??
+                confirmTermination.error
               }
             />
           </Card>
@@ -754,6 +864,59 @@ export default function RequestDetail() {
                   >
                     {withdraw.isPending ? "撤回中…" : "撤回"}
                   </Button>
+                )}
+                {canInitiateTermination && !showTermination && (
+                  <Button variant="ghost" block onClick={() => setShowTermination(true)}>
+                    发起终止
+                  </Button>
+                )}
+                {canInitiateTermination && showTermination && (
+                  <div className="space-y-2">
+                    <Field label="终止理由">
+                      <textarea
+                        className="rounded-md border border-line-strong bg-white px-3 py-2 text-sm text-ink transition-colors placeholder:text-faint hover:border-faint focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        rows={2}
+                        value={terminationReason}
+                        onChange={(event) => setTerminationReason(event.target.value)}
+                        maxLength={2000}
+                        required
+                      />
+                    </Field>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        block
+                        disabled={termination.isPending || !terminationReason.trim()}
+                        onClick={() => void onRequestTermination()}
+                      >
+                        {termination.isPending ? "发起中…" : "发起终止"}
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => setShowTermination(false)}
+                        className="text-sm text-muted hover:underline"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {terminable && pendingTermination && !canConfirmTermination && (
+                  <p className="text-xs text-muted">已发起终止，等待财务确认。</p>
+                )}
+                {canConfirmTermination && (
+                  <Button
+                    variant="ghost"
+                    block
+                    disabled={confirmTermination.isPending}
+                    onClick={() => void onConfirmTermination()}
+                  >
+                    {confirmTermination.isPending ? "确认中…" : "确认终止并释放预留"}
+                  </Button>
+                )}
+                {request.status === "TERMINATED" && (
+                  <p className="text-xs text-muted">
+                    这张申请已终止（终态），预算预留已释放；如需采购请重新创建申请。
+                  </p>
                 )}
                 {(request.status === "WITHDRAWN" || request.status === "DISCARDED") && (
                   <p className="text-xs text-muted">这张申请已经结束，不能再改动。</p>

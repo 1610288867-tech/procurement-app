@@ -1,4 +1,4 @@
-"""采购申请用例（M5）：草稿、明细、提交、撤回、丢弃、时间线。
+"""采购申请用例（M5）：草稿、明细、提交、撤回、丢弃、终止、时间线。
 
 事务边界在这一层（仓库只 `flush()`），业务判断在 `domain/`。
 
@@ -25,7 +25,12 @@ from app.application.coordinators.purchase_requests import PurchaseRequestOpsMix
 if TYPE_CHECKING:  # 只在类型检查时导入，避免两个协调者互相 import 成环
     from app.application.coordinators.approval import ApprovalCoordinator
 
-from app.application.coordinators.purchase_core import SCOPE_WITHDRAW, _now
+from app.application.coordinators.purchase_core import (
+    SCOPE_TERMINATE_CONFIRM,
+    SCOPE_TERMINATE_REQUEST,
+    SCOPE_WITHDRAW,
+    _now,
+)
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import (
     AttachmentRepositoryPort,
@@ -208,6 +213,204 @@ class PurchaseCoordinator(AttachmentOpsMixin, PurchaseRequestOpsMixin):
         await self._uow.commit()
         return await self._reload(request_id, actor_id=actor_id, roles=roles,
                                   department_id=department_id)
+
+    # ------------------------------------------------------ 终止（口径⑤，2026-12-21）
+
+    async def request_termination(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+        reason: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """发起终止（第一步，采购）：在 SOURCING / AWARDED 的申请上挂起终止意愿。
+
+        **只写事件、不改状态**：终止是"采购发起 + 财务确认"的两步操作，
+        发起这一半不动主单 —— 状态还在 SOURCING / AWARDED，
+        比价、定标、下单入口由各自的现有状态闸继续把守；
+        真正关单的是财务确认那一步（`confirm_termination`）。
+
+        重复发起由事件存在性挡住（409）：没有"撤销发起"的操作，
+        挂起中的终止意愿只有财务确认这一个出口。
+        """
+        normalized = reason.strip()
+        if not normalized:
+            raise BusinessError(
+                "发起终止必须写明理由（进入审计时间线，供财务确认时参考）",
+                status_code=422,
+                code="TERMINATION_REASON_REQUIRED",
+            )
+
+        async def work() -> dict[str, Any]:
+            return await self._do_request_termination(
+                request_id=request_id,
+                actor_id=actor_id,
+                roles=roles,
+                department_id=department_id,
+                reason=normalized,
+            )
+
+        result = await self._idempotency.run_atomic(
+            actor_id=actor_id,
+            scope=SCOPE_TERMINATE_REQUEST,
+            key=idempotency_key,
+            payload={"request_id": str(request_id), "reason": normalized},
+            work=work,
+            dump=lambda value: value,
+        )
+        return result.value
+
+    async def _do_request_termination(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+        reason: str,
+    ) -> dict[str, Any]:
+        # 先锁主单行再判状态：与定标同一把锁，发起终止与并发定标不会交错。
+        # `lock_request` 自带可见范围过滤 —— 范围外返回 None，翻译成 404。
+        record = await self._requests.lock_request(
+            request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
+            actor_id=actor_id,
+        )
+        if record is None:
+            raise NotFoundError(f"采购申请不存在：{request_id}")
+        # 状态闸用状态机判定（唯一来源）：只有能走到 TERMINATED 的状态可以发起。
+        if not can_transition(record.status, RequestStatus.TERMINATED.value):
+            raise ConflictError(
+                f"当前状态是 {record.status}，不能发起终止"
+                "（只有询价中或已定标的申请可以终止）"
+            )
+        timeline = await self._events.list_for_request(request_id)
+        if any(
+            event.event_type == event_types.REQUEST_TERMINATION_REQUESTED
+            for event in timeline
+        ):
+            raise ConflictError(
+                "这张申请已经有一笔待财务确认的终止发起，不能重复发起"
+            )
+
+        await self._events.append(
+            request_id=request_id,
+            event_type=event_types.REQUEST_TERMINATION_REQUESTED,
+            actor_id=actor_id,
+            from_status=record.status,
+            to_status=record.status,
+            payload={"reason": reason, "amount_fen": int(record.amount_total)},
+        )
+        # 主单没动，锁后读到的这份记录就是当前事实，直接转 dict 返回。
+        return _request_to_dict(record)
+
+    async def confirm_termination(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+        expected_version: int,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        """确认终止（第二步，财务）：状态推进到 TERMINATED 并释放预算预留。
+
+        释放与状态推进在**同一个事务**里（run_atomic 与 COMPLETED 一起提交）：
+        绝不出现"状态已 TERMINATED、钱还占着"的坏账 —— 与撤回释放预留同一套口径，
+        释放金额取**流水算出来的**还占着多少（`_release_reservation`）。
+        """
+        async def work() -> dict[str, Any]:
+            return await self._do_confirm_termination(
+                request_id=request_id,
+                actor_id=actor_id,
+                roles=roles,
+                department_id=department_id,
+                expected_version=expected_version,
+            )
+
+        result = await self._idempotency.run_atomic(
+            actor_id=actor_id,
+            scope=SCOPE_TERMINATE_CONFIRM,
+            key=idempotency_key,
+            payload={"request_id": str(request_id), "version": expected_version},
+            work=work,
+            dump=lambda value: value,
+        )
+        return result.value
+
+    async def _do_confirm_termination(
+        self,
+        *,
+        request_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        roles: Sequence[str],
+        department_id: uuid.UUID | None,
+        expected_version: int,
+    ) -> dict[str, Any]:
+        record = await self._requests.lock_request(
+            request_id,
+            scope=await self._scope_for(
+                actor_id=actor_id, roles=roles, department_id=department_id
+            ),
+            actor_id=actor_id,
+        )
+        if record is None:
+            raise NotFoundError(f"采购申请不存在：{request_id}")
+        current = record.status
+        if not can_transition(current, RequestStatus.TERMINATED.value):
+            raise ConflictError(
+                f"当前状态是 {current}，不能确认终止"
+                "（只有询价中或已定标的申请可以终止；已终止的申请是终态）"
+            )
+        # 两步操作的第二步不能跳过第一步：必须存在采购的发起事件。
+        # 锁内读：并发发起若在等待同一把锁，提交后这里读到的是最新事实。
+        timeline = await self._events.list_for_request(request_id)
+        if not any(
+            event.event_type == event_types.REQUEST_TERMINATION_REQUESTED
+            for event in timeline
+        ):
+            raise ConflictError(
+                "这张申请还没有采购发起的终止记录，财务不能直接确认终止"
+            )
+
+        moved = await self._requests.transition_status(
+            request_id=request_id,
+            expected_version=expected_version,
+            from_status=current,
+            to_status=RequestStatus.TERMINATED.value,
+            extra={"closed_at": _now()},
+        )
+        if not moved:
+            raise ConflictError("版本已过期，或状态已被其他人改变，请刷新后重试")
+
+        released = await self._release_reservation(
+            request_id=request_id, budget_id=record.budget_id
+        )
+
+        await self._events.append(
+            request_id=request_id,
+            event_type=event_types.REQUEST_TERMINATED,
+            actor_id=actor_id,
+            from_status=current,
+            to_status=RequestStatus.TERMINATED.value,
+            payload={"amount_fen": int(record.amount_total), "released_fen": released},
+        )
+        # H-006 原子路径：业务未提交，只能在当前会话里 populate_existing 回读
+        # （条件更新是 bulk UPDATE，不刷新身份映射里的旧对象）；提交由 run_atomic 统一做。
+        view = await self._reload(
+            request_id,
+            actor_id=actor_id,
+            roles=roles,
+            department_id=department_id,
+            same_session=True,
+        )
+        return _request_to_dict(view)
 
     # ------------------------------------------------------------------ 内部
 

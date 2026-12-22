@@ -42,6 +42,13 @@ from app.application.ports import (
 )
 from app.domain.enums import RequestStatus
 from app.domain.events import QUOTATION_ADDED, QUOTATION_AWARDED
+from app.domain.fulfillment import (
+    SourcingOrderError,
+    build_order_lines,
+    check_within_approved_amount,
+    order_amount_fen,
+)
+from app.domain.permissions import sees_commercial_details
 from app.domain.sourcing_policy import (
     QUOTE_SELECTED,
     QuotationFacts,
@@ -55,6 +62,7 @@ from app.domain.sourcing_policy import (
 from app.errors import BusinessError, ConflictError, NotFoundError
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
+from app.infrastructure.repositories.fulfillment_repo import order_source_lines
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
 from app.infrastructure.repositories.quotation_repo import QuotationRepository
 
@@ -273,6 +281,11 @@ class SourcingCoordinator:
         （定标接口才是那个会拒绝的地方。）
 
         报价从 `quotations_ready()` 拿 —— 那是结算 + 读的唯一入口。
+
+        ============================ 申请人视角（口径①，2026-12-21 拍板） ============================
+        落选各家报价是比价底牌，只给**商业角色**；申请人调这个接口时只回
+        **成交（SELECTED）那一行** —— 保留"成交供应商与成交价"，其余藏起。
+        "还差几家"的定标说明对申请人没有意义，一并置空。
         """
         request = await self._require_visible_request(
             request_id=request_id,
@@ -281,6 +294,12 @@ class SourcingCoordinator:
             department_id=department_id,
         )
         rows, facts = await self.quotations_ready(request_id)
+        if not sees_commercial_details(roles):
+            visible = [row for row in rows if row.status == QUOTE_SELECTED]
+            names = {
+                str(row.id): await self._supplier_name(row.supplier_id) for row in visible
+            }
+            return request, visible, names, []
         problems = check_awardable(
             facts, amount_fen=int(request.amount_total), threshold_fen=self._threshold_fen
         )
@@ -421,15 +440,10 @@ class SourcingCoordinator:
             roles=roles,
             department_id=department_id,
         )
-        if request.status != RequestStatus.SOURCING.value:
-            raise ConflictError(
-                f"这张单子现在是 {request.status}，不能定标"
-                "（只有询价中的申请可以定标；已定标的单子会一直停在 AWARDED）"
-            )
         # 锁住主单行：两个采购专员**同时给同一张申请的不同供应商定标**时，
         # 各自只会锁自己的报价行，随后「落选其余报价」会互相等对方的行锁 ——
         # 死锁，报 503 而不是 409。主单行锁把并发定标串行化：
-        # 后到的一方在锁上等到前者提交，读到 AWARDED → 走上面的 409。
+        # 后到的一方在锁上等到前者提交，读到 AWARDED → 走下面的 409。
         # 登记报价（add_quotation）拿同一把锁，报价与定标也不会交错。
         locked = await self._requests.lock_request(
             request_id,
@@ -441,6 +455,15 @@ class SourcingCoordinator:
         if locked is None:  # pragma: no cover - 可见性已在上面核过
             raise NotFoundError(f"采购申请不存在：{request_id}")
         request = locked
+        # ⚠️ **状态检查必须在拿锁之后**（用锁内的最新状态判定）：之前放在
+        # 拿锁之前，并发定标的败者带着拿锁前的 SOURCING 快照通过了检查，
+        # 进到报价判定才报 422 NOT_AWARDABLE —— 与"后到方 409"的设计意图
+        # 不符（并发定标用例实测踩到）。
+        if request.status != RequestStatus.SOURCING.value:
+            raise ConflictError(
+                f"这张单子现在是 {request.status}，不能定标"
+                "（只有询价中的申请可以定标；已定标的单子会一直停在 AWARDED）"
+            )
 
         # ① 先惰性结算再读（**唯一入口** `quotations_ready`）：
         #    这样"判定用的家数"与"界面上看到的家数"是同一份事实
@@ -494,6 +517,35 @@ class SourcingCoordinator:
             )
         normalized_reason = normalize_selection_reason(selection_reason)
 
+        # ③' **成交金额不得超申请审批金额**（在动任何数据之前）：
+        #    成交单价是整单统一的，多行且原单价不同的申请很容易算出超申请的订单；
+        #    SOURCING→AWARDED 没有回边，定标不可撤回 —— 只在付款时拦的话，
+        #    单子会永远卡在 INVOICED。这里用与下单**同一个**纯函数提前算订单金额。
+        unit_price = deal_unit_price_fen(facts, supplier_id=str(supplier_id))
+        if unit_price is None:  # pragma: no cover - ③ 已判选中报价有效，理论不可达
+            raise BusinessError(
+                "选中的报价不是有效报价，无法计算成交单价",
+                status_code=422,
+                code="QUOTATION_NOT_EFFECTIVE",
+            )
+        award_items = await self._requests.list_items(request_id)
+        try:
+            prospective_lines = build_order_lines(
+                order_source_lines(list(award_items)),
+                deal_unit_price_fen=int(unit_price),
+            )
+        except SourcingOrderError as exc:
+            raise BusinessError(str(exc), status_code=422, code=exc.code) from exc
+        award_problem = check_within_approved_amount(
+            proposed_amount_fen=order_amount_fen(prospective_lines),
+            request_amount_fen=int(request.amount_total),
+            stage="定标",
+        )
+        if award_problem:
+            raise BusinessError(
+                award_problem, status_code=422, code="AWARD_OVER_REQUEST_AMOUNT"
+            )
+
         # ④ **抢定标权**：条件更新（守卫含「该申请还没有 SELECTED 报价」）。
         # 抢输的一方在动任何数据之前就退出
         if not await self._quotations.mark_awarded(
@@ -517,7 +569,6 @@ class SourcingCoordinator:
         if not moved:
             raise ConflictError("版本已过期，或状态已被其他人改变，请刷新后重试")
 
-        unit_price = deal_unit_price_fen(facts, supplier_id=str(supplier_id))
         supplier = await self._catalog.get_supplier(supplier_id)
         effective_quotes = [
             {

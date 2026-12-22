@@ -1054,29 +1054,97 @@ async def test_two_finance_users_paying_at_once_only_one_wins(world: World) -> N
     assert len(spend_rows) == 1, f"SPEND 流水只能有一条，实际 {spend_rows}"
 
 
-async def test_paying_over_reserved_is_422_with_budget_code(world: World) -> None:
-    """**验收：实付超过预留 → 422 业务错误，不是 500。**
+async def test_awarding_over_request_amount_is_422(world: World) -> None:
+    """**验收：成交金额超申请审批金额 → 定标时就 422（AWARD_OVER_REQUEST_AMOUNT）。**
 
-    订单金额（12 × 60,000 = 720,000）超过提交时预留（600,000）。
-    `settlement()` 按制度拒绝超预留结转并抛 `BudgetError`，协调者必须翻译成
-    422 `BUDGET_SETTLE_OVER_RESERVED`，不能让它落进兜底处理器变 500。
-    整链回滚：预算三数不动。
+    旧口径是"定标放行、付款时才 422 BUDGET_SETTLE_OVER_RESERVED"—— 但
+    SOURCING→AWARDED 没有回边，定标不可撤回，超出的单子会永远卡死在
+    INVOICED 且没有追加预算或重审批的路径（2026-12-20 审查）。
+    现在定标/下单/登记发票三处用同一纯函数提前阻断。
+
+    场景：申请 12 × 50,000 = 600,000，成交单价 60,000 → 订单 720,000 超申请。
+    付款处的 `settle()` 守卫保留为兜底；"超预留必拒"的纯函数语义由
+    test_budget_policy 的 `test_settlement_refuses_to_pay_more_than_reserved` 覆盖。
     """
-    driven = await _drive_to_invoiced(
-        world, deal_unit_price_fen=60_000, invoice_amount_fen=720_000
+    draft = await world.requester.post(
+        "/api/v1/requests",
+        json={"category_id": world.category["id"], "title": "超申请定标"},
     )
-    request_id = driven["request_id"]
+    body = draft.json()
+    world.requests.append(uuid.UUID(body["id"]))
+    items = await world.requester.put(
+        f"/api/v1/requests/{body['id']}/items",
+        json={
+            "version": body["version"],
+            "items": [
+                {"name": "A4 复印纸", "quantity": 10, "unit": "包", "unit_price_fen": ITEM_UNIT_PRICE_FEN},
+                {"name": "订书机", "quantity": 2, "unit": "台", "unit_price_fen": ITEM_UNIT_PRICE_FEN},
+            ],
+        },
+    )
+    assert items.status_code == 200, items.text
+    submitted = await world.requester.post(
+        f"/api/v1/requests/{body['id']}/submit",
+        json={"version": items.json()["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert submitted.status_code == 200, submitted.text
+    await _approve_my_level(world.manager, body["id"])
+    await _approve_my_level(world.head, body["id"])
+
+    supplier = await world.add_supplier()
+    quoted = await world.procurement.post(
+        f"/api/v1/requests/{body['id']}/quotations",
+        json={"supplier_id": supplier["id"], "amount_fen": 60_000},
+    )
+    assert quoted.status_code == 201, quoted.text
+
+    version = await _version(body["id"])
+    awarded = await world.procurement.post(
+        f"/api/v1/requests/{body['id']}/award",
+        json={"supplier_id": supplier["id"], "version": version},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert awarded.status_code == 422, awarded.text
+    assert awarded.json()["error"]["code"] == "AWARD_OVER_REQUEST_AMOUNT"
+
+    # 整链回滚：主单停在 SOURCING、报价保留（修正后可重新定标）。
+    # 预算只有**提交时认领的那笔预留**（600,000），定标失败没有动它：
+    # 已预留 = 申请金额、已花 = 0。
+    detail = await world.procurement.get(f"/api/v1/requests/{body['id']}")
+    assert detail.json()["request"]["status"] == "SOURCING"
     assert world.budget_id is not None
-    before = await _budget_numbers(world.budget_id)
+    assert await _budget_numbers(world.budget_id) == (
+        BUDGET_AMOUNT_FEN,
+        REQUEST_AMOUNT_FEN,
+        0,
+    )
 
-    created = await _create_payment(world, request_id)
-    assert created.status_code == 201, created.text
-    payment_id = created.json()["payment"]["id"]
-    paid = await _pay(world, payment_id, await _version(request_id))
 
-    assert paid.status_code == 422, paid.text
-    assert paid.json()["error"]["code"] == "BUDGET_SETTLE_OVER_RESERVED"
-    assert (await _budget_numbers(world.budget_id)) == before
+async def test_registering_invoice_over_request_amount_is_422(world: World) -> None:
+    """**验收：有效发票合计超申请审批金额 → 登记时就 422（INVOICE_OVER_REQUEST_AMOUNT）。**
+
+    三单匹配的容差允许发票高于订单；订单顶格等于申请金额时，高出的容差
+    会在付款时 422 卡死 —— 所以登记时就按申请金额拦（作废票不计入合计）。
+    """
+    driven = await _drive_to_invoiced(world)
+    request_id = driven["request_id"]
+    version = await _version(request_id)
+    supplier_id = driven["supplier"]["id"]
+
+    added = await world.finance.post(
+        f"/api/v1/requests/{request_id}/invoices",
+        json={
+            "supplier_id": supplier_id,
+            "invoice_no": "OVER-REQUEST-1",
+            "amount_fen": 700_000,
+            "tax_amount_fen": 0,
+            "version": version,
+        },
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert added.status_code == 422, added.text
+    assert added.json()["error"]["code"] == "INVOICE_OVER_REQUEST_AMOUNT"
 
 
 async def test_pay_replay_with_same_key_returns_the_first_response(world: World) -> None:
@@ -1374,11 +1442,13 @@ async def test_full_chain_from_draft_to_closed(world: World) -> None:
     detail = (await world.requester.get(f"/api/v1/requests/{request_id}")).json()
     assert detail["request"]["status"] == RequestStatus.INVOICED.value
 
-    # 事件链要覆盖从提交到收票的全过程
+    # 事件链要覆盖从提交到收票的全过程。
+    # 口径①（2026-12-21）：登记报价（QUOTATION_ADDED）对申请人整条隐藏，
+    # 所以全链断言走采购（商业角色）的时间线；申请人那一侧断言可见链不含它。
     events = [
         event["event_type"]
         for event in (
-            await world.requester.get(f"/api/v1/requests/{request_id}/timeline")
+            await world.procurement.get(f"/api/v1/requests/{request_id}/timeline")
         ).json()["events"]
     ]
     for expected in (
@@ -1390,6 +1460,17 @@ async def test_full_chain_from_draft_to_closed(world: World) -> None:
         "INVOICE_ADDED",
     ):
         assert expected in events, f"事件链缺少 {expected}：{events}"
+
+    requester_events = [
+        event["event_type"]
+        for event in (
+            await world.requester.get(f"/api/v1/requests/{request_id}/timeline")
+        ).json()["events"]
+    ]
+    assert "QUOTATION_ADDED" not in requester_events, (
+        "登记报价事件对申请人必须整条隐藏（口径①）"
+    )
+    assert "QUOTATION_AWARDED" in requester_events, "申请人保留定标事件（成交价可见）"
 
     created = await _create_payment(world, request_id)
     assert created.status_code == 201, created.text
@@ -1626,6 +1707,28 @@ async def test_over_refund_is_refused_with_a_named_code(world: World) -> None:
     # 被拒之后账没动：累计仍是那 4000
     detail = (await world.finance.get(f"/api/v1/payments/{payment_id}")).json()
     assert detail["refunded_fen"] == 4_000
+
+
+async def test_refund_is_refused_after_archive(world: World) -> None:
+    """**归档（CLOSED）后不再接受退款**：终态资金不可再动（B 组①口径）。
+
+    退款守卫在主单行锁**之后**判 CLOSED —— 与付款/作废/纠错共用同一把锁，
+    "退款读到 PAID、归档先提交"的竞态由锁收口；这条验收锁后判定的行为。
+    """
+    driven = await _drive_to_paid(world)
+    closed = await world.finance.post(
+        f"/api/v1/requests/{driven['request_id']}/close",
+        json={"version": await _version(driven["request_id"])},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert closed.status_code == 200, closed.text
+
+    response = await _refund(world, driven["payment_id"], 4_000)
+    assert response.status_code == 409, response.text
+    assert "已归档" in response.json()["error"]["message"]
+
+    # 账没动：没有退款记录，付款单也没被冲正
+    assert await _refund_count(driven["payment_id"]) == 0
 
 
 async def test_refund_requires_finance_role(world: World) -> None:
@@ -1873,12 +1976,16 @@ async def test_six_computer_invoice_correction_chain(world: World) -> None:
     case = await _six_computer_case_to_received(world, "异常")
     request_id = case["request_id"]
 
+    # 错票金额：2026-12-21 起登记发票时就按申请金额拦（6,000,000），
+    # 原 6,200,000 的错票根本进不了库。改用 5,990,000：仍在申请金额内，
+    # 但超出订单 5,800,800 的匹配容差（max(2%, 50 元) = 116,016 分）——
+    # 付款时照样 MATCH_FAILED，纠错链的前提不变。
     wrong = await world.finance.post(
         f"/api/v1/requests/{request_id}/invoices",
         json={
             "supplier_id": case["supplier_id"],
             "invoice_no": _code("INV-WRONG"),
-            "amount_fen": 6_200_000,
+            "amount_fen": 5_990_000,
             "tax_amount_fen": 0,
             "issued_on": None,
             "attachment_id": None,

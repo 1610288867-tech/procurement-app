@@ -53,7 +53,7 @@ from app.domain.enums import (
     MODE_SINGLE,
     RequestStatus,
 )
-from app.domain.org import descendant_ids, parent_map
+from app.domain.org import ancestor_ids, descendant_ids, parent_map
 from app.domain.permissions import RequestScope, resolve_request_scope
 from app.errors import BusinessError
 from app.infrastructure.repositories.decision_repo import DecisionRepository
@@ -216,91 +216,12 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
     async def _resolve_clause_history(
         self, policy: Mapping[str, Any]
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """把策略里的条款锚点补成 `(key, version)`，并保存条款原件。"""
-        if self._clauses is None:
-            return deepcopy(dict(policy)), []
+        """把策略里的条款锚点补成 `(key, version)`，并保存条款原件。
 
-        anchors: set[tuple[str, int]] = set()
-        keyed_steps: list[dict[str, Any]] = []
-        for source in [*policy.get("steps", []), policy.get("urgency_extra_step")]:
-            if not isinstance(source, Mapping):
-                continue
-            clause_key = source.get("clause_key")
-            if not isinstance(clause_key, str) or not clause_key:
-                continue
-            version = source.get("clause_version")
-            if isinstance(version, int) and not isinstance(version, bool) and version > 0:
-                anchors.add((clause_key, version))
-                keyed_steps.append({**source, "clause_version": version})
-            else:
-                keyed_steps.append({**source, "clause_version": None})
-
-        snapshots_by_pair: dict[tuple[str, int], dict[str, Any]] = {}
-        active_by_key: dict[str, Any] = {}
-        if anchors:
-            for record in await self._clauses.list_for_anchors(sorted(anchors)):
-                snapshots_by_pair[(record.clause_key, record.version)] = self._clause_snapshot(record)
-        for record in await self._clauses.list_active():
-            active_by_key[record.clause_key] = record
-
-        enriched = deepcopy(dict(policy))
-        # 每一级**实际落进 enriched 的** (key, version) 都要留快照 ——
-        # 包括"未声明版本、按现行版自动解析"的那些。第一版用 keyed_steps
-        # 反推 `used`，而 keyed_steps 里自动解析的条目是 None，
-        # 于是快照漏存、决策回放对不上当时引用的条款原文。
-        resolved_pairs: set[tuple[str, int]] = set()
-        for source in keyed_steps:
-            key = str(source["clause_key"])
-            version = source.get("clause_version")
-            if version is None:
-                active = active_by_key.get(key)
-                if active is None:
-                    raise BusinessError(
-                        f"审批策略绑定的条款 {key} 在提交时没有生效版本",
-                        status_code=422,
-                        code="CLAUSE_ANCHOR_NOT_FOUND",
-                    )
-                version = int(active.version)
-            pair = (key, int(version))
-            if pair not in snapshots_by_pair:
-                raise BusinessError(
-                    f"审批策略绑定的条款 {key} 第 {version} 版不存在",
-                    status_code=422,
-                    code="CLAUSE_ANCHOR_NOT_FOUND",
-                )
-            resolved_pairs.add(pair)
-
-            for target in [*enriched.get("steps", [])]:
-                if isinstance(target, Mapping) and target.get("clause_key") == key:
-                    declared = target.get("clause_version")
-                    if declared is None:
-                        enriched_step = dict(target)
-                        enriched_step["clause_version"] = int(version)
-                        index = enriched["steps"].index(target)
-                        enriched["steps"][index] = enriched_step
-            urgency = enriched.get("urgency_extra_step")
-            if isinstance(urgency, Mapping) and urgency.get("clause_key") == key and urgency.get("clause_version") is None:
-                enriched["urgency_extra_step"] = {
-                    **urgency,
-                    "clause_version": int(version),
-                }
-
-        used = sorted(resolved_pairs)
-        return enriched, [snapshots_by_pair[pair] for pair in used]
-
-    @staticmethod
-    def _clause_snapshot(record: Any) -> dict[str, Any]:
-        return {
-            "clause_id": str(record.id),
-            "clause_key": str(record.clause_key),
-            "version": int(record.version),
-            "requirement": record.requirement,
-            "source_quote": record.source_quote,
-            "condition": dict(record.condition or {}),
-            "required_roles": [str(role) for role in (record.required_roles or [])],
-            "effective_from": record.effective_from.isoformat(),
-            "effective_to": record.effective_to.isoformat() if record.effective_to else None,
-        }
+        实现在模块级 `resolve_clause_history`：品类策略**保存时**也走这同一份
+        （见 `catalog.update_approval_policy`）—— "保存能过" ⇒ "条款不变时提交必过"。
+        """
+        return await resolve_clause_history(self._clauses, policy)
 
     async def plan_chain(
         self,
@@ -360,14 +281,14 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
         会签不能抢单："所有人都要通过"和"谁抢到算谁的"在语义上互斥。
 
         ============================ 两步过滤，顺序不能换 ============================
-        1. **先按角色解析候选人**（`DEPT_*` 限申请人部门含子部门，其余全局）；
+        1. **先按角色解析候选人**（`DEPT_*` 限申请人部门及其上级，其余全局）；
         2. **再把提交人自己剔除**（职责分离：请购与审批必须分离）。
 
         第 2 步**必须在"有没有人"这个判断之前做**：否则部门只有 1 个主管时，
         他自提的申请会生成一条"他自己审自己"的任务，而且看着完全正常。
         """
         planned: list[ApprovalStepPlan] = []
-        department_scope = await self._department_scope(department_id)
+        department_scope = await self._department_upward_scope(department_id)
 
         for step in chain:
             if step.role in _DEPARTMENT_SCOPED_ROLES:
@@ -381,7 +302,7 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
             candidates = exclude_requester(everyone, requester_id)
 
             where = (
-                "申请人所在部门（含子部门）"
+                "申请人所在部门及其上级部门"
                 if step.role in _DEPARTMENT_SCOPED_ROLES
                 else "全公司"
             )
@@ -458,6 +379,23 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
         parents = parent_map((row.id, row.parent_id) for row in departments)
         return {department_id, *descendant_ids(department_id, parents)}
 
+    async def _department_upward_scope(self, department_id: uuid.UUID) -> set[uuid.UUID]:
+        """申请人所在部门 + 全部上级部门 —— **建链候选范围**（仅 `DEPT_*` 角色）。
+
+        ============================ 为什么与 `_department_scope` 方向相反 ============================
+        部门级角色在「建链」与「办事」两处的判据必须严格一致，否则要么建不出链、
+        要么建出了办不了。办事判据（`_assert_can_act` → `resolve_request_scope`）是
+        **审批人向下**：申请部门须落在审批人部门的子树内。它的等价逆命题就是
+        **候选人在申请部门及其祖先链上** —— 所以建链范围必须向上展开。
+
+        之前建链向下（本部门+子部门）：申请人在后勤组、主管角色挂在行政部时，
+        建链直接 422 `NO_APPROVER_FOR_STEP`；而同样的任务若已存在，行政部主管
+        恰恰是能办理的人 —— 建链与办事判据正好相反（父子部门场景实测）。
+        """
+        departments = await self._catalog.list_departments(only_active=False)
+        parents = parent_map((row.id, row.parent_id) for row in departments)
+        return {department_id, *ancestor_ids(department_id, parents)}
+
     async def _scope_for(
         self,
         *,
@@ -481,3 +419,115 @@ class ApprovalCoordinator(ApprovalActionOpsMixin, ApprovalOpsCore):
         if base.sees_all or department_id is None:
             return base
         return RequestScope(department_ids=frozenset(await self._department_scope(department_id)))
+
+
+async def resolve_clause_history(
+    clauses: Any, policy: Mapping[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """把策略里的条款锚点补成 `(key, version)`，并取出条款原件快照。
+
+    提交建链与**品类策略保存**（`catalog.update_approval_policy` / `create_category`）
+    走这同一份解析 —— "保存能过" ⇒ "条款不变时提交必过"，两处各写一套必然漂移。
+
+    口径：
+        声明了 `clause_version` → 该 (key, version) 必须存在（锚定历史版本合法）；
+        没声明 → 必须有**现行生效版**（提交时自动解析到它）。
+        不额外要求"当前仍在生效窗口内"：否则改一个阈值也要被迫升级条款版本。
+
+    `clauses` 为 None（未装配条款仓库的调用方，如部分测试装配）时原样返回浅拷贝。
+    """
+    if clauses is None:
+        return deepcopy(dict(policy)), []
+
+    anchors: set[tuple[str, int]] = set()
+    keyed_steps: list[dict[str, Any]] = []
+    for source in [*policy.get("steps", []), policy.get("urgency_extra_step")]:
+        if not isinstance(source, Mapping):
+            continue
+        clause_key = source.get("clause_key")
+        if not isinstance(clause_key, str) or not clause_key:
+            continue
+        version = source.get("clause_version")
+        if isinstance(version, int) and not isinstance(version, bool) and version > 0:
+            anchors.add((clause_key, version))
+            keyed_steps.append({**source, "clause_version": version})
+        else:
+            keyed_steps.append({**source, "clause_version": None})
+
+    snapshots_by_pair: dict[tuple[str, int], dict[str, Any]] = {}
+    active_by_key: dict[str, Any] = {}
+    if anchors:
+        for record in await clauses.list_for_anchors(sorted(anchors)):
+            snapshots_by_pair[(record.clause_key, record.version)] = _clause_snapshot(record)
+    for record in await clauses.list_active():
+        active_by_key[record.clause_key] = record
+        # 现行版同时备好快照：未声明版本的步骤按口径自动锚到它（"未声明须有
+        # 现行版"）。快照表只装显式 anchors 的话，自动解析分支在下面的
+        # 快照查找里必 422 —— 口径说该过的路径过不去（B 组④漏了用例，
+        # 回归没抓到，实测踩到）。setdefault：显式锚定的快照优先。
+        snapshots_by_pair.setdefault(
+            (record.clause_key, int(record.version)), _clause_snapshot(record)
+        )
+
+    enriched = deepcopy(dict(policy))
+    # 每一级**实际落进 enriched 的** (key, version) 都要留快照 ——
+    # 包括"未声明版本、按现行版自动解析"的那些。第一版用 keyed_steps
+    # 反推 `used`，而 keyed_steps 里自动解析的条目是 None，
+    # 于是快照漏存、决策回放对不上当时引用的条款原文。
+    resolved_pairs: set[tuple[str, int]] = set()
+    for source in keyed_steps:
+        key = str(source["clause_key"])
+        version = source.get("clause_version")
+        if version is None:
+            active = active_by_key.get(key)
+            if active is None:
+                raise BusinessError(
+                    f"审批策略绑定的条款 {key} 没有生效版本（无法锚定到制度原文）",
+                    status_code=422,
+                    code="CLAUSE_ANCHOR_NOT_FOUND",
+                )
+            version = int(active.version)
+        pair = (key, int(version))
+        if pair not in snapshots_by_pair:
+            raise BusinessError(
+                f"审批策略绑定的条款 {key} 第 {version} 版不存在",
+                status_code=422,
+                code="CLAUSE_ANCHOR_NOT_FOUND",
+            )
+        resolved_pairs.add(pair)
+
+        for target in [*enriched.get("steps", [])]:
+            if isinstance(target, Mapping) and target.get("clause_key") == key:
+                declared = target.get("clause_version")
+                if declared is None:
+                    enriched_step = dict(target)
+                    enriched_step["clause_version"] = int(version)
+                    index = enriched["steps"].index(target)
+                    enriched["steps"][index] = enriched_step
+        urgency = enriched.get("urgency_extra_step")
+        if (
+            isinstance(urgency, Mapping)
+            and urgency.get("clause_key") == key
+            and urgency.get("clause_version") is None
+        ):
+            enriched["urgency_extra_step"] = {
+                **urgency,
+                "clause_version": int(version),
+            }
+
+    used = sorted(resolved_pairs)
+    return enriched, [snapshots_by_pair[pair] for pair in used]
+
+
+def _clause_snapshot(record: Any) -> dict[str, Any]:
+    return {
+        "clause_id": str(record.id),
+        "clause_key": str(record.clause_key),
+        "version": int(record.version),
+        "requirement": record.requirement,
+        "source_quote": record.source_quote,
+        "condition": dict(record.condition or {}),
+        "required_roles": [str(role) for role in (record.required_roles or [])],
+        "effective_from": record.effective_from.isoformat(),
+        "effective_to": record.effective_to.isoformat() if record.effective_to else None,
+    }

@@ -1362,3 +1362,111 @@ async def test_the_right_department_head_can_still_approve(world: World) -> None
     )
     assert second.status_code == 200, second.text
     assert second.json()["request_status"] == RequestStatus.SOURCING.value
+
+
+# ================================================================ 16. 父子部门建链
+
+
+async def test_parent_department_manager_can_be_planned_and_act(world: World) -> None:
+    """申请人在**子部门**、部门主管挂**父部门**：建链要找得到他，他也办得了。
+
+    ============================ 这条钉住的一致性 ============================
+    建链候选范围（`DEPT_*` = 申请人所在部门及其上级链）与办事判据
+    （申请部门须落在审批人部门的子树内）互为逆命题。修复前建链只**向下**
+    展开（本部门+子部门）：申请人在后勤组、主管挂在行政部时提交直接
+    422 `NO_APPROVER_FOR_STEP` —— 而同样的任务若已存在，恰恰只有这位
+    主管能办理。演示种子里后勤组没人，所以主流程走不到这个坑。
+    """
+    child = (
+        await world.admin_client.post(
+            "/api/v1/admin/departments",
+            json={
+                "name": "后勤组",
+                "code": _code("TSUB"),
+                "parent_id": world.department["id"],
+            },
+        )
+    ).json()
+    world.departments.append(uuid.UUID(child["id"]))
+
+    child_requester, _ = await world.make([ROLE_REQUESTER], uuid.UUID(child["id"]))
+
+    # 预算按**申请部门**查找（不向上冒泡）：子部门申请要用子部门自己的预算
+    child_budget = await create_budget(
+        world.admin_client,
+        department_id=child["id"],
+        category_id=world.category["id"],
+        amount_fen=100_000_000,
+    )
+    world.budgets.append(uuid.UUID(child_budget["id"]))
+
+    # 500 元只走第 10 级 DEPT_MANAGER；候选范围=后勤组及其上级（行政部）
+    # → world.manager（挂在行政部）应被选中
+    submitted = await _submit(child_requester, world.category["id"], "子部门申请", 50_000)
+    world.requests.append(uuid.UUID(submitted["id"]))
+
+    step1 = [task for task in await _tasks_of(submitted["id"]) if task.step_order == 10]
+    assert step1, "父部门主管应在候选范围内，建链不该失败"
+    assert step1[0].status == PENDING
+
+    # 办事判据：后勤组落在行政部主管的子树内 → 放行
+    approved = await world.manager.post(
+        f"/api/v1/approvals/tasks/{step1[0].id}/approve",
+        json={"version": step1[0].version, "comment": "同意"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["request_status"] == RequestStatus.SOURCING.value
+
+
+async def test_child_department_manager_is_not_candidate_for_parent_request(
+    world: World,
+) -> None:
+    """反向收紧：申请人在**父部门**、主管只挂**子部门** → 不选中，提交 422。
+
+    向上展开后仍要守住方向：子部门主管的办事范围（本部门+子树）不含父部门，
+    选他建链等于建出一条没人能办的任务。用独立的一棵部门树 + 独立品类，
+    避开 `world.manager`（挂在行政部）对候选范围的干扰。
+    """
+    parent = (
+        await world.admin_client.post(
+            "/api/v1/admin/departments", json={"name": "总部机关", "code": _code("TPAR")}
+        )
+    ).json()
+    world.departments.append(uuid.UUID(parent["id"]))
+    child = (
+        await world.admin_client.post(
+            "/api/v1/admin/departments",
+            json={"name": "机关车队", "code": _code("TCHD"), "parent_id": parent["id"]},
+        )
+    ).json()
+    world.departments.append(uuid.UUID(child["id"]))
+
+    # 主管只挂子部门：父部门及其祖先链上没有任何 DEPT_MANAGER
+    await world.make(["DEPT_MANAGER"], uuid.UUID(child["id"]))
+
+    category = (
+        await world.admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "独立品类",
+                "code": _code("TPCT"),
+                "approval_policy": FULL_POLICY,
+            },
+        )
+    ).json()
+    world.categories.append(uuid.UUID(category["id"]))
+    budget = await create_budget(
+        world.admin_client,
+        department_id=parent["id"],
+        category_id=category["id"],
+        amount_fen=100_000_000,
+    )
+    world.budgets.append(uuid.UUID(budget["id"]))
+    parent_requester, _ = await world.make([ROLE_REQUESTER], uuid.UUID(parent["id"]))
+
+    status, body, _ = await _submit_expect(
+        world, parent_requester, category["id"], "父部门申请", 50_000
+    )
+    assert status == 422, body
+    assert body["error"]["code"] == "NO_APPROVER_FOR_STEP"
+    assert "DEPT_MANAGER" in body["error"]["message"]

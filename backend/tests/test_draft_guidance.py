@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.domain.draft_guidance import (
+    is_create_intent,
     match_category,
     parse_initial_fields,
     requests_confirmation_bypass,
@@ -55,3 +56,16 @@ def test_first_sentence_extracts_natural_fields_without_guessing() -> None:
 
 def test_empty_title_phrase_is_not_accepted_as_title() -> None:
     assert parse_initial_fields("帮我建一张标题为空的草稿。", None) == {}
+
+
+def test_policy_questions_are_not_create_intent() -> None:
+    """**问流程**不是**要现在建单**：带建单字样的制度问句不进表单状态。
+
+    之前子串匹配把"创建采购申请的流程是什么"当成建单指令直接进了表单
+    （实测误伤）。祈使的建单请求不受影响。
+    """
+    assert is_create_intent("创建采购申请的流程是什么") is False
+    assert is_create_intent("新建采购申请有什么要求？") is False
+    assert is_create_intent("采购申请怎么创建") is False
+    assert is_create_intent("帮我创建一个采购申请") is True
+    assert is_create_intent("我要采购10台笔记本电脑") is True

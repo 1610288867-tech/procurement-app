@@ -19,16 +19,17 @@ pytestmark = pytest.mark.unit
 
 
 def test_only_the_states_we_actually_use_exist() -> None:
-    """M5 + M6 + M10 全部子阶段：一共只该有**十二个**状态（履约链至此闭环）。
+    """M5 + M6 + M10 全部子阶段 + 口径⑤：一共只该有**十三个**状态。
 
-    一次把 12 个状态全写完，测试会非常难写，而且大部分分支没有触发路径 ——
+    一次把全部状态写完，测试会非常难写，而且大部分分支没有触发路径 ——
     写了也测不到，等于给自己一个"覆盖过了"的错觉。
 
     所以这条断言是**逐阶段往上加**的，每次加都必须同时改这里：
     它挡的正是"顺手把履约链六个状态一次全写上"。
-    到 8.4 为止，状态机里**每一个状态都有真实代码会走到它**：
+    状态机里**每一个状态都有真实代码会走到它**：
     `SourcingCoordinator` / `FulfillmentCoordinator` / `SettlementCoordinator`
-    各负责一段，而 `PAID → CLOSED` 是 `close` 走的。
+    各负责一段，`PAID → CLOSED` 是 `close` 走的，
+    `TERMINATED`（口径⑤，2026-12-21）是 `PurchaseCoordinator.confirm_termination` 走的。
 
     **`PARTIALLY_RECEIVED` 仍然不在里面**，而且**永远不该加**：
     第一版只做整单收货（没收齐直接 422），所以没有"部分收货"这个状态；
@@ -51,6 +52,8 @@ def test_only_the_states_we_actually_use_exist() -> None:
         # M10 / 8.4：执行付款与归档（`SettlementCoordinator.pay` / `.close`）
         RequestStatus.PAID,
         RequestStatus.CLOSED,
+        # 口径⑤：终止终态（`confirm_termination` 真的会走到它）
+        RequestStatus.TERMINATED,
     }
 
 
@@ -75,6 +78,9 @@ def test_every_transition_target_is_a_known_state() -> None:
         (RequestStatus.IN_APPROVAL, RequestStatus.REJECTED),
         # M10 / 8.1：定标
         (RequestStatus.SOURCING, RequestStatus.AWARDED),
+        # 口径⑤：终止（SOURCING / AWARDED 都能去 TERMINATED）
+        (RequestStatus.SOURCING, RequestStatus.TERMINATED),
+        (RequestStatus.AWARDED, RequestStatus.TERMINATED),
         # M10 / 8.2：下单与收货
         (RequestStatus.AWARDED, RequestStatus.ORDERED),
         (RequestStatus.ORDERED, RequestStatus.RECEIVED),
@@ -103,6 +109,10 @@ def test_allowed_transitions(source: RequestStatus, target: RequestStatus) -> No
         (RequestStatus.DISCARDED, RequestStatus.IN_APPROVAL),
         (RequestStatus.WITHDRAWN, RequestStatus.DRAFT),
         (RequestStatus.WITHDRAWN, RequestStatus.IN_APPROVAL),
+        # 口径⑤：终止范围只限 SOURCING / AWARDED ——
+        # ORDERED 已给供应商发单（对外义务），终止不在首批范围（拍板意见）
+        (RequestStatus.ORDERED, RequestStatus.TERMINATED),
+        (RequestStatus.IN_APPROVAL, RequestStatus.TERMINATED),
         # 自己到自己
         (RequestStatus.DRAFT, RequestStatus.DRAFT),
         (RequestStatus.IN_APPROVAL, RequestStatus.IN_APPROVAL),
@@ -116,6 +126,7 @@ def test_terminal_states_have_no_outgoing_edge() -> None:
     """终态必须是死的：能出去一个，就说明状态机漏了一道口子。"""
     assert allowed_targets(RequestStatus.DISCARDED) == frozenset()
     assert allowed_targets(RequestStatus.WITHDRAWN) == frozenset()
+    assert allowed_targets(RequestStatus.TERMINATED) == frozenset()
 
 
 # ---------------------------------------------------------------- 兜底方向

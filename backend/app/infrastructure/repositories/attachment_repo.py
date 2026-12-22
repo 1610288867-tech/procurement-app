@@ -76,6 +76,22 @@ class AttachmentRepository:
         )
         return list((await self.session.scalars(statement)).all())
 
+    async def list_for_request_including_deleted(
+        self, request_id: uuid.UUID
+    ) -> list[AttachmentRecord]:
+        """含**已软删**的附件（口径②的管理员只读入口）。
+
+        软删留了事件，但列表里看不到就等于"查无此件" —— 事后核对
+        "这份报价单怎么没了"需要连删除标记一起看到。普通用户的列表
+        仍走 `list_for_request`（只含有效附件）。
+        """
+        statement = (
+            select(AttachmentRecord)
+            .where(AttachmentRecord.request_id == request_id)
+            .order_by(AttachmentRecord.created_at.desc(), AttachmentRecord.id)
+        )
+        return list((await self.session.scalars(statement)).all())
+
     async def soft_delete(self, attachment_id: uuid.UUID) -> bool:
         """标记删除。返回是否**真的**改到了行（已经是删除态 → False）。
 

@@ -36,15 +36,22 @@ def derive_tracking_stages(
     order_status: str | None,
     receipt_status: str | None,
     invoice_statuses: Sequence[str],
-    voided_invoice: bool,
     payment_statuses: Sequence[str],
     refund_count: int,
 ) -> list[Stage]:
     stages: list[Stage] = []
 
-    request_state = STATE_RUNNING if request_status != 'DRAFT' else STATE_NOT_STARTED
-    if request_status in ('REJECTED', 'WITHDRAWN', 'DISCARDED'):
+    # 申请阶段的四态：终态（已付款/已归档）是"已完成"，不是永远"进行中"
+    #（旧判据只分 DRAFT / 其余，PAID/CLOSED 的单子申请阶段一直显示进行中）。
+    # 口径⑤（2026-12-21）：TERMINATED 也是终态，但不是"走完了"—— 归入"受阻/已终止"。
+    if request_status in ('PAID', 'CLOSED'):
+        request_state = STATE_DONE
+    elif request_status in ('REJECTED', 'WITHDRAWN', 'DISCARDED', 'TERMINATED'):
         request_state = STATE_BLOCKED
+    elif request_status == 'DRAFT':
+        request_state = STATE_NOT_STARTED
+    else:
+        request_state = STATE_RUNNING
     stages.append(Stage('request', '采购申请', request_state, f'状态 {request_status}'))
 
     pending_roles: list[str] = []
@@ -75,7 +82,11 @@ def derive_tracking_stages(
         approval_state = STATE_RUNNING
     stages.append(Stage('approval', '审批', approval_state, detail))
 
-    if quotation_count > 0:
+    if request_status == 'TERMINATED':
+        # 口径⑤：终止之后询价不再进行 —— 有报价也停在那里，别显示成"待定标"
+        sourcing_state = STATE_BLOCKED
+        sourcing_detail = '申请已终止，询价与定标不再进行'
+    elif quotation_count > 0:
         sourcing_state = STATE_DONE if order_status else STATE_RUNNING
         sourcing_detail = f'{quotation_count} 家报价' + ('，已定标' if order_status else '，待定标')
     elif request_status in ('SOURCING', 'AWARDED'):
@@ -86,10 +97,13 @@ def derive_tracking_stages(
         sourcing_detail = '未到询价阶段'
     stages.append(Stage('sourcing', '询价与定标', sourcing_state, sourcing_detail))
 
+    # 订单只有两档（OrderStatus：ORDERED / RECEIVED）：已下单即本阶段产出完成；
+    # 收货后订单是 RECEIVED —— 旧表里没有这一档，收货完订单阶段反而显示"未开始"。
+    # 'PARTIAL' 永不出现（整单收货，`PARTIALLY_RECEIVED` 按纪律已禁止），一并清掉。
     order_state = {
         'ORDERED': STATE_DONE,
-        'PARTIAL': STATE_RUNNING,
-    }.get(order_status or '', STATE_NOT_STARTED if request_status in ('DRAFT', 'SOURCING', 'AWARDED') else STATE_NOT_STARTED)
+        'RECEIVED': STATE_DONE,
+    }.get(order_status or '', STATE_NOT_STARTED)
     stages.append(Stage('order', '订单', order_state, f'状态 {order_status}' if order_status else '未下单'))
 
     if receipt_status:
@@ -100,12 +114,18 @@ def derive_tracking_stages(
 
     invoice_state = STATE_NOT_STARTED
     invoice_detail = '未登记发票'
-    if invoice_statuses:
+    active_invoices = [s for s in invoice_statuses if s == 'ACTIVE']
+    voided_invoices = [s for s in invoice_statuses if s == 'VOIDED']
+    if active_invoices:
         invoice_state = STATE_DONE
-        invoice_detail = f'{len(invoice_statuses)} 张发票'
-    if voided_invoice:
+        invoice_detail = f'{len(active_invoices)} 张有效发票'
+    if voided_invoices and not active_invoices:
+        # 只有"作废后没有有效票顶上"才算阻塞：旧票作废、新票重开之后
+        # 阶段应回到正常 —— 旧判据是"出现过作废票就一直阻塞"，重开也清不掉。
         invoice_state = STATE_BLOCKED
-        invoice_detail += '（存在作废发票——需确认重开）'
+        invoice_detail = f'登记过 {len(voided_invoices)} 张发票但均已作废（需重开有效发票）'
+    elif voided_invoices:
+        invoice_detail += f'；作废 {len(voided_invoices)} 张'
     stages.append(Stage('invoice', '发票', invoice_state, invoice_detail))
 
     if payment_statuses:
@@ -118,8 +138,16 @@ def derive_tracking_stages(
         payment_state = STATE_NOT_STARTED
         payment_detail = '未付款'
     if refund_count:
-        payment_state = STATE_BLOCKED
-        payment_detail += f'；退款 {refund_count} 笔'
+        if 'PAID' in payment_statuses:
+            # 退款是正常业务动作（部分折让；纠错换票全额退款后会重付成功）：
+            # 还有未冲正的成功付款就不算阻塞 —— 旧判据"出现过退款就永久
+            # 异常阻塞"，纠错链正常走完也清不掉（与 B 组②给发票阶段做的
+            # "作废后没有有效票顶上才算阻塞"是同一个方向的修正）。
+            payment_detail += f'；退款 {refund_count} 笔'
+        else:
+            # 付款全部被冲正、且没有后续成功付款顶上 → 等待重付，才算阻塞
+            payment_state = STATE_BLOCKED
+            payment_detail += f'；退款 {refund_count} 笔（付款已全部冲正，待重新付款）'
     stages.append(Stage('payment', '付款与退款', payment_state, payment_detail))
 
     done = ('PAID', 'CLOSED')
@@ -133,6 +161,32 @@ def derive_tracking_stages(
         overall = STATE_RUNNING
     stages.insert(0, Stage('overall', '整体', overall, ''))
     return stages
+
+
+def amount_summary(
+    *,
+    invoices: Sequence[Mapping[str, Any]],
+    payments: Sequence[Mapping[str, Any]],
+) -> dict[str, int]:
+    """跟踪摘要的金额口径（纯函数 —— "求和"属于会静默算错的逻辑，按规则 11 只在这里做）。
+
+        invoice_active_fen  只算**有效**发票：作废票不参与金额（与三单匹配同口径；
+                            旧实现对全部发票求和，作废重开/纠错后必然算错）
+        paid_gross_fen      成功付款（PAID + REFUNDED）毛额
+        paid_net_fen        已付净额 = 毛额 − 已退，与预算的"已花"同账
+                            （旧实现只算 PAID 毛额，退满后显示 0）
+    """
+    invoice_active_fen = sum(
+        int(row.get('amount') or 0) for row in invoices if row.get('status') == 'ACTIVE'
+    )
+    successful = [p for p in payments if p.get('status') in ('PAID', 'REFUNDED')]
+    paid_gross_fen = sum(int(row.get('amount') or 0) for row in successful)
+    refunded_fen = sum(int(row.get('refunded_fen') or 0) for row in successful)
+    return {
+        'invoice_active_fen': invoice_active_fen,
+        'paid_gross_fen': paid_gross_fen,
+        'paid_net_fen': paid_gross_fen - refunded_fen,
+    }
 
 
 def match_summary(

@@ -304,6 +304,12 @@ class AttachmentRepositoryPort(Protocol):
 
     async def list_for_request(self, request_id: Any) -> Sequence[AttachmentView]: ...
 
+    async def list_for_request_including_deleted(
+        self, request_id: Any
+    ) -> Sequence[AttachmentView]:
+        """含**已软删**的附件（口径②的管理员只读入口，2026-12-21）。"""
+        ...
+
     async def soft_delete(self, attachment_id: Any) -> bool: ...
 
 
@@ -446,6 +452,12 @@ class ChatModelPort(Protocol):
     #: 执行位置由实现显式声明，不靠类名推断。
     #: `"local"` 表示进程内/本机推理，不套远端重试与熔断；未知实现按 `"remote"` 处理。
     execution_location: str
+
+    #: 回答是否由**模型生成**。`True` 表示抽取式兜底（检索原文摘录，没有模型参与）。
+    #: 与 `execution_location` 是两个正交的维度：llama.cpp 在本机推理
+    #: （`execution_location="local"`）但确实是模型生成（`is_extractive=False`）；
+    #: 把两者混在一个判据里，会让真模型的回答被记成"未调用模型"（实测踩到）。
+    is_extractive: bool
 
     def stream(
         self,
@@ -622,6 +634,16 @@ class PurchaseRepositoryPort(Protocol):
         to_status: str,
         extra: Mapping[str, Any] | None = None,
     ) -> bool: ...
+
+    async def lock_request(
+        self, request_id: Any, *, scope: RequestScope, actor_id: Any
+    ) -> PurchaseRequestView | None:
+        """锁住申请主行并返回**锁后的最新记录**；权限范围仍写进 WHERE。
+
+        终止（口径⑤）与定标共用这把主单行锁：`SELECT … FOR UPDATE`
+        把并发写者串行化，锁后判状态，败者得 409 而不是带着旧快照乱写。
+        """
+        ...
 
     # ---- 明细 ----
     async def list_items(self, request_id: Any) -> Sequence[PurchaseItemView]: ...

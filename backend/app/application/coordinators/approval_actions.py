@@ -29,7 +29,7 @@ from app.domain.enums import (
     RequestStatus,
 )
 from app.domain.events import APPROVAL_COMPLETED, APPROVAL_REJECTED
-from app.domain.permissions import RequestScope, resolve_request_scope
+from app.domain.permissions import RequestScope
 from app.errors import (
     BusinessError,
     ConflictError,
@@ -352,8 +352,8 @@ class ApprovalActionOpsMixin(ApprovalOpsCore):
         )
         return task, flow
 
-    @staticmethod
     async def _assert_can_act(
+        self,
         *,
         task: ApprovalTaskView,
         actor_id: uuid.UUID,
@@ -370,13 +370,17 @@ class ApprovalActionOpsMixin(ApprovalOpsCore):
         - 已被别人认领 → 只有认领人本人能处理。
 
         ============================ 为什么"部门范围"只加在或签那一支 ============================
-        会签的候选人是**建链时按部门范围挑出来的**（`_department_scope`），
-        两边本来就一致；再卡一次部门只会制造"被指派了却批不了"的死结。
+        会签的候选人是**建链时按部门范围挑出来的**，两边本来就一致；
+        再卡一次部门只会制造"被指派了却批不了"的死结。
         而或签**只有角色**这一个条件 —— 不补部门，同一个角色名就跨部门通行：
         行政部门的主管能看到、也能批掉采购部那一级的任务（实测确认过的越权面）。
 
-        判定复用 `_scope_for`（与申请列表、待办列表同一套判据）：
-        部门级角色只在本部门（含子部门）内可见，全公司角色不受限。
+        ============================ 部门范围必须带上子部门（实测踩到） ============================
+        判定复用 `_scope_for`（与申请列表、待办列表同一套判据）：部门级角色的
+        范围是**审批人所在部门 + 其子树**。之前这里直接调 `resolve_request_scope`
+        且不传 `sub_department_ids`，范围被算成**只有本部门** —— 行政部主管
+        反而批不了后勤组（子部门）的单子，与建链候选范围（申请部门及其上级链）
+        恰好互相矛盾：建链选中了他、办事又把他挡在门外。
         """
         if actor_id == request.requester_id:
             raise PermissionDeniedError("申请人不能审批自己的申请（职责分离）")
@@ -387,8 +391,8 @@ class ApprovalActionOpsMixin(ApprovalOpsCore):
         if task.role not in set(roles):
             raise PermissionDeniedError(f"这条审批任务需要 {task.role} 角色")
 
-        scope = resolve_request_scope(
-            roles, actor_id=actor_id, department_id=department_id
+        scope = await self._scope_for(
+            actor_id=actor_id, roles=roles, department_id=department_id
         )
         if scope.sees_all:
             return

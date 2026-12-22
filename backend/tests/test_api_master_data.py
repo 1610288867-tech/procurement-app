@@ -184,6 +184,37 @@ async def test_unknown_role_is_rejected_by_structure(client: AsyncClient) -> Non
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
+async def test_policy_with_missing_clause_anchor_is_rejected_on_save(
+    client: AsyncClient, cleanup: Cleanup
+) -> None:
+    """策略绑定条款锚点时**保存就解析**（与提交同一份 `resolve_clause_history`）。
+
+    B 组④口径：声明了 `clause_version` → 该版本必须存在。保存时不过这同一份
+    解析的话，"保存能过、提交必炸" —— 管理员以为存好了，申请人提交才 422。
+    """
+    policy = {
+        "steps": [
+            {
+                "order": 10,
+                "role": "DEPT_MANAGER",
+                "when": {"gte": ["amount_fen", 0]},
+                "clause_key": "NO-SUCH-CLAUSE-1.2",
+                "clause_version": 1,
+            }
+        ]
+    }
+    response = await client.post(
+        "/api/v1/admin/categories",
+        json={
+            "name": "条款锚点品类",
+            "code": _code("TCAT"),
+            "approval_policy": policy,
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "CLAUSE_ANCHOR_NOT_FOUND"
+
+
 async def test_field_typo_amount_is_rejected_with_field_name(
     client: AsyncClient, cleanup: Cleanup
 ) -> None:

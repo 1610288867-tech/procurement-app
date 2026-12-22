@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -489,6 +490,63 @@ async def test_order_is_refused_before_award(world: World) -> None:
     response = await _place_order(world.procurement, body["id"], body["version"])
     assert response.status_code == 409, response.text
     assert "不能下单" in response.json()["error"]["message"]
+
+
+async def test_concurrent_awards_one_wins_and_one_conflicts(world: World) -> None:
+    """**并发定标**：同一版本的两个定标请求 → 一个 200、一个 409，不双定标。
+
+    定标拿主单行锁、条件更新把 version 进 WHERE；旧实现在并发下死锁
+    或双双改写（修复后死锁收敛为 409）。两个请求用不同的幂等键
+    （两次独立操作），胜负只由乐观锁决定。
+    """
+    draft = await world.requester.post(
+        "/api/v1/requests",
+        json={"category_id": world.category["id"], "title": "并发定标"},
+    )
+    body = draft.json()
+    world.requests.append(uuid.UUID(body["id"]))
+    items = await world.requester.put(
+        f"/api/v1/requests/{body['id']}/items",
+        json={
+            "version": body["version"],
+            "items": [
+                {"name": "A4 复印纸", "quantity": 10, "unit": "包", "unit_price_fen": 2_500}
+            ],
+        },
+    )
+    assert items.status_code == 200, items.text
+    submitted = await world.requester.post(
+        f"/api/v1/requests/{body['id']}/submit",
+        json={"version": items.json()["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert submitted.status_code == 200, submitted.text
+    # 250 元只走 DEPT_MANAGER 一级
+    await _approve_my_level(world.manager, body["id"])
+
+    supplier = await world.add_supplier("并发定标供应商")
+    quoted = await world.procurement.post(
+        f"/api/v1/requests/{body['id']}/quotations",
+        json={"supplier_id": supplier["id"], "amount_fen": 2_000},
+    )
+    assert quoted.status_code == 201, quoted.text
+
+    version = (await world.requester.get(f"/api/v1/requests/{body['id']}")).json()[
+        "request"
+    ]["version"]
+
+    async def _award():
+        return await world.procurement.post(
+            f"/api/v1/requests/{body['id']}/award",
+            json={"supplier_id": supplier["id"], "version": version},
+            headers={"Idempotency-Key": uuid.uuid4().hex},
+        )
+
+    first, second = await asyncio.gather(_award(), _award())
+    codes = sorted([first.status_code, second.status_code])
+    assert codes == [200, 409], (
+        f"并发定标应当一胜一败，实际 {codes}：{first.text} / {second.text}"
+    )
 
 
 async def test_second_order_is_refused(world: World) -> None:

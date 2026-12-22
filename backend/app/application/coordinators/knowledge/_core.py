@@ -50,7 +50,7 @@ class KnowledgeOpsCore:
     _ensure_session: Callable[..., Any]
     _source_payload: Callable[..., Any]
     _answer_from_policy: Callable[..., Any]
-    _used_remote: Callable[..., Any]
+    _model_generated: Callable[..., Any]
     _reason: Callable[..., Any]
     _to_source: Callable[..., Any]
     _policy_searcher: Callable[..., Any]

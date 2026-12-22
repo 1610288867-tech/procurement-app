@@ -522,17 +522,32 @@ async def test_disabled_supplier_cannot_quote(world: World) -> None:
 
 
 async def test_quotation_records_a_timeline_event(world: World) -> None:
-    """登记报价写时间线事件，且**不改变主单状态**（还是 SOURCING）。"""
+    """登记报价写时间线事件，且**不改变主单状态**（还是 SOURCING）。
+
+    口径①（2026-12-21）：各家报价（含登记报价事件）是比价底牌，
+    申请人时间线里**整条剔除** —— 所以断言走采购（商业角色）的时间线；
+    申请人那一侧补一条"确实看不到"的正面断言。
+    """
     request = await _drive_to_sourcing(world.requester, world, 50_000)
     supplier = await world.add_supplier()
     await _quote(world.procurement, request["id"], supplier["id"], 40_000)
 
-    timeline = (await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")).json()
+    timeline = (await world.procurement.get(f"/api/v1/requests/{request['id']}/timeline")).json()
     last = timeline["events"][-1]
     assert last["event_type"] == "QUOTATION_ADDED"
     assert last["from_status"] == last["to_status"] == RequestStatus.SOURCING.value
     assert last["payload"]["amount_fen"] == 40_000
     assert last["payload"]["supplier_name"] == supplier["name"]
+
+    requester_events = [
+        event["event_type"]
+        for event in (
+            await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")
+        ).json()["events"]
+    ]
+    assert "QUOTATION_ADDED" not in requester_events, (
+        "登记报价事件对申请人必须整条隐藏（口径①）"
+    )
 
 
 # ================================================================ 3. 定标：验收 8.1
@@ -607,7 +622,7 @@ async def test_three_quotations_above_threshold_can_award(
     assert statuses[suppliers[0]["id"]] == QUOTE_NOT_SELECTED
     assert statuses[suppliers[2]["id"]] == QUOTE_NOT_SELECTED
 
-    timeline = (await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")).json()
+    timeline = (await world.procurement.get(f"/api/v1/requests/{request['id']}/timeline")).json()
     awarded = [event for event in timeline["events"] if event["event_type"] == "QUOTATION_AWARDED"]
     assert len(awarded) == 1
     assert awarded[0]["payload"]["deal_unit_price_fen"] == 380_000
@@ -619,6 +634,21 @@ async def test_three_quotations_above_threshold_can_award(
     }
     assert awarded[0]["from_status"] == RequestStatus.SOURCING.value
     assert awarded[0]["to_status"] == RequestStatus.AWARDED.value
+
+    # 口径①（2026-12-21）：申请人保留"成交价"（deal_unit_price_fen），
+    # 但各家有效报价（effective_quotes，比价底牌）必须被裁掉。
+    requester_timeline = (
+        await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")
+    ).json()
+    requester_awarded = [
+        event
+        for event in requester_timeline["events"]
+        if event["event_type"] == "QUOTATION_AWARDED"
+    ]
+    assert len(requester_awarded) == 1
+    assert requester_awarded[0]["payload"]["deal_unit_price_fen"] == 380_000
+    assert "effective_quotes" not in requester_awarded[0]["payload"]
+    assert "selection_reason" not in requester_awarded[0]["payload"]
 
 
 async def test_non_lowest_award_requires_and_persists_a_reason(world: World) -> None:
@@ -646,9 +676,18 @@ async def test_non_lowest_award_requires_and_persists_a_reason(world: World) -> 
     assert awarded.status_code == 200, awarded.text
     assert awarded.json()["quotation"]["selection_reason"] == reason.strip()
 
-    timeline = (await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")).json()
+    # 口径①（2026-12-21）：定标理由是比价底牌，商业角色看原文，申请人被裁掉。
+    timeline = (await world.procurement.get(f"/api/v1/requests/{request['id']}/timeline")).json()
     event = next(e for e in timeline["events"] if e["event_type"] == "QUOTATION_AWARDED")
     assert event["payload"]["selection_reason"] == reason.strip()
+
+    requester_timeline = (
+        await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")
+    ).json()
+    requester_event = next(
+        e for e in requester_timeline["events"] if e["event_type"] == "QUOTATION_AWARDED"
+    )
+    assert "selection_reason" not in requester_event["payload"]
 
 
 async def test_award_rejects_a_supplier_that_did_not_quote(world: World) -> None:

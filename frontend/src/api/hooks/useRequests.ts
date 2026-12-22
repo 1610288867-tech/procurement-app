@@ -148,3 +148,36 @@ export function useDiscardRequest() {
     onSuccess: (updated) => invalidate(updated.id),
   });
 }
+
+/** 终止两步（口径⑤，2026-12-21）：发起（采购，不改状态）与确认（财务，关单+释放预留）。 */
+export function useRequestTermination() {
+  const invalidate = useInvalidateRequests();
+  return useMutation({
+    mutationFn: ({
+      id,
+      reason,
+      idempotencyKey,
+    }: {
+      id: string;
+      reason: string;
+      idempotencyKey: string;
+    }) => api.requestTermination(id, reason, idempotencyKey),
+    onSuccess: (updated) => invalidate(updated.id),
+  });
+}
+
+export function useConfirmTermination() {
+  const invalidate = useInvalidateRequests();
+  return useMutation({
+    mutationFn: ({
+      id,
+      version,
+      idempotencyKey,
+    }: {
+      id: string;
+      version: number;
+      idempotencyKey: string;
+    }) => api.confirmTermination(id, version, idempotencyKey),
+    onSuccess: (updated) => invalidate(updated.id),
+  });
+}

@@ -14,11 +14,27 @@ from app.domain.attachments import (
     safe_kind,
     validate_upload,
 )
+from app.domain.enums import RequestStatus
 from app.domain.events import ATTACHMENT_ADDED, ATTACHMENT_REMOVED
+from app.domain.permissions import ROLE_ADMIN
 from app.errors import (
     BusinessError,
     NotFoundError,
     PermissionDeniedError,
+)
+
+#: 定标（AWARDED）起的各状态**不可再删除附件**（口径②，2026-12-21 拍板）：
+#: 定标之后的附件是定价与验收的依据，事后抽走会让"当时凭什么这么定"无从核对。
+#: 归档（CLOSED）也在此列 —— 归档后增删都不允许，与付款/退款同一道终态闸。
+_NO_DELETE_AFTER_STATUSES = frozenset(
+    {
+        RequestStatus.AWARDED.value,
+        RequestStatus.ORDERED.value,
+        RequestStatus.RECEIVED.value,
+        RequestStatus.INVOICED.value,
+        RequestStatus.PAID.value,
+        RequestStatus.CLOSED.value,
+    }
 )
 
 
@@ -67,6 +83,13 @@ class AttachmentOpsMixin(PurchaseOpsCore):
         )
         if record is None:
             raise NotFoundError(f"采购申请不存在：{request_id}")
+        # 口径②：归档（CLOSED）是终态，增删都不允许 —— 与付款/退款同一道闸。
+        if record.status == RequestStatus.CLOSED.value:
+            raise BusinessError(
+                "这张申请已归档（终态），不能再上传附件",
+                status_code=409,
+                code="ATTACHMENT_ARCHIVED_REQUEST",
+            )
 
         try:
             validated = validate_upload(
@@ -144,6 +167,11 @@ class AttachmentOpsMixin(PurchaseOpsCore):
             is None
         ):
             raise NotFoundError(f"采购申请不存在：{request_id}")
+        # 口径②（2026-12-21 拍板）：管理员保留**已删附件的只读入口** ——
+        # 软删留了事件，但列表里看不到就等于"查无此件"，事后核对无从下手。
+        # 管理员的响应里带 `deleted_at`（边界层模型），普通用户仍只见有效附件。
+        if ROLE_ADMIN in set(roles):
+            return await self._attachments.list_for_request_including_deleted(request_id)
         return await self._attachments.list_for_request(request_id)
 
     async def open_attachment(
@@ -203,15 +231,16 @@ class AttachmentOpsMixin(PurchaseOpsCore):
     ) -> AttachmentView:
         """删除附件。**软删除**（写 `deleted_at`），磁盘上的文件留着。
 
-        ============================ 谁能删 ============================
-        与读取**同一条判定**：能看到这张申请，就能删它挂的附件。
-        上传用的也是这条（见 `upload_attachment`）—— 三处口径一致，
-        不会出现"能传不能删"或"看不到却能删"这种自相矛盾的组合。
+        ============================ 谁能删（口径②，2026-12-21 拍板） ============================
+        **上传者本人**，且申请还没走到定标（AWARDED 起禁删，CLOSED 归档增删
+        全禁）。旧口径"看得到就能删"会让申请人删掉采购上传的报价单 ——
+        那是别人的工作产物；定标后再删则让"当时凭什么这么定"无从核对。
+        管理员要回看已删附件走列表接口的只读入口（`list_attachments`）。
 
         越权语义照抄读取那条：
             附件不存在 / 已被删        → 404
             附件在，但它挂的申请看不到  → **403**
-            看得到                     → 删除
+            看得到但不是上传者 / 已定标 → 403 / 409
 
         ============================ 为什么是软删除 ============================
         附件是审计证据（报价单、合同、发票）。物理删除会让"当时到底附了什么"
@@ -242,6 +271,21 @@ class AttachmentOpsMixin(PurchaseOpsCore):
         )
         if record is None:
             raise PermissionDeniedError("无权删除该附件")
+
+        # ============================ 谁能删（口径②，2026-12-21 拍板） ============================
+        # 旧口径"看得到就能删"过于宽：申请人能看到自己单子的全部附件，
+        # 却可以把采购上传的报价单删掉 —— 那是别人的工作产物。
+        # 现在两层：**上传者本人**；且申请还没走到定标（AWARDED 起，
+        # 附件是定价与验收依据，事后抽走让"当时凭什么这么定"无从核对）。
+        if attachment.uploaded_by != actor_id:
+            raise PermissionDeniedError("只有上传者本人可以删除这份附件")
+        if record.status in _NO_DELETE_AFTER_STATUSES:
+            raise BusinessError(
+                f"这张申请已是 {record.status}，附件不可再删除"
+                "（定标后附件是定价与验收的依据；归档后增删都不允许）",
+                status_code=409,
+                code="ATTACHMENT_LOCKED_AFTER_AWARD",
+            )
 
         # 条件更新：`deleted_at IS NULL` 在 WHERE 里。返回 False = 别人已经删过了。
         # 这里报 **404 而不是 409**：对调用方来说"你要删的东西已经没了"与

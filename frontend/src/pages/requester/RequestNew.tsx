@@ -97,7 +97,8 @@ export default function RequestNew() {
   const me = useMe();
   // 管理员看到的品类更全（含停用）；普通用户走公开列表
   const isAdmin = me.data?.roles.includes("ADMIN") ?? false;
-  const adminCategories = useAdminCategories();
+  // enabled=isAdmin：非管理员不发 admin 请求（否则必 403，白写一条越权留痕）
+  const adminCategories = useAdminCategories(isAdmin);
   const publicCategories = useCategories();
   const categoriesQuery = isAdmin ? adminCategories : publicCategories;
 

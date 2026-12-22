@@ -816,6 +816,10 @@ export type AttachmentOut = {
      */
     created_at: string;
     /**
+     * Deleted At
+     */
+    deleted_at?: string | null;
+    /**
      * Id
      */
     id: string;
@@ -3844,7 +3848,7 @@ export type RequestPatchIn = {
  * 直接进 SQL 参数、直接做 JSON 字段都不用再 `.value` 一次，
  * 少一层转换就少一处写错的机会。
  */
-export type RequestStatus = 'DRAFT' | 'IN_APPROVAL' | 'DISCARDED' | 'WITHDRAWN' | 'SOURCING' | 'REJECTED' | 'AWARDED' | 'ORDERED' | 'RECEIVED' | 'INVOICED' | 'PAID' | 'CLOSED';
+export type RequestStatus = 'DRAFT' | 'IN_APPROVAL' | 'DISCARDED' | 'WITHDRAWN' | 'SOURCING' | 'REJECTED' | 'AWARDED' | 'ORDERED' | 'RECEIVED' | 'INVOICED' | 'PAID' | 'CLOSED' | 'TERMINATED';
 
 /**
  * ScenarioChainResultOut
@@ -4258,6 +4262,18 @@ export type TaskVersionIn = {
      * Version
      */
     version: number;
+};
+
+/**
+ * TerminationRequestIn
+ *
+ * 发起终止（口径⑤）：不改状态，只挂起终止意愿，所以不带版本号。
+ */
+export type TerminationRequestIn = {
+    /**
+     * Reason
+     */
+    reason: string;
 };
 
 /**
@@ -7723,6 +7739,92 @@ export type SubmitRequestApiV1RequestsRequestIdSubmitPostResponses = {
 
 export type SubmitRequestApiV1RequestsRequestIdSubmitPostResponse = SubmitRequestApiV1RequestsRequestIdSubmitPostResponses[keyof SubmitRequestApiV1RequestsRequestIdSubmitPostResponses];
 
+export type RequestTerminationApiV1RequestsRequestIdTerminationPostData = {
+    body: TerminationRequestIn;
+    headers?: {
+        /**
+         * Idempotency-Key
+         */
+        'Idempotency-Key'?: string | null;
+    };
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/termination';
+};
+
+export type RequestTerminationApiV1RequestsRequestIdTerminationPostErrors = {
+    /**
+     * 不存在或不在可见范围内
+     */
+    404: unknown;
+    /**
+     * 状态不允许终止 / 已有待确认的发起 / 同键不同载荷
+     */
+    409: unknown;
+    /**
+     * 缺少幂等键，或未写明终止理由
+     */
+    422: unknown;
+};
+
+export type RequestTerminationApiV1RequestsRequestIdTerminationPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: RequestOut;
+};
+
+export type RequestTerminationApiV1RequestsRequestIdTerminationPostResponse = RequestTerminationApiV1RequestsRequestIdTerminationPostResponses[keyof RequestTerminationApiV1RequestsRequestIdTerminationPostResponses];
+
+export type ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostData = {
+    body: VersionIn;
+    headers?: {
+        /**
+         * Idempotency-Key
+         */
+        'Idempotency-Key'?: string | null;
+    };
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/v1/requests/{request_id}/termination/confirm';
+};
+
+export type ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostErrors = {
+    /**
+     * 不存在或不在可见范围内
+     */
+    404: unknown;
+    /**
+     * 状态不允许终止 / 没有采购的发起记录 / 版本过期 / 同键不同载荷
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostError = ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostErrors[keyof ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostErrors];
+
+export type ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: RequestOut;
+};
+
+export type ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostResponse = ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostResponses[keyof ConfirmTerminationApiV1RequestsRequestIdTerminationConfirmPostResponses];
+
 export type GetTimelineApiV1RequestsRequestIdTimelineGetData = {
     body?: never;
     path: {
@@ -7886,6 +7988,24 @@ export type ListSuppliersApiV1SuppliersGetResponses = {
 };
 
 export type ListSuppliersApiV1SuppliersGetResponse = ListSuppliersApiV1SuppliersGetResponses[keyof ListSuppliersApiV1SuppliersGetResponses];
+
+export type ListAllSuppliersApiV1SuppliersAllGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/suppliers/all';
+};
+
+export type ListAllSuppliersApiV1SuppliersAllGetResponses = {
+    /**
+     * Response List All Suppliers Api V1 Suppliers All Get
+     *
+     * Successful Response
+     */
+    200: Array<SupplierOut>;
+};
+
+export type ListAllSuppliersApiV1SuppliersAllGetResponse = ListAllSuppliersApiV1SuppliersAllGetResponses[keyof ListAllSuppliersApiV1SuppliersAllGetResponses];
 
 export type SupplierPerformanceApiV1SuppliersSupplierIdPerformanceGetData = {
     body?: never;

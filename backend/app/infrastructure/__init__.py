@@ -4,7 +4,7 @@
     runtime.py       组合根：**唯一的注入点**，把端口接到具体实现
     security.py      JWT + Argon2（M3）
     object_store.py  本地目录对象存储（M7）
-    login_throttle.py 登录限流（M3，进程内内存字典，不引 Redis）
+    login_throttle.py 登录限流（M3；M17.5 起计数存 PostgreSQL，多进程共享）
     llm.py           httpx 直连 LLM（M9）
     records/         ORM 映射，**一个聚合一个文件**
     repositories/    数据访问，**一个聚合一个文件**

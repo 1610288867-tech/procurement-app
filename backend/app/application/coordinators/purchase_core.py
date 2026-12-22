@@ -26,6 +26,9 @@ from app.domain.attachments import (
 #: 撤回请求会拿到提交请求的响应，而且看起来一切正常。
 SCOPE_SUBMIT = "POST:/api/v1/requests/{id}/submit"
 SCOPE_WITHDRAW = "POST:/api/v1/requests/{id}/withdraw"
+#: 终止（口径⑤，2026-12-21）：采购发起与财务确认是两个独立端点、两把幂等键。
+SCOPE_TERMINATE_REQUEST = "POST:/api/v1/requests/{id}/termination"
+SCOPE_TERMINATE_CONFIRM = "POST:/api/v1/requests/{id}/termination/confirm"
 #: 确认 Agent 提案后真正建草稿。scope 按项目约定写成 `METHOD:/path`。
 #: 幂等键是**确认令牌**（由"谁 + 什么内容"算出，天然唯一）。
 SCOPE_CREATE_DRAFT = "POST:/api/v1/chat/confirm-draft"

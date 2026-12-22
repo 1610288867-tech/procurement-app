@@ -42,6 +42,7 @@ from mcp.client.stdio import stdio_client  # noqa: E402
 EXPECTED_TOOLS = {
     "list_my_purchase_requests",
     "get_purchase_request",
+    "get_purchase_request_by_reference",
     "list_my_approval_todos",
     "search_policy",
 }

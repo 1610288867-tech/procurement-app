@@ -65,8 +65,9 @@ class TrackingRepository:
         )
 
     async def payments(self, request_id: uuid.UUID) -> list[dict]:
+        # refunded_fen 参与净额口径（已付净额 = 成功付款毛额 − 已退），见 domain/tracking.amount_summary
         return await self._rows(
-            'select attempt_no, status, amount from payments where request_id = :rid order by attempt_no',
+            'select attempt_no, status, amount, refunded_fen from payments where request_id = :rid order by attempt_no',
             {'rid': request_id},
         )
 

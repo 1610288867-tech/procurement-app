@@ -298,6 +298,103 @@ async def test_performance_aggregates_delivery_acceptance_and_price(
     assert body["orders"][0]["promised_on"] == (datetime.now(UTC) - timedelta(days=3)).date().isoformat()
 
 
+async def test_undelivered_order_does_not_drag_down_acceptance_rate(
+    performance_world: dict[str, object], admin_client: AsyncClient
+) -> None:
+    """**未收货的订单不进合格率分母**：它反映"还没到货"，不是"货不合格"。
+
+    旧实现分母按全部订单取（含未收货），与注释承诺的"分母相同"正好相反 ——
+    一张 100 件的未收货订单会把 9/10 拉成 9/110。分母改为与分子同一集合
+    （已收货订单）后，合格率保持 0.9；未收货订单改由超期未收货计数呈现。
+    """
+    supplier = performance_world["supplier"]
+    stamp = performance_world["stamp"]
+    assert isinstance(supplier, dict)
+
+    # 给这家供应商再插一张**未收货**的大订单（100 件）。
+    # 一张申请只能有一张订单（uq_order_request），所以新订单挂在新申请上。
+    me = await admin_client.get("/api/v1/auth/me")
+    admin_id = uuid.UUID(me.json()["id"])
+    async with SessionFactory() as session:
+        first_request = (
+            await session.execute(
+                select(PurchaseRequestRecord).where(
+                    PurchaseRequestRecord.code == f"PR-PERF-{stamp}"
+                )
+            )
+        ).scalar_one()
+        open_request = PurchaseRequestRecord(
+            code=f"PR-PERF-OPEN-{stamp}",
+            requester_id=first_request.requester_id,
+            department_id=first_request.department_id,
+            category_id=first_request.category_id,
+            title=f"绩效未收货单 {stamp}",
+            amount_total=1_000_000,
+            status="ORDERED",
+            version=1,
+            form_data={},
+        )
+        session.add(open_request)
+        await session.flush()
+        open_order = PurchaseOrderRecord(
+            request_id=open_request.id,
+            supplier_id=uuid.UUID(supplier["id"]),
+            order_no=f"PO-OPEN-{stamp}",
+            amount=1_000_000,
+            status="ORDERED",
+            created_by=admin_id,
+            ordered_at=datetime.now(UTC) - timedelta(days=1),
+        )
+        session.add(open_order)
+        await session.flush()
+        session.add(
+            PurchaseOrderLineRecord(
+                order_id=open_order.id,
+                item_id=uuid.uuid4(),
+                line_no=1,
+                name="未到货物料",
+                spec=None,
+                quantity=100,
+                unit="件",
+                unit_price=10_000,
+                amount=1_000_000,
+            )
+        )
+        await session.commit()
+        open_request_id = open_request.id
+        open_order_id = open_order.id
+
+    try:
+        response = await admin_client.get(
+            f"/api/v1/suppliers/{supplier['id']}/performance"
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+
+        assert body["accepted_quantity"] == 9
+        assert body["ordered_quantity"] == 10, "分母只含已收货订单"
+        assert body["acceptance_rate"] == 0.9
+        # 未收货订单仍在交付侧可见（超期未收货计数）
+        assert body["delivery"]["order_count"] == 2
+        assert body["delivery"]["delivered_count"] == 1
+    finally:
+        async with SessionFactory() as session:
+            await session.execute(
+                delete(PurchaseOrderLineRecord).where(
+                    PurchaseOrderLineRecord.order_id == open_order_id
+                )
+            )
+            await session.execute(
+                delete(PurchaseOrderRecord).where(PurchaseOrderRecord.id == open_order_id)
+            )
+            await session.execute(
+                delete(PurchaseRequestRecord).where(
+                    PurchaseRequestRecord.id == open_request_id
+                )
+            )
+            await session.commit()
+
+
 async def test_performance_is_not_visible_to_requesters(
     performance_world: dict[str, object], admin_client: AsyncClient
 ) -> None:

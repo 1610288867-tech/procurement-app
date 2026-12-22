@@ -121,6 +121,9 @@ export default function AgentTasks() {
   // `crypto.randomUUID()`：每次重试都是新键，等于没有幂等；
   // 且 randomUUID 只在安全上下文可用（HTTP 直连会直接抛）。
   const [startKey, rotateStartKey] = useIdempotencyKey();
+  // 取消失败的提示：不提示的话用户点了"取消"什么都没发生 —— 而运行中任务
+  // 的版本随心跳不断变化，409（状态刚变）是最常见的失败原因。
+  const [cancelError, setCancelError] = useState<Error | null>(null);
   const start = useMutation({
     mutationFn: () =>
       request<AgentTask>("/api/v1/agent-tasks", {
@@ -141,7 +144,18 @@ export default function AgentTasks() {
         method: "POST",
         body: JSON.stringify({ version: task.version }),
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["agent-tasks"] }),
+    onSuccess: () => {
+      setCancelError(null);
+      void queryClient.invalidateQueries({ queryKey: ["agent-tasks"] });
+    },
+    onError: (error) => {
+      const detail = error instanceof Error ? error.message : "请求没有成功";
+      setCancelError(
+        new Error(
+          `${detail} —— 任务状态可能刚发生变化，请刷新列表后再试一次。`,
+        ),
+      );
+    },
   });
 
   return (
@@ -249,6 +263,7 @@ export default function AgentTasks() {
 
       <Card title="任务列表" description={tasks.data ? `共 ${tasks.data.total} 个任务。` : undefined}>
         {tasks.isPending ? <SkeletonTable rows={5} /> : null}
+        <ErrorNote error={cancelError} />
         {tasks.data?.items.length === 0 ? <EmptyState>还没有异步任务。</EmptyState> : null}
         <ol className="space-y-3">
           {tasks.data?.items.map((task) => {

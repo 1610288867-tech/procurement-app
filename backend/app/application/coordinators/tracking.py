@@ -9,8 +9,8 @@ import uuid
 from typing import Any
 
 from app.domain.org import descendant_ids, parent_map
-from app.domain.permissions import resolve_request_scope
-from app.domain.tracking import derive_tracking_stages, match_summary
+from app.domain.permissions import resolve_request_scope, sees_commercial_details
+from app.domain.tracking import amount_summary, derive_tracking_stages, match_summary
 from app.errors import NotFoundError
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.tracking_repo import TrackingRepository
@@ -55,7 +55,6 @@ class TrackingCoordinator:
         refunds = await repo.refunds(request_id)
         transactions = await repo.budget_transactions(request_id)
 
-        voided = any(i.get('status') == 'VOIDED' for i in invoices)
         stages = derive_tracking_stages(
             request_status=row['status'],
             flow_status=(flow or {}).get('status'),
@@ -65,13 +64,26 @@ class TrackingCoordinator:
             order_status=(order or {}).get('status'),
             receipt_status=(receipt or {}).get('status'),
             invoice_statuses=[str(i.get('status') or '') for i in invoices],
-            voided_invoice=voided,
             payment_statuses=[str(p.get('status') or '') for p in payments],
             refund_count=len(refunds),
         )
-        invoice_sum = sum(int(i.get('amount') or 0) for i in invoices)
-        paid_sum = sum(int(p.get('amount') or 0) for p in payments if p.get('status') == 'PAID')
+        # 求和只信 domain 纯函数：只算有效发票、已付按净额（协调者不再手写 sum）
+        amounts = amount_summary(invoices=invoices, payments=payments)
         order_amount = (order or {}).get('amount')
+
+        # ============================ 申请人视角（口径①，2026-12-21 拍板） ============================
+        # 落选各家报价与预算流水只给商业角色；申请人保留成交供应商与成交价
+        # （SELECTED 那一行）、收货与付款状态。阶段派生仍用**全量**数据
+        # （"N 家报价，已定标"的家数不泄露任何一家的情况），只过滤输出字段。
+        # 证据包 releases 与时间线走同一个 events.requester_visible_event ——
+        # 判据都出自 permissions.sees_commercial_details，口径一处。
+        commercial_viewer = sees_commercial_details(roles)
+        visible_quotations = (
+            quotations
+            if commercial_viewer
+            else [q for q in quotations if q.get('status') == 'SELECTED']
+        )
+        visible_transactions = transactions if commercial_viewer else []
 
         def safe(v: Any) -> Any:
             return str(v) if isinstance(v, uuid.UUID) else v
@@ -86,16 +98,16 @@ class TrackingCoordinator:
                 'current_step_order': (flow or {}).get('current_step_order'),
                 'tasks': tasks,
             },
-            'quotations': quotations,
+            'quotations': visible_quotations,
             'order': order,
             'receipt': receipt,
             'invoices': invoices,
             'payments': payments,
             'refunds': refunds,
-            'budget_transactions': transactions,
+            'budget_transactions': visible_transactions,
             'match': match_summary(
                 order_amount_fen=order_amount,
-                invoice_amount_fen=invoice_sum,
-                paid_amount_fen=paid_sum,
+                invoice_amount_fen=amounts['invoice_active_fen'],
+                paid_amount_fen=amounts['paid_net_fen'],
             ),
         }

@@ -27,11 +27,12 @@ from app.application.coordinators.decision import DecisionCoordinator
 from app.application.coordinators.purchase import PurchaseCoordinator
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import PurchaseRequestView
-from app.boundaries.deps import CurrentUser, SessionDep
+from app.boundaries.deps import CurrentUser, SessionDep, require_roles
 from app.boundaries.http.approvals import approval_coordinator
 from app.config import get_settings
 from app.database import SessionFactory
 from app.domain.enums import RequestStatus
+from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE, ROLE_PROCUREMENT
 from app.errors import BusinessError
 from app.infrastructure.image_probe import decode_image
 from app.infrastructure.object_store import LocalObjectStore
@@ -186,6 +187,12 @@ class ItemsReplaceIn(BaseModel):
 
 class VersionIn(BaseModel):
     version: int = Field(ge=1)
+
+
+class TerminationRequestIn(BaseModel):
+    """发起终止（口径⑤）：不改状态，只挂起终止意愿，所以不带版本号。"""
+
+    reason: str = Field(min_length=1, max_length=2000)
 
 
 # ------------------------------------------------------------------ 响应
@@ -614,6 +621,75 @@ async def withdraw_request(
     session: SessionDep,
 ) -> RequestOut:
     result = await purchase_coordinator(session).withdraw(
+        request_id=request_id,
+        actor_id=user.id,
+        department_id=user.department_id,
+        roles=user.roles,
+        expected_version=payload.version,
+        idempotency_key=key,
+    )
+    return _request_out(result)
+
+
+@router.post(
+    "/{request_id}/termination",
+    response_model=RequestOut,
+    summary="发起终止（采购；幂等）",
+    dependencies=[Depends(require_roles(ROLE_PROCUREMENT, ROLE_ADMIN))],
+    responses={
+        404: {"description": "不存在或不在可见范围内"},
+        409: {"description": "状态不允许终止 / 已有待确认的发起 / 同键不同载荷"},
+        422: {"description": "缺少幂等键，或未写明终止理由"},
+    },
+)
+async def request_termination(
+    request_id: uuid.UUID,
+    payload: TerminationRequestIn,
+    key: IdempotencyKey,
+    user: CurrentUser,
+    session: SessionDep,
+) -> RequestOut:
+    """发起终止（口径⑤，2026-12-21 拍板）。
+
+    两步操作的第一步：只写 `REQUEST_TERMINATION_REQUESTED` 事件，
+    **不改状态**；财务确认后才推进到 TERMINATED 并释放预算预留。
+    发起只留给采购（财务走确认端点）—— 发起与确认分开是这对闸的本意。
+    """
+    result = await purchase_coordinator(session).request_termination(
+        request_id=request_id,
+        actor_id=user.id,
+        department_id=user.department_id,
+        roles=user.roles,
+        reason=payload.reason,
+        idempotency_key=key,
+    )
+    return _request_out(result)
+
+
+@router.post(
+    "/{request_id}/termination/confirm",
+    response_model=RequestOut,
+    summary="确认终止（财务；幂等）",
+    dependencies=[Depends(require_roles(ROLE_FINANCE, ROLE_ADMIN))],
+    responses={
+        404: {"description": "不存在或不在可见范围内"},
+        409: {
+            "description": (
+                "状态不允许终止 / 没有采购的发起记录 / 版本过期 / 同键不同载荷"
+            )
+        },
+    },
+)
+async def confirm_termination(
+    request_id: uuid.UUID,
+    payload: VersionIn,
+    key: IdempotencyKey,
+    user: CurrentUser,
+    session: SessionDep,
+) -> RequestOut:
+    """确认终止（口径⑤）：`SOURCING / AWARDED → TERMINATED`，
+    同一事务里释放这笔申请还占着的预算预留。"""
+    result = await purchase_coordinator(session).confirm_termination(
         request_id=request_id,
         actor_id=user.id,
         department_id=user.department_id,

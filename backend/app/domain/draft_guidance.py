@@ -10,6 +10,14 @@ from typing import Any
 
 _CREATE_CUES = ("帮我创建", "帮我建", "新建采购申请", "创建采购申请", "我要采购")
 _CANCEL_CUES = ("取消", "不建了", "放弃")
+#: 问**流程/要求**的标记词："创建采购申请的流程是什么"这类制度问句
+#: 包含"创建采购申请"字样，之前子串匹配把它当成建单指令直接进了表单状态
+#: （实测误伤）。含这些词时不算建单意图 —— 漏识别的代价只是不走表单引导
+#: （模型会照常接手回答），比误进表单无害。
+_GUIDANCE_QUESTION_MARKERS = (
+    "流程", "步骤", "怎么", "怎样", "如何", "什么", "哪些",
+    "要求", "条件", "规定", "限制", "门槛",
+)
 _QUANTITY = re.compile(r"^\s*(\d+)\s*(?:台|个|件|只|支|盒|包|箱|桶|本)?\s*$")
 _PRICE = re.compile(r"^\s*(\d+(?:\.\d{1,2})?)\s*(?:元|块)?\s*$")
 _QUOTED = r"[“\"「『]([^”\"」』]{1,200})[”\"」』]"
@@ -44,9 +52,16 @@ class ParsedField:
 
 
 def is_create_intent(question: str) -> bool:
-    """只识别明确的建单请求；制度问法不进表单状态。"""
+    """只识别明确的建单请求；制度问法不进表单状态。
+
+    限定为**祈使句式**：含"流程/怎么/什么"等询问标记的句子（哪怕带建单字样）
+    是在问制度，不是要现在建单 —— 子串命中不等于意图（实测误伤"创建采购申请
+    的流程是什么"）。
+    """
     normalized = question.strip()
-    return any(cue in normalized for cue in _CREATE_CUES)
+    if not any(cue in normalized for cue in _CREATE_CUES):
+        return False
+    return not any(marker in normalized for marker in _GUIDANCE_QUESTION_MARKERS)
 
 
 def is_cancel_intent(question: str) -> bool:

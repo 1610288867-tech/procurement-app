@@ -9,7 +9,8 @@
 
 import pytest
 
-from app.domain.permissions import Visibility, resolve_visibility
+from app.domain.events import requester_visible_event
+from app.domain.permissions import Visibility, resolve_visibility, sees_commercial_details
 
 pytestmark = pytest.mark.unit
 
@@ -54,3 +55,55 @@ def test_widest_role_wins_when_a_user_holds_several() -> None:
 def test_visibility_orders_from_narrow_to_wide() -> None:
     """顺序本身是逻辑的一部分：取最大靠它，别把顺序改反。"""
     assert Visibility.SELF < Visibility.DEPARTMENT < Visibility.ALL
+
+
+# ============================ 商业敏感细节（口径①，2026-12-21 拍板） ============================
+
+
+def test_commercial_roles_see_quote_and_budget_details() -> None:
+    """采购 / 财务 / GM / 管理员可以看落选报价、定标理由与预算流水。"""
+    for role in ("PROCUREMENT", "FINANCE", "GM", "ADMIN"):
+        assert sees_commercial_details([role]) is True, role
+
+
+def test_non_commercial_roles_do_not_see_commercial_details() -> None:
+    """申请人 / 部门级审批人 / 收货员看不到比价底牌 —— 他们不需要它。"""
+    for role in ("REQUESTER", "DEPT_MANAGER", "DEPT_HEAD", "RECEIVER"):
+        assert sees_commercial_details([role]) is False, role
+
+
+def test_holding_any_commercial_role_is_enough() -> None:
+    """兼职（如 REQUESTER 兼 PROCUREMENT）按持有的全部角色判定。"""
+    assert sees_commercial_details(["REQUESTER", "PROCUREMENT"]) is True
+    assert sees_commercial_details(["DEPT_MANAGER", "FINANCE"]) is True
+
+
+def test_requester_visible_event_rules() -> None:
+    """事件收口（同源唯一实现）：
+    各家报价整条剔除；定标保留成交供应商与成交价、剔除理由与各家报价；其余原样。
+    """
+    # QUOTATION_ADDED：整条不可见
+    keep, payload = requester_visible_event(
+        "QUOTATION_ADDED", {"supplier_name": "甲", "amount_fen": 100}
+    )
+    assert keep is False and payload == {}
+    # QUOTATION_AWARDED：裁掉 selection_reason / effective_quotes，其余保留
+    award_payload = {
+        "supplier_name": "甲",
+        "deal_unit_price_fen": 2_000,
+        "selection_reason": "价格最低且交期可控",
+        "effective_quotes": [{"supplier_name": "乙", "amount_fen": 90}],
+    }
+    keep, payload = requester_visible_event("QUOTATION_AWARDED", award_payload)
+    assert keep is True
+    assert payload["supplier_name"] == "甲"
+    assert payload["deal_unit_price_fen"] == 2_000
+    assert "selection_reason" not in payload
+    assert "effective_quotes" not in payload
+    # 其他事件原样保留（返回拷贝，不共享可变引用）
+    keep, payload = requester_visible_event(
+        "PAYMENT_COMPLETED", {"amount_fen": 24_000, "released_fen": 0}
+    )
+    assert keep is True
+    assert payload == {"amount_fen": 24_000, "released_fen": 0}
+    assert payload is not None

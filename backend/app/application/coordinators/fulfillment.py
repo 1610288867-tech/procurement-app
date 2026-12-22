@@ -43,6 +43,7 @@ from app.domain.events import GOODS_RECEIVED, ORDER_PLACED
 from app.domain.fulfillment import (
     SourcingOrderError,
     build_order_lines,
+    check_within_approved_amount,
     is_fully_received,
     order_amount_fen,
     receipt_plan,
@@ -346,6 +347,17 @@ class FulfillmentCoordinator:
         except SourcingOrderError as exc:
             raise BusinessError(str(exc), status_code=422, code=exc.code) from exc
         amount_fen = order_amount_fen(drafts)
+        # 与定标同一道闸（同一纯函数）：定标后不可撤回，这里再拦一次是
+        # 防御"定标之后申请金额被调低"的路径 —— 双层兜底，文案指向上游。
+        order_problem = check_within_approved_amount(
+            proposed_amount_fen=amount_fen,
+            request_amount_fen=int(request.amount_total),
+            stage="下单",
+        )
+        if order_problem:
+            raise BusinessError(
+                order_problem, status_code=422, code="ORDER_OVER_REQUEST_AMOUNT"
+            )
 
         try:
             order = await self._fulfillment.create_order(

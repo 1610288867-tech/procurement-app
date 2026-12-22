@@ -57,6 +57,7 @@ KNOWN_REQUEST_STATUSES = (
     RequestStatus.INVOICED.value,  # M10 / 8.3
     RequestStatus.PAID.value,  # M10 / 8.4
     RequestStatus.CLOSED.value,  # M10 / 8.4
+    RequestStatus.TERMINATED.value,  # 口径⑤（2026-12-21）：采购发起 + 财务确认的终止终态
 )
 
 

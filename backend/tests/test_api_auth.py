@@ -16,6 +16,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 
 from app.database import SessionFactory
+from app.infrastructure.login_throttle import login_throttle
 from app.infrastructure.records.auth import UserRecord
 from tests.conftest import TEST_PASSWORD, Account, UserFactory
 
@@ -117,6 +118,60 @@ async def test_correct_password_after_a_few_failures_still_works(
         "/api/v1/auth/login",
         json={"username": user.username, "password": TEST_PASSWORD},
     )).status_code == 200
+
+
+async def test_correct_password_still_works_while_locked(
+    client: AsyncClient, user_factory: UserFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**锁定窗口内正确口令照样放行**（堵零成本的恶意锁定通道）。
+
+    5 次错误后进入锁定：错误口令 → 429（不透露"密码其实是对的"）；
+    正确口令 → 200 放行并清零计数 —— 锁只针对"这个窗口内继续猜错的人"，
+    不该把知道密码的本人关在门外。成功后计数清零，下一次错误是 401 而不是 429。
+
+    校验限频（口径④）在本用例里关掉（gap=0 永远放行租约）——
+    它专门测"放行"语义，限频自己由下一条用例钉住。
+    """
+    monkeypatch.setattr(login_throttle, "_verify_gap", 0.0)
+    user = await user_factory(roles=["REQUESTER"])
+    wrong = {"username": user.username, "password": "wrong"}
+    for _ in range(5):
+        await client.post("/api/v1/auth/login", json=wrong)
+    assert (await client.post("/api/v1/auth/login", json=wrong)).status_code == 429
+
+    ok = await client.post(
+        "/api/v1/auth/login",
+        json={"username": user.username, "password": TEST_PASSWORD},
+    )
+    assert ok.status_code == 200, ok.text
+
+    # 计数已清零：再一次错误是 401（重新计数），不是 429（还在锁着）
+    assert (await client.post("/api/v1/auth/login", json=wrong)).status_code == 401
+
+
+async def test_locked_window_throttles_real_verifications(
+    client: AsyncClient, user_factory: UserFactory
+) -> None:
+    """**锁定窗口内每 60 秒只放行一次真实校验**（口径④，2026-12-21 拍板）。
+
+    B 组⑦堵住了零成本恶意锁定，但留下另一面：锁定期间每次尝试都真的跑
+    Argon2，猜测带宽退化为吞吐。现在窗口内第一次尝试消耗租约（照常 429），
+    之后 60 秒内的尝试 —— **即使密码正确** —— 没有租约，直接 429
+    （连 Argon2 都不跑，也不透露"密码其实是对的"）。
+    """
+    user = await user_factory(roles=["REQUESTER"])
+    wrong = {"username": user.username, "password": "wrong"}
+    for _ in range(5):
+        await client.post("/api/v1/auth/login", json=wrong)
+
+    # 第一次尝试拿走租约：密码错 → 429（B 组⑦语义不变）
+    assert (await client.post("/api/v1/auth/login", json=wrong)).status_code == 429
+    # 60 秒内的第二次尝试没有租约：正确密码也 429（限频优先，不泄露密码对错）
+    second = await client.post(
+        "/api/v1/auth/login",
+        json={"username": user.username, "password": TEST_PASSWORD},
+    )
+    assert second.status_code == 429, second.text
 
 
 async def test_frozen_account_cannot_log_in(

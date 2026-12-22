@@ -21,6 +21,7 @@
 
 import type { RequestEvent } from "../api/client";
 import { formatDateTime } from "../lib/datetime";
+import { formatFen } from "../lib/money";
 
 /** 事件类型 → 中文（词表在 `backend/app/domain/events.py`）。
  *
@@ -33,6 +34,9 @@ export const EVENT_LABEL: Record<string, string> = {
   REQUEST_SUBMITTED: "提交",
   REQUEST_WITHDRAWN: "撤回",
   REQUEST_DISCARDED: "丢弃",
+  // 终止（口径⑤，2026-12-21）：两步 —— 采购发起、财务确认关单
+  REQUEST_TERMINATION_REQUESTED: "发起终止",
+  REQUEST_TERMINATED: "终止",
   APPROVAL_STARTED: "生成审批链",
   APPROVAL_CLAIMED: "认领审批任务",
   APPROVAL_APPROVED: "审批通过",
@@ -74,6 +78,7 @@ const STATUS_LABEL: Record<string, string> = {
   REJECTED: "已驳回",
   WITHDRAWN: "已撤回",
   DISCARDED: "已丢弃",
+  TERMINATED: "已终止",
 };
 
 function statusLabel(status: string): string {
@@ -105,6 +110,18 @@ function describe(event: RequestEvent): string | null {
     const name = typeof payload.filename === "string" ? payload.filename : "附件";
     const size = formatSize(payload.size_bytes);
     return size ? `${name}（${size}）` : name;
+  }
+  // 终止两步（口径⑤）：发起那条显示理由，确认那条显示释放了多少预留。
+  if (event.event_type === "REQUEST_TERMINATION_REQUESTED") {
+    return typeof payload.reason === "string" && payload.reason
+      ? `理由：${payload.reason}`
+      : null;
+  }
+  if (event.event_type === "REQUEST_TERMINATED") {
+    const released = payload.released_fen;
+    return typeof released === "number" && released > 0
+      ? `已释放预留 ${formatFen(released)}`
+      : null;
   }
   return null;
 }

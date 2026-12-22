@@ -107,7 +107,12 @@ export default function TaskDetail() {
 
   async function onApprove() {
     setLocalError(null);
-    const nextStep = steps.find((step) => step.step_order === task.step_order + 1);
+    // steps 是策略的级列表，order 通常按 10/20/30 间隔 —— `step_order + 1`
+    // 永远匹配不到任何一级，确认框于是恒显示"这是最后一级"。
+    // 下一步 = 排序后**严格大于当前级**的最近一级。
+    const nextStep = [...steps]
+      .sort((a, b) => a.step_order - b.step_order)
+      .find((step) => step.step_order > task.step_order);
     const finished = !nextStep;
     const ok = await confirm({
       title: "通过这张申请？",

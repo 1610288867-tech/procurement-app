@@ -155,6 +155,29 @@ def order_amount_fen(lines: Sequence[OrderLineDraft]) -> int:
     return sum(line.amount_fen for line in lines)
 
 
+def check_within_approved_amount(
+    *, proposed_amount_fen: int, request_amount_fen: int, stage: str
+) -> str | None:
+    """这笔金额是否超过**申请审批金额**。返回问题文案（None = 通过）。
+
+    为什么必须有这道闸：预算预留按**申请金额**认领，超出它的部分在付款时
+    必然被 `settlement()` 拒绝 —— 不提前拦，单子会卡死在 INVOICED 且没有
+    追加预算或重审批的路径（2026-12-20 审查）。三处共用：
+    定标（成交单价整单统一，多行单价不同的申请很容易超）、下单、登记发票
+    （三单匹配的容差允许发票高于订单，订单顶格时发票就会超预留）。
+    """
+    if proposed_amount_fen <= request_amount_fen:
+        return None
+    return (
+        f"{stage}金额 {proposed_amount_fen} 分"
+        f"（约 {proposed_amount_fen / 100:.2f} 元）超过申请审批金额"
+        f" {request_amount_fen} 分（约 {request_amount_fen / 100:.2f} 元）；"
+        "预算按申请金额预留，超出的部分付款时必然被拒 —— "
+        "请先调整报价或发票金额；金额确实谈不下来时，请走申请终止（释放预留）"
+        "或重新发起一张金额相符的申请"
+    )
+
+
 def check_receipt(
     *,
     ordered_quantity: int,

@@ -35,6 +35,7 @@ from app.infrastructure.repositories.catalog_repo import (
     MAX_MASTER_DATA_ROWS,
     CatalogRepository,
 )
+from app.infrastructure.repositories.clause_repo import ClauseRepository
 
 router = APIRouter(tags=["主数据"])
 
@@ -53,6 +54,7 @@ def catalog_coordinator(
         uow=session,
         ledger=BudgetRepository(session),
         audit=audit,
+        clauses=ClauseRepository(session),
     )
 
 
@@ -188,6 +190,32 @@ async def list_suppliers(
     需要看全部（含停用）请走 `/api/v1/admin/suppliers`，那个接口要求 ADMIN。
     """
     records = await catalog_coordinator(session).list_suppliers(only_active=True)
+    return [SupplierOut.model_validate(record) for record in records]
+
+
+@router.get(
+    "/api/v1/suppliers/all",
+    response_model=list[SupplierOut],
+    summary="列出全部供应商（含已停用、已过资质有效期）",
+    dependencies=[
+        Depends(require_roles(ROLE_PROCUREMENT, ROLE_FINANCE, ROLE_ADMIN))
+    ],
+)
+async def list_all_suppliers(
+    user: CurrentUser, session: SessionDep
+) -> list[SupplierOut]:
+    """采购/财务/管理员的**全量**供应商清单 —— 供应商绩效页的下拉数据源。
+
+    为什么单开一条而不放宽 `/api/v1/admin/suppliers`：admin 路由组整体挂
+    `require_roles(ADMIN)`，路由级依赖是**叠加**不是覆盖，放宽只能整组动 ——
+    而供应商绩效（交付/验收/报价偏离）本来就放行这三个角色，让他们拿到
+    同一份全量清单（含停用供应商：停用供应商的历史绩效仍是采购要回看的事实）
+    与既有口径一致。合格清单（`/api/v1/suppliers`）保持不变：
+    那是"可选供应商"，停用的不该回到可选列表里。
+    """
+    records = await catalog_coordinator(session).list_suppliers(
+        only_active=False, only_qualified=False
+    )
     return [SupplierOut.model_validate(record) for record in records]
 
 

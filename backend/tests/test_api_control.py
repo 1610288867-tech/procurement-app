@@ -521,3 +521,83 @@ async def test_draft_control_evidence_has_no_approval(
     # 草稿尚未认领预算且没有流水，所以分区语义是“当前阶段尚未产生”。
     assert admin_draft["record"]["budget"]["status"] == "NOT_PRESENT"
     assert body["record"]["budget"]["data"] is None
+
+
+async def test_control_evidence_releases_hide_quote_details_from_requester(
+    world: dict, fixture: Fixture, user_factory: UserFactory
+) -> None:
+    """口径①：证据包 `releases` 对申请人走与时间线**同一个**收口函数。
+
+    各家报价登记事件整条剔除；定标事件保留成交供应商与成交价、
+    裁掉定标理由与各家有效报价；财务原样可见。
+    """
+    client = world["client"]
+    finance, _ = await _actor(user_factory, fixture, roles=[ROLE_FINANCE], department=None)
+    draft = await _ready_draft(world, fixture)
+    submitted = await client.post(
+        f"/api/v1/requests/{draft['id']}/submit",
+        json={"version": draft["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert submitted.status_code == 200, submitted.text
+
+    async with SessionFactory() as session:
+        requester_id = await session.scalar(
+            select(PurchaseRequestRecord.requester_id).where(
+                PurchaseRequestRecord.id == uuid.UUID(draft["id"])
+            )
+        )
+        session.add_all(
+            [
+                RequestEventRecord(
+                    id=uuid.uuid4(),
+                    request_id=uuid.UUID(draft["id"]),
+                    event_type="QUOTATION_ADDED",
+                    from_status="SOURCING",
+                    to_status="SOURCING",
+                    actor_id=requester_id,
+                    payload={"supplier_name": "同行甲", "amount_fen": 230_000},
+                ),
+                RequestEventRecord(
+                    id=uuid.uuid4(),
+                    request_id=uuid.UUID(draft["id"]),
+                    event_type="QUOTATION_AWARDED",
+                    from_status="SOURCING",
+                    to_status="AWARDED",
+                    actor_id=requester_id,
+                    payload={
+                        "supplier_name": "中标乙",
+                        "deal_unit_price_fen": 120_000,
+                        "selection_reason": "价格最低",
+                        "effective_quotes": [
+                            {"supplier_name": "同行甲", "amount_fen": 230_000}
+                        ],
+                    },
+                ),
+            ]
+        )
+        await session.commit()
+
+    requester_body = (
+        await client.get(f"/api/v1/requests/{draft['id']}/control-evidence")
+    ).json()
+    requester_releases = {
+        row["event_type"]: row["payload"] for row in requester_body["releases"]
+    }
+    assert "QUOTATION_ADDED" not in requester_releases, "各家报价登记事件整条剔除"
+    award = requester_releases["QUOTATION_AWARDED"]
+    assert award["supplier_name"] == "中标乙"
+    assert award["deal_unit_price_fen"] == 120_000
+    assert "selection_reason" not in award
+    assert "effective_quotes" not in award
+
+    finance_body = (
+        await finance.get(f"/api/v1/requests/{draft['id']}/control-evidence")
+    ).json()
+    finance_award = next(
+        row["payload"]
+        for row in finance_body["releases"]
+        if row["event_type"] == "QUOTATION_AWARDED"
+    )
+    assert finance_award["selection_reason"] == "价格最低"
+    assert finance_award["effective_quotes"]

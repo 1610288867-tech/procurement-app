@@ -132,3 +132,25 @@ def needs_department_subtree(
         roles, actor_id=uuid.UUID(int=0), department_id=department_id
     )
     return not base.sees_all and department_id is not None
+
+
+# ============================ 商业敏感细节的可见性（口径①，2026-12-21 拍板） ============================
+#
+# 各家报价（含落选）、定标理由、预算流水只给**商业角色**：
+# 申请人保留的是「成交供应商与成交价、收货、付款状态」。
+# 之前只有 /match 与证据包分区按这个口径拦，而 /tracking、/quotations、
+# 时间线原始 payload、证据包 releases 原样返回同样的数据 —— 口径互相矛盾。
+
+#: 职责本身就是"管比价与钱"的角色。部门级审批人审的是申请本身，
+#: 收货员看的是订单与收货 —— 都不需要比价底牌。
+_COMMERCIAL_ROLES = frozenset({ROLE_PROCUREMENT, ROLE_FINANCE, ROLE_GM, ROLE_ADMIN})
+
+
+def sees_commercial_details(roles: Iterable[str]) -> bool:
+    """能不能看**商业敏感细节**（落选各家报价、定标理由、预算流水）。
+
+    时间线、跟踪、比价表、证据包、Agent 工具五个出口都调它判定 ——
+    收口判据只有一处，任何出口漏判都是旁路。
+    """
+    held = {role for role in roles if role in ALL_ROLES}
+    return bool(held & _COMMERCIAL_ROLES)

@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from app.application.coordinators.approval import resolve_clause_history
 from app.application.coordinators.audit import AuditTrail
 from app.application.ports import (
     BudgetLedgerPort,
@@ -39,6 +40,7 @@ class CatalogCoordinator:
         uow: UnitOfWork,
         ledger: BudgetLedgerPort | None = None,
         audit: AuditTrail | None = None,
+        clauses: Any | None = None,
     ) -> None:
         self._catalog = catalog
         self._uow = uow
@@ -48,6 +50,21 @@ class CatalogCoordinator:
         # 审计（批次 A2）：**可选**。只有管理员边界会注入；MCP、内部调用不写审计。
         # 注入后每个写方法在 commit 前落一行，写失败则整个事务回滚。
         self._audit = audit
+        # 条款仓库（2026-12-21）：策略**保存时**跑与提交同一份条款解析。
+        # 不注入时跳过该检查（部分测试装配），生产边界始终注入。
+        self._clauses = clauses
+
+    async def _assert_policy_saveable(self, approval_policy: Mapping[str, Any]) -> None:
+        """策略语义校验 + 条款锚点解析（保存时）。
+
+        条款解析与提交建链是**同一份实现**（`approval.resolve_clause_history`）：
+        声明了版本就要求该版本存在（锚定历史版本合法），没声明就要求有现行生效版。
+        不在保存时拦的话，坏策略能存进库，该品类之后**每一次提交**都 422 ——
+        管理员只会看到"提交失败"，找不到根因。
+        提交时的解析仍然保留：保存后条款可能被废止，策略也可能绕过接口直接改库。
+        """
+        _assert_policy_valid(approval_policy)
+        await resolve_clause_history(self._clauses, approval_policy)
 
     async def _record_audit(
         self,
@@ -178,7 +195,7 @@ class CatalogCoordinator:
         form_schema: Mapping[str, Any],
         approval_policy: Mapping[str, Any],
     ) -> CategoryView:
-        _assert_policy_valid(approval_policy)
+        await self._assert_policy_saveable(approval_policy)
         record = await self._catalog.create_category(
             name=name,
             code=code,
@@ -202,7 +219,7 @@ class CatalogCoordinator:
         approval_policy: Mapping[str, Any],
         expected_version: int,
     ) -> CategoryView:
-        _assert_policy_valid(approval_policy)
+        await self._assert_policy_saveable(approval_policy)
         before = await self._catalog.get_category(category_id)
         # ⚠️ **先快照再更新**：`get_category` 与 `update_approval_policy` 拿到的
         # 很可能是同一个身份映射对象；更新会就地改它，晚一步快照就得到"改后值"。

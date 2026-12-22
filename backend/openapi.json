@@ -1449,6 +1449,18 @@
             "title": "Created At",
             "type": "string"
           },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -6260,7 +6272,8 @@
           "RECEIVED",
           "INVOICED",
           "PAID",
-          "CLOSED"
+          "CLOSED",
+          "TERMINATED"
         ],
         "title": "RequestStatus",
         "type": "string"
@@ -6966,6 +6979,22 @@
           "version"
         ],
         "title": "TaskVersionIn",
+        "type": "object"
+      },
+      "TerminationRequestIn": {
+        "description": "发起终止（口径⑤）：不改状态，只挂起终止意愿，所以不带版本号。",
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "TerminationRequestIn",
         "type": "object"
       },
       "TimelineOut": {
@@ -10117,7 +10146,7 @@
     },
     "/api/v1/chat": {
       "post": {
-        "description": "问一句制度问题。\n\n**查不到就明说查不到**：检索为空、或全部低于相似度阈值时，\n这句话由后端直接给出（`used_model=false`），不会去问模型 ——\n决定权在 `domain/grounded_answer.decide_grounding`，只有那一处。\n\n**提问要过 token 配额**（见 `infrastructure/token_quota.py`）：\nAI 接口的滥用成本在 token 上而不在请求数上，所以按 token 限额。",
+        "description": "问一句制度问题。\n\n**查不到就明说查不到**：检索为空、或全部低于相似度阈值时，\n这句话由后端直接给出（`used_model=false`），不会去问模型 ——\n决定权在 `domain/grounded_answer.decide_grounding`，只有那一处。\n\n**提问要过 token 配额**（见 `application/knowledge_quota.py` ——\n与 Agent 任务 Worker 共用同一份闸门）：\nAI 接口的滥用成本在 token 上而不在请求数上，所以按 token 限额。",
         "operationId": "ask_api_v1_chat_post",
         "requestBody": {
           "content": {
@@ -11290,7 +11319,7 @@
         ]
       },
       "post": {
-        "description": "上传。\n\n`UploadFile` 已经把内容读进内存（10 MB 上限之内），这里 `await file.read()`\n拿到字节交给领域层的六步校验 —— **先校验、后落盘**，不合格的字节永远不落地。",
+        "description": "上传。\n\n大小先用 `file.size`（multipart 头里声明的字节数）前置判断，超限直接 422：\n先 `await file.read()` 全量进内存再判，等于\"超限文件也要先吃满内存\"。\n字节级校验仍在领域层（这里只是省内存的前置闸）；`size` 缺失（罕见客户端）\n就退回读后再验的老路径。",
         "operationId": "upload_attachment_api_v1_requests__request_id__attachments_post",
         "parameters": [
           {
@@ -12371,6 +12400,151 @@
         ]
       }
     },
+    "/api/v1/requests/{request_id}/termination": {
+      "post": {
+        "description": "发起终止（口径⑤，2026-12-21 拍板）。\n\n两步操作的第一步：只写 `REQUEST_TERMINATION_REQUESTED` 事件，\n**不改状态**；财务确认后才推进到 TERMINATED 并释放预算预留。\n发起只留给采购（财务走确认端点）—— 发起与确认分开是这对闸的本意。",
+        "operationId": "request_termination_api_v1_requests__request_id__termination_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminationRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "不存在或不在可见范围内"
+          },
+          "409": {
+            "description": "状态不允许终止 / 已有待确认的发起 / 同键不同载荷"
+          },
+          "422": {
+            "description": "缺少幂等键，或未写明终止理由"
+          }
+        },
+        "summary": "发起终止（采购；幂等）",
+        "tags": [
+          "采购申请"
+        ]
+      }
+    },
+    "/api/v1/requests/{request_id}/termination/confirm": {
+      "post": {
+        "description": "确认终止（口径⑤）：`SOURCING / AWARDED → TERMINATED`，\n同一事务里释放这笔申请还占着的预算预留。",
+        "operationId": "confirm_termination_api_v1_requests__request_id__termination_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "不存在或不在可见范围内"
+          },
+          "409": {
+            "description": "状态不允许终止 / 没有采购的发起记录 / 版本过期 / 同键不同载荷"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认终止（财务；幂等）",
+        "tags": [
+          "采购申请"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}/timeline": {
       "get": {
         "operationId": "get_timeline_api_v1_requests__request_id__timeline_get",
@@ -12615,6 +12789,32 @@
           }
         },
         "summary": "列出合格供应商",
+        "tags": [
+          "主数据"
+        ]
+      }
+    },
+    "/api/v1/suppliers/all": {
+      "get": {
+        "description": "采购/财务/管理员的**全量**供应商清单 —— 供应商绩效页的下拉数据源。\n\n为什么单开一条而不放宽 `/api/v1/admin/suppliers`：admin 路由组整体挂\n`require_roles(ADMIN)`，路由级依赖是**叠加**不是覆盖，放宽只能整组动 ——\n而供应商绩效（交付/验收/报价偏离）本来就放行这三个角色，让他们拿到\n同一份全量清单（含停用供应商：停用供应商的历史绩效仍是采购要回看的事实）\n与既有口径一致。合格清单（`/api/v1/suppliers`）保持不变：\n那是\"可选供应商\"，停用的不该回到可选列表里。",
+        "operationId": "list_all_suppliers_api_v1_suppliers_all_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierOut"
+                  },
+                  "title": "Response List All Suppliers Api V1 Suppliers All Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "列出全部供应商（含已停用、已过资质有效期）",
         "tags": [
           "主数据"
         ]
