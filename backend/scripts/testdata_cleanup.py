@@ -73,6 +73,10 @@ from app.config import get_settings  # noqa: E402
 from app.database import SessionFactory, engine  # noqa: E402
 from app.infrastructure.object_store import LocalObjectStore  # noqa: E402
 from app.infrastructure.records.agent_run import AgentRunRecord  # noqa: E402
+from app.infrastructure.records.agent_task import (  # noqa: E402
+    AgentTaskEventRecord,
+    AgentTaskRecord,
+)
 from app.infrastructure.records.approval import (  # noqa: E402
     ApprovalFlowRecord,
     ApprovalTaskRecord,
@@ -99,6 +103,10 @@ from app.infrastructure.records.knowledge import (  # noqa: E402
     ChatSessionRecord,
     KnowledgeChunkRecord,
     KnowledgeDocRecord,
+)
+from app.infrastructure.records.outbox import (  # noqa: E402
+    EventDeliveryRecord,
+    EventOutboxRecord,
 )
 from app.infrastructure.records.purchase import (  # noqa: E402
     IdempotencyRecord,
@@ -841,7 +849,7 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
             )
         ).rowcount or 0
 
-        # ---- ② 账号：先清引用它的三张表，再删账号本身 ----
+        # ---- ② 账号：先清引用它的表，再删账号本身 ----
         if user_ids:
             counts["幂等记录"] = (
                 await session.execute(
@@ -864,6 +872,55 @@ async def _run(scope: str, dry_run: bool, knowledge_prefix: str | None = None) -
                             ApprovalTaskRecord.decided_by.in_(user_ids),
                             ApprovalTaskRecord.assignee_id.in_(user_ids),
                         )
+                    )
+                )
+            ).rowcount or 0
+            # 2026-12-22（批次 4）：补 12-16 之后新增的三张 **RESTRICT** 引用表 ——
+            # 漏了它们时，真有残留就会在删账号那一步撞外键，而且报错指向 users，
+            # 与"我在清账号"看起来毫无关系（审查点名的洞）：
+            #   · agent_tasks.actor_id（RESTRICT）+ 其事件（CASCADE，显式删一次可核对）
+            #   · event_deliveries.recipient_id（RESTRICT）
+            #   · event_outbox.owner_id（RESTRICT；投递行随 CASCADE 走，先显式删可核对）
+            counts["Agent 任务事件"] = (
+                await session.execute(
+                    delete(AgentTaskEventRecord).where(
+                        AgentTaskEventRecord.task_id.in_(
+                            select(AgentTaskRecord.id).where(
+                                AgentTaskRecord.actor_id.in_(user_ids)
+                            )
+                        )
+                    )
+                )
+            ).rowcount or 0
+            counts["Agent 任务"] = (
+                await session.execute(
+                    delete(AgentTaskRecord).where(
+                        AgentTaskRecord.actor_id.in_(user_ids)
+                    )
+                )
+            ).rowcount or 0
+            counts["事件投递(收件人)"] = (
+                await session.execute(
+                    delete(EventDeliveryRecord).where(
+                        EventDeliveryRecord.recipient_id.in_(user_ids)
+                    )
+                )
+            ).rowcount or 0
+            counts["事件投递(Outbox)"] = (
+                await session.execute(
+                    delete(EventDeliveryRecord).where(
+                        EventDeliveryRecord.outbox_id.in_(
+                            select(EventOutboxRecord.id).where(
+                                EventOutboxRecord.owner_id.in_(user_ids)
+                            )
+                        )
+                    )
+                )
+            ).rowcount or 0
+            counts["事件 Outbox"] = (
+                await session.execute(
+                    delete(EventOutboxRecord).where(
+                        EventOutboxRecord.owner_id.in_(user_ids)
                     )
                 )
             ).rowcount or 0

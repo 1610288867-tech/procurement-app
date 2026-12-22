@@ -49,6 +49,9 @@ jobs:
       UPLOAD_DIR: uploads
       # 没有本地模型权重：强制离线哈希 embedding，测试不依赖外网/模型
       KNOWLEDGE_EMBEDDING_PROVIDER: local
+      # 2026-12-22（批次 4）：对话模型同理 —— 默认 llamacpp 需要本机 llama-server，
+      # CI 上必然连不上（对话相关测试全红）。local 是离线抽取式实现（LocalExtractiveChat）。
+      KNOWLEDGE_LLM_PROVIDER: local
       LOG_LEVEL: WARNING
 
     defaults:
@@ -83,7 +86,8 @@ jobs:
         run: |
           cd backend/app
           echo "---- domain 不得 import 框架/适配器 ----"
-          if grep -rEn "import (fastapi|sqlalchemy|redis|httpx|minio)" domain --include='*.py'; then
+          # 2026-12-22（批次 4）：与本地回归同一口径，`from …` 形态一并拦截
+          if grep -rEn "(import|from) (fastapi|sqlalchemy|redis|httpx|minio)" domain --include='*.py'; then
             echo "::error::domain 层出现违规 import"
             exit 1
           fi

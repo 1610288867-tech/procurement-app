@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     备份 PostgreSQL：pg_dump 全量 + gzip，落到仓库外的备份目录并校验。
 
@@ -86,7 +86,11 @@ $tmpGz = "$tmpSql.gz"
 Write-Host "备份中：$Database → $target"
 
 # ---- 1) 容器内 pg_dump | gzip（管道发生在**容器内部**，不经过 PowerShell）----
-docker exec $Container sh -c "set -e; pg_dump -U $User -d $Database | gzip -9 > $tmpGz"
+# 2026-12-22（批次 4）：加 `set -o pipefail`。`set -e` 只看**管道最后一个**命令的
+# 退出码 —— pg_dump 中途失败而 gzip 正常收尾时，管道整体算成功，
+# 截断的 SQL 会一路过掉后面的全部校验被当成好备份存起来（审查点名的洞）。
+# pipefail 让"管道里任何一个失败"都成为整体失败。用 bash：posix sh（dash）老版本没有 pipefail。
+docker exec $Container bash -c "set -eo pipefail; pg_dump -U $User -d $Database | gzip -9 > $tmpGz"
 if ($LASTEXITCODE -ne 0) {
     docker exec $Container rm -f $tmpGz $tmpSql 2>&1 | Out-Null
     throw "pg_dump / gzip 失败（退出码 $LASTEXITCODE）"

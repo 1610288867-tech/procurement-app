@@ -24,6 +24,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.database import SessionFactory
+from app.domain.budget_policy import resolve_budget_year
 from app.domain.permissions import ROLE_ADMIN, ROLE_FINANCE, ROLE_REQUESTER
 from app.infrastructure.records.agent_task import AgentTaskEventRecord, AgentTaskRecord
 from app.infrastructure.records.audit import AuditLogRecord
@@ -202,8 +203,15 @@ async def login_as(http: AsyncClient, account: Account) -> None:
 
 
 def budget_year() -> int:
-    """预算按「提交时刻所在年度」认领（M7），测试造预算时用同一个口径。"""
-    return datetime.now(UTC).year
+    """预算按「提交时刻所在年度」认领（M7），测试造预算时用**同一个口径**。
+
+    2026-12-22（批次 4）：改为直接调领域层的 `resolve_budget_year`
+    （按组织时区 `Asia/Shanghai`）。旧写法 `datetime.now(UTC).year` 在
+    每年 1 月 1 日的前 8 小时里会算出**上一年**—— 领域按北京时间已进新年，
+    夹具还在造旧年的预算，于是提交一律 422「没有预算」。
+    年度口径只有一处实现，两处各写一份必然在年界上翻车。
+    """
+    return resolve_budget_year(datetime.now(UTC))
 
 
 async def create_budget(

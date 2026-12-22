@@ -1,4 +1,4 @@
-<#
+﻿<#
   回归验收入口（M8）—— 一条命令把"这个项目现在到底行不行"跑一遍。
 
   ============================ 它跑什么（固定，不接受任何开关）============================
@@ -154,9 +154,11 @@ Invoke-Step "三条分层自查（应无任何输出）" {
   $appDir = Join-Path $backendDir "app"
   $hits = @()
 
-  # ① domain 层不许 import 框架（递归扫，因为 domain 下可能再分子目录）
+  # ① domain 层不许 import 框架（递归扫，因为 domain 下可能再分子目录）。
+  #    2026-12-22（批次 4）：正则补 `from …` 形态 —— 旧口径只匹配 `import httpx`，
+  #    `from fastapi import APIRouter` 这种最常见的写法反而漏网（审查点名）。
   $hits += Get-ChildItem (Join-Path $appDir "domain") -Recurse -Filter *.py |
-    Select-String -Pattern "import (fastapi|sqlalchemy|redis|httpx|minio)"
+    Select-String -Pattern "(import|from) (fastapi|sqlalchemy|redis|httpx|minio)"
 
   # ② 不许有**浮点金额列**。口径收窄到"ORM 记录里的 Mapped[float" ——
   #    原口径 `Float\(` 会把 `float()` 这个**内置函数调用**也算进来，
@@ -193,18 +195,22 @@ Invoke-Step "三条分层自查（应无任何输出）" {
     Remove-Item $probe -Force -ErrorAction SilentlyContinue
   }
 
-  # ⑤ 自证（domain 导入扫描器）：种一个 `import httpx` 的违约文件，
-  #    断言扫描器抓得到 —— 否则"domain 无违规"可能只是"什么都没扫到"。
+  # ⑤ 自证（domain 导入扫描器）：种 `import httpx` 与 `from fastapi import …`
+  #    两种必然违约的文件，断言扫描器两种形态都抓得到 —— 否则"domain 无违规"
+  #    可能只是"什么都没扫到"（`from …` 形态正是旧口径漏掉的，2026-12-22 补）。
   $probeDomain = Join-Path $appDir "domain\__probe_violation.py"
+  $probeDomainFrom = Join-Path $appDir "domain\__probe_violation_from.py"
   try {
     Set-Content -Path $probeDomain -Value "import httpx`n" -Encoding ASCII
+    Set-Content -Path $probeDomainFrom -Value "from fastapi import APIRouter`n" -Encoding ASCII
     $domainHits = Get-ChildItem (Join-Path $appDir "domain") -Recurse -Filter *.py |
-      Select-String -Pattern "import (fastapi|sqlalchemy|redis|httpx|minio)"
-    if ($domainHits.Count -eq 0) {
-      throw "domain 导入扫描器失效：探针违约文件没被抓到（说明这次 0 命中不可信）"
+      Select-String -Pattern "(import|from) (fastapi|sqlalchemy|redis|httpx|minio)"
+    if ($domainHits.Count -lt 2) {
+      throw "domain 导入扫描器失效：探针违约文件没被抓齐（说明这次 0 命中不可信）"
     }
   } finally {
     Remove-Item $probeDomain -Force -ErrorAction SilentlyContinue
+    Remove-Item $probeDomainFrom -Force -ErrorAction SilentlyContinue
   }
 
   # ⑥ 自证（仓库 commit 扫描器）：种一个 `session.commit()` 的违约文件

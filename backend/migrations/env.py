@@ -28,10 +28,15 @@ from app.infrastructure.records import (
     circuit_breaker as _circuit_breaker,  # noqa: F401  autogenerate
 )
 from app.infrastructure.records import clause as _clause  # noqa: F401  autogenerate
+from app.infrastructure.records import decision as _decision  # noqa: F401  autogenerate
 from app.infrastructure.records import fulfillment as _fulfillment  # noqa: F401  autogenerate
 from app.infrastructure.records import invoice as _invoice  # noqa: F401  autogenerate
 from app.infrastructure.records import knowledge as _knowledge  # noqa: F401  autogenerate
+from app.infrastructure.records import outbox as _outbox  # noqa: F401  autogenerate
 from app.infrastructure.records import payment as _payment  # noqa: F401  autogenerate
+from app.infrastructure.records import (
+    policy_deviation as _policy_deviation,  # noqa: F401  autogenerate
+)
 from app.infrastructure.records import purchase as _purchase  # noqa: F401  autogenerate
 from app.infrastructure.records import rate_limit as _rate_limit  # noqa: F401  autogenerate
 from app.infrastructure.records import sourcing as _sourcing  # noqa: F401  autogenerate

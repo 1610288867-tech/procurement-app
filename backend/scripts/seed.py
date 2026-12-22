@@ -173,34 +173,44 @@ async def seed() -> None:
         # ---- 预算 ----
         # M7 起**提交必须有预算**：该部门 × 品类 × 年度没有预算行 = 计划外 → 422。
         # 所以演示数据要给"会被用来提单"的品类都配一条，否则页面上一提交就报错。
-        year = now.year
-        for department_code, category_code, amount_fen, label in (
-            ("ADM", "CAT-OFFICE", 10_000_000, "100000.00 元"),
-            ("ADM", "CAT-IT", 5_000_000, "50000.00 元"),
-        ):
-            department = departments[department_code]
-            category = categories[category_code]
-            existing_budget = (
-                await session.scalars(
-                    select(BudgetRecord).where(
-                        BudgetRecord.department_id == department.id,
-                        BudgetRecord.category_id == category.id,
-                        BudgetRecord.year == year,
+        # ---- 预算 ----
+        # M7 起**提交必须有预算**：该部门 × 品类 × 年度没有预算行 = 计划外 → 422。
+        # 所以演示数据要给"会被用来提单"的品类都配一条，否则页面上一提交就报错。
+        #
+        # 2026-12-22（批次 4）：**同时配当年与次年**。只配当年的话，每年 1 月 1 日起
+        # 演示账号一提交就 422（领域按北京时间年度认领），要重跑 seed 才恢复 ——
+        # 演示环境每年年初"莫名坏了"就是这么来的。次年那条平时用不到，
+        # 但它让跨年不再需要有人记得重跑 seed。幂等跳过保证重跑安全。
+        for year in (now.year, now.year + 1):
+            for department_code, category_code, amount_fen, label in (
+                ("ADM", "CAT-OFFICE", 10_000_000, "100000.00 元"),
+                ("ADM", "CAT-IT", 5_000_000, "50000.00 元"),
+            ):
+                department = departments[department_code]
+                category = categories[category_code]
+                existing_budget = (
+                    await session.scalars(
+                        select(BudgetRecord).where(
+                            BudgetRecord.department_id == department.id,
+                            BudgetRecord.category_id == category.id,
+                            BudgetRecord.year == year,
+                        )
+                    )
+                ).one_or_none()
+                if existing_budget is not None:
+                    skipped.append(f"预算 {year} {department_code} × {category_code}")
+                    continue
+                session.add(
+                    BudgetRecord(
+                        department_id=department.id,
+                        category_id=category.id,
+                        year=year,
+                        amount_total=amount_fen,
                     )
                 )
-            ).one_or_none()
-            if existing_budget is not None:
-                skipped.append(f"预算 {year} {department_code} × {category_code}")
-                continue
-            session.add(
-                BudgetRecord(
-                    department_id=department.id,
-                    category_id=category.id,
-                    year=year,
-                    amount_total=amount_fen,
+                created.append(
+                    f"预算 {year} {department_code} × {category_code} = {label}"
                 )
-            )
-            created.append(f"预算 {year} {department_code} × {category_code} = {label}")
 
         # ---- 账号（口令一律 Argon2id 哈希，库里看不到原文）----
         for username, full_name, role, department_code in USERS:
