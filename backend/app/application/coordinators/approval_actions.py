@@ -29,7 +29,7 @@ from app.domain.enums import (
     RequestStatus,
 )
 from app.domain.events import APPROVAL_COMPLETED, APPROVAL_REJECTED
-from app.domain.permissions import RequestScope
+from app.domain.permissions import DEPARTMENT_SCOPED_ROLES, RequestScope
 from app.errors import (
     BusinessError,
     ConflictError,
@@ -391,8 +391,16 @@ class ApprovalActionOpsMixin(ApprovalOpsCore):
         if task.role not in set(roles):
             raise PermissionDeniedError(f"这条审批任务需要 {task.role} 角色")
 
+        # #9（2026-12-22 审查）：部门级任务按**任务角色自身**算范围。
+        # 之前用账号的全部角色算 —— 只要兼职一个全局角色（PROCUREMENT/ADMIN/…），
+        # `sees_all` 就为真，别的部门的 DEPT_MANAGER/DEPT_HEAD 任务也能批掉：
+        # 兼职不该改变"部门级角色只管本部门树"这条边界。
+        # 全局角色的任务仍按全部角色算（行为不变）。
+        scope_roles: Sequence[str] = (
+            [task.role] if task.role in DEPARTMENT_SCOPED_ROLES else roles
+        )
         scope = await self._scope_for(
-            actor_id=actor_id, roles=roles, department_id=department_id
+            actor_id=actor_id, roles=scope_roles, department_id=department_id
         )
         if scope.sees_all:
             return

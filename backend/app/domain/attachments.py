@@ -47,7 +47,7 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
 from app.domain.enums import ATTACHMENT_KINDS, DEFAULT_ATTACHMENT_KIND
@@ -319,3 +319,32 @@ def safe_kind(raw: str | None) -> str:
     if raw and raw.strip().upper() in ATTACHMENT_KINDS:
         return raw.strip().upper()
     return DEFAULT_ATTACHMENT_KIND
+
+
+#: 报价类附件的用途标签（口径①：报价单是比价底牌，非商业角色不可见）。
+QUOTATION_KIND = "QUOTATION"
+
+
+def is_quotation_attachment(
+    *,
+    kind: str,
+    attachment_id: object,
+    quotation_attachment_ids: Collection[object],
+) -> bool:
+    """「这份附件是不是报价底牌」的唯一判据（口径①，2026-12-22）。
+
+    两条满足其一即算：
+
+        1. 用途标签是 `QUOTATION`；
+        2. 它被**任一状态**的报价行引用（含 `SUPERSEDED` 历史）——
+           登记报价时可以挂任意用途的附件，只看 kind 会漏掉历史数据。
+
+    附件列表、下载、时间线 `ATTACHMENT_*` 事件三个出口**必须共用本函数**，
+    各写一遍早晚漂移。id 统一按 `str` 比较：事件 payload 里是字符串、
+    仓库行里是 UUID —— 不归一的话同一条附件会一边拦一边漏。
+    """
+    if kind == QUOTATION_KIND:
+        return True
+    if attachment_id is None:
+        return False
+    return str(attachment_id) in {str(value) for value in quotation_attachment_ids}

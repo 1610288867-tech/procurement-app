@@ -11,12 +11,13 @@ from app.application.ports import (
 )
 from app.domain.attachments import (
     AttachmentError,
+    is_quotation_attachment,
     safe_kind,
     validate_upload,
 )
 from app.domain.enums import RequestStatus
 from app.domain.events import ATTACHMENT_ADDED, ATTACHMENT_REMOVED
-from app.domain.permissions import ROLE_ADMIN
+from app.domain.permissions import ROLE_ADMIN, sees_commercial_details
 from app.errors import (
     BusinessError,
     NotFoundError,
@@ -33,6 +34,20 @@ _NO_DELETE_AFTER_STATUSES = frozenset(
         RequestStatus.RECEIVED.value,
         RequestStatus.INVOICED.value,
         RequestStatus.PAID.value,
+        RequestStatus.CLOSED.value,
+    }
+)
+
+#: 终态集合（2A.13，2026-12-22）：**增删都不允许**。撤回/驳回/丢弃/终止/归档
+#: 的单子已经结束 —— 再往上挂附件是给"查无此事"的历史添乱，
+#: 再删则毁掉"当时到底附了什么"的证据。原实现只拦 CLOSED，
+#: 其余四个终态都能增删（审查 #20：范围比报告说的更大）。
+_TERMINAL_STATUSES = frozenset(
+    {
+        RequestStatus.REJECTED.value,
+        RequestStatus.WITHDRAWN.value,
+        RequestStatus.DISCARDED.value,
+        RequestStatus.TERMINATED.value,
         RequestStatus.CLOSED.value,
     }
 )
@@ -83,12 +98,18 @@ class AttachmentOpsMixin(PurchaseOpsCore):
         )
         if record is None:
             raise NotFoundError(f"采购申请不存在：{request_id}")
-        # 口径②：归档（CLOSED）是终态，增删都不允许 —— 与付款/退款同一道闸。
-        if record.status == RequestStatus.CLOSED.value:
+        # 2A.13（2026-12-22）：终态（撤回/驳回/丢弃/终止/归档）增删都不允许 ——
+        # 与付款/退款同一道闸。AWARDED..PAID 仍可上传（合同/发票/回执是履约材料），
+        # 只是删除受限（见 `_NO_DELETE_AFTER_STATUSES`）。
+        if record.status in _TERMINAL_STATUSES:
             raise BusinessError(
-                "这张申请已归档（终态），不能再上传附件",
+                f"这张申请已是 {record.status}（终态），不能再上传附件",
                 status_code=409,
-                code="ATTACHMENT_ARCHIVED_REQUEST",
+                code=(
+                    "ATTACHMENT_ARCHIVED_REQUEST"
+                    if record.status == RequestStatus.CLOSED.value
+                    else "ATTACHMENT_TERMINAL_REQUEST"
+                ),
             )
 
         try:
@@ -172,7 +193,21 @@ class AttachmentOpsMixin(PurchaseOpsCore):
         # 管理员的响应里带 `deleted_at`（边界层模型），普通用户仍只见有效附件。
         if ROLE_ADMIN in set(roles):
             return await self._attachments.list_for_request_including_deleted(request_id)
-        return await self._attachments.list_for_request(request_id)
+        rows = await self._attachments.list_for_request(request_id)
+        # 口径①（2026-12-22）：报价单是比价底牌，非商业角色看不到 ——
+        # 与时间线 / 下载同一判据（`domain.attachments.is_quotation_attachment`）。
+        if not sees_commercial_details(roles):
+            quotation_ids = await self.quotation_attachment_ids(request_id)
+            rows = [
+                row
+                for row in rows
+                if not is_quotation_attachment(
+                    kind=row.kind,
+                    attachment_id=row.id,
+                    quotation_attachment_ids=quotation_ids,
+                )
+            ]
+        return rows
 
     async def open_attachment(
         self,
@@ -205,6 +240,11 @@ class AttachmentOpsMixin(PurchaseOpsCore):
                 "附件功能未启用（未装配对象存储）", status_code=503, code="ATTACHMENT_DISABLED"
             )
         attachment = await self._attachments.get(attachment_id)
+        # 2A.14（2026-12-22）：管理员保留**已删附件的只读下载** ——
+        # 列表里有只读入口（口径②），下载却没有的话"事后核对"仍差最后一步。
+        # 普通用户不进这条分支：已删附件对他们依旧 404。
+        if attachment is None and ROLE_ADMIN in set(roles):
+            attachment = await self._attachments.get_including_deleted(attachment_id)
         if attachment is None:
             raise NotFoundError(f"附件不存在：{attachment_id}")
 
@@ -218,6 +258,19 @@ class AttachmentOpsMixin(PurchaseOpsCore):
             is None
         ):
             raise PermissionDeniedError("无权访问该附件")
+
+        # 口径①（2026-12-22）：报价单是比价底牌，非商业角色不可下载 ——
+        # 报 **404** 而不是 403：它根本不出现在这个角色的列表里，
+        # "不存在"与"存在但你看不见"对这一档调用方是同一件事，
+        # 这样也不会确认"这张申请挂过报价附件"这件事本身。
+        if not sees_commercial_details(roles):
+            quotation_ids = await self.quotation_attachment_ids(attachment.request_id)
+            if is_quotation_attachment(
+                kind=attachment.kind,
+                attachment_id=attachment.id,
+                quotation_attachment_ids=quotation_ids,
+            ):
+                raise NotFoundError(f"附件不存在：{attachment_id}")
 
         return attachment, self._objects.load(attachment.storage_key)
 

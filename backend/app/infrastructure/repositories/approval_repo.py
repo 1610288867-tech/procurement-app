@@ -135,6 +135,30 @@ class ApprovalRepository:
             statement = statement.where(ApprovalTaskRecord.request_id == request_id)
         return list((await self.session.scalars(statement)).all())
 
+    async def list_pending_step_tasks(self) -> list[tuple[ApprovalTaskRecord, uuid.UUID]]:
+        """全部「当前级且 PENDING」的任务及其申请部门（D5 待办守卫用，2026-12-22）。
+
+        一次 JOIN 带出申请部门：守卫要按部门口径判断"这个人走了这级还有没有人能办"，
+        逐条反查申请就是 N+1。
+        """
+        statement = (
+            select(ApprovalTaskRecord, PurchaseRequestRecord.department_id)
+            .join(
+                ApprovalFlowRecord,
+                ApprovalFlowRecord.id == ApprovalTaskRecord.flow_id,
+            )
+            .join(
+                PurchaseRequestRecord,
+                PurchaseRequestRecord.id == ApprovalTaskRecord.request_id,
+            )
+            .where(
+                ApprovalTaskRecord.status == TASK_PENDING,
+                ApprovalTaskRecord.step_order == ApprovalFlowRecord.current_step_order,
+            )
+        )
+        rows = await self.session.execute(statement)
+        return [(task, department) for task, department in rows.all()]
+
     async def step_tasks(
         self, *, flow_id: uuid.UUID, step_order: int
     ) -> list[ApprovalTaskRecord]:

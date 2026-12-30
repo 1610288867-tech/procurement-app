@@ -22,7 +22,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
+
+from app.domain.attachments import is_quotation_attachment
 
 REQUEST_CREATED = "REQUEST_CREATED"
 REQUEST_UPDATED = "REQUEST_UPDATED"
@@ -130,6 +132,18 @@ REQUEST_TERMINATED = "REQUEST_TERMINATED"
 #: 时间线上要能按"退了几次、每次多少"重放，所以每次退款都单独记一条。
 REFUND_COMPLETED = "REFUND_COMPLETED"
 
+def termination_pending(event_types: Iterable[str]) -> bool:
+    """终止意愿是否仍在挂起（发起过且还没被财务确认成 TERMINATED）。
+
+    D1 口径（2026-12-22 拍板，取代原"发起不阻塞"）：挂起期间，
+    报价 / 更正报价 / 定标 / 下单这些后续商业动作一律 409 ——
+    继续投入是对着一张要关掉的单子花钱。`TERMINATED` 是终态、
+    走不到那些入口，所以"已确认"天然不在判定范围里。
+    各入口在**锁后**调用本判定（先锁主单再判，与状态闸同一形状）。
+    """
+    return REQUEST_TERMINATION_REQUESTED in set(event_types)
+
+
 #: 全套事件类型。测试拿它做白名单断言：
 #: 出现词表以外的事件 = 有人绕过常量直接写了字符串，时间线上会显示成英文码。
 EVENT_TYPES: frozenset[str] = frozenset(
@@ -181,15 +195,32 @@ REQUESTER_TRIMMED_EVENT_FIELDS: dict[str, frozenset[str]] = {
 
 
 def requester_visible_event(
-    event_type: str, payload: Mapping[str, object]
+    event_type: str,
+    payload: Mapping[str, object],
+    *,
+    quotation_attachment_ids: Collection[object] = (),
 ) -> tuple[bool, dict[str, object]]:
     """这个事件在**申请人视角**下是否可见、payload 要不要裁剪。
 
     这是收口的**唯一实现**：申请详情时间线、独立 timeline 端点、跟踪、
     证据包 `releases`、Agent 工具五个出口都必须走它 —— 每多一处手写
     过滤就多一处会漂移的旁路。
+
+    `quotation_attachment_ids`：这张申请上被**任一状态**报价行引用的附件 id
+    （口径①）。附件事件（`ATTACHMENT_ADDED` / `ATTACHMENT_REMOVED`）按
+    `attachments.is_quotation_attachment` 同一判据判可见 —— 报价单挂上来、
+    被删掉的时刻对申请人同样是底牌，不能只因为事件类型不在黑名单就漏出去。
     """
     if event_type in REQUESTER_HIDDEN_EVENT_TYPES:
+        return False, {}
+    if (
+        event_type in (ATTACHMENT_ADDED, ATTACHMENT_REMOVED)
+        and is_quotation_attachment(
+            kind=str(payload.get("kind") or ""),
+            attachment_id=payload.get("attachment_id"),
+            quotation_attachment_ids=quotation_attachment_ids,
+        )
+    ):
         return False, {}
     trimmed = REQUESTER_TRIMMED_EVENT_FIELDS.get(event_type)
     if trimmed:

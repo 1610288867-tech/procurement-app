@@ -40,6 +40,7 @@ from app.application.ports import (
     PurchaseItemView,
     PurchaseRepositoryPort,
     PurchaseRequestView,
+    QuotationRepositoryPort,
     RequestEventRepositoryPort,
     UnitOfWork,
 )
@@ -92,6 +93,7 @@ class PurchaseCoordinator(AttachmentOpsMixin, PurchaseRequestOpsMixin):
         objects: ObjectStorePort | None = None,
         image_decoder: ImageDecoder | None = None,
         new_session: Callable[[], Any] | None = None,
+        quotations: QuotationRepositoryPort | None = None,
     ) -> None:
         self._requests = requests
         self._events = events
@@ -108,6 +110,10 @@ class PurchaseCoordinator(AttachmentOpsMixin, PurchaseRequestOpsMixin):
         self._attachments = attachments
         self._objects = objects
         self._image_decoder = image_decoder
+        # 比价仓库（口径①，2026-12-22）：附件列表 / 下载 / 时间线要按
+        # "是否被报价行引用"过滤报价底牌，判据数据从它来。
+        # 可选注入；未装配时退化为仅按附件 kind 判定（见 attachments mixin）。
+        self._quotations = quotations
         #: 开新会话的能力（回读主单要用）。由边界层注入
         #: （实现见 `infrastructure/runtime.py`）。
         #:

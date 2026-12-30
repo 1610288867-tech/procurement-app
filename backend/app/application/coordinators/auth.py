@@ -23,7 +23,14 @@ from typing import Any
 
 from app.application.coordinators.audit import AuditTrail
 from app.application.ports import UnitOfWork, UserRepositoryPort, UserView
-from app.domain.permissions import ALL_ROLES, Visibility, resolve_visibility
+from app.domain.org import ancestor_ids, descendant_ids, parent_map
+from app.domain.permissions import (
+    ALL_ROLES,
+    DEPARTMENT_SCOPED_ROLES,
+    ROLE_ADMIN,
+    Visibility,
+    resolve_visibility,
+)
 from app.errors import (
     BusinessError,
     NotFoundError,
@@ -50,6 +57,26 @@ MIN_PASSWORD_LENGTH = 8
 
 # 口令错误时对外一律用这一句，别把"用户不存在"单独说出来
 _LOGIN_FAILED = "用户名或密码不正确"
+
+#: 固定哑哈希（审查 2A.3，2026-12-22）。账号不存在/停用时也跑一次同价的
+#: Argon2 校验 —— 否则"响应快了上百毫秒"本身就是账号存在性的旁路信号。
+#: 它永远校验失败，只贡献耗时；模块导入时算一次，不在请求路径上反复算。
+_DUMMY_PASSWORD_HASH = hash_password("timing-equalizer-for-missing-accounts")
+
+
+class _Unset:
+    """「字段没传」的哨兵（审查 2A.5，2026-12-22）。
+
+    PATCH 的 `department_id: UUID | None` 有两种"空"：**没传**（不动）
+    和**显式 null**（清空部门）。两者混在一个 None 里，前端"无部门"
+    选项就永远清不掉部门。边界层用 `model_fields_set` 区分后传哨兵进来。
+    """
+
+    def __repr__(self) -> str:  # pragma: no cover - 排障用
+        return "UNSET"
+
+
+UNSET_DEPARTMENT = _Unset()
 
 
 @dataclass(frozen=True)
@@ -87,6 +114,8 @@ class AuthCoordinator:
         secret: str,
         throttle: LoginThrottle,
         audit: AuditTrail | None = None,
+        approvals: Any | None = None,
+        catalog: Any | None = None,
     ) -> None:
         self._users = users
         self._uow = uow
@@ -94,6 +123,10 @@ class AuthCoordinator:
         self._throttle = throttle
         # 审计（批次 A2）：只有管理员建号接口会注入。登录/刷新不写。
         self._audit = audit
+        # D5 待办守卫（2026-12-22）：停用/改部门/去角色前查名下待办。
+        # 审批仓库按 ApprovalRepositoryPort 结构注入；品类仓库给部门树。
+        self._approvals = approvals
+        self._catalog = catalog
 
     # ---------------------------------------------------------------- 登录
 
@@ -120,17 +153,29 @@ class AuthCoordinator:
         if locked:
             wait = await self._throttle.take_verify_lease(key, now=now)
             if wait is not None:
-                raise TooManyAttemptsError()
+                # 429 带 Retry-After（审查 2A.4，2026-12-22）：锁定窗口内的
+                # 校验限频——还要等几秒租约刚告诉过我们，原样给出去。
+                raise TooManyAttemptsError(retry_after_seconds=wait)
 
         user = await self._users.find_by_username(key)
         # Argon2 是 CPU 密集的慢哈希：在事件循环上同步跑，一次登录就能把
         # 整个服务的响应拖住（未登录可持续占用事件循环 —— 同一轮审查点名）。
         # 挪进线程池，事件循环不被阻塞。
-        password_ok = user is not None and user.active and await asyncio.to_thread(
-            verify_password, password, user.password_hash
-        )
+        # 账号不存在/停用时跑**固定哑哈希**（2A.3）：两条路径的耗时形状一致，
+        # "账号在不在"不再能从响应时间上读出来。
+        if user is not None and user.active:
+            password_ok = await asyncio.to_thread(
+                verify_password, password, user.password_hash
+            )
+        else:
+            await asyncio.to_thread(verify_password, password, _DUMMY_PASSWORD_HASH)
+            password_ok = False
         if locked and not password_ok:
-            raise TooManyAttemptsError()
+            # 密码错 + 锁定中：Retry-After 给"锁定还要多久解除"
+            # （最早一条窗口内失败 + 窗口长），不是下一次校验的间隔。
+            raise TooManyAttemptsError(
+                retry_after_seconds=await self._throttle.retry_after(key, now=now)
+            )
 
         if not password_ok:
             # 不存在 / 已冻结 / 口令不对，对外表现完全一致
@@ -275,6 +320,14 @@ class AuthCoordinator:
         user = await self._users.find_by_id(user_id)
         if user is None:
             raise NotFoundError(f"账号不存在：{user_id}")
+        if not active:
+            await self._require_no_pending_todos(
+                user_id=user_id,
+                roles_after=await self._users.roles_of(user_id),
+                department_ids_covered=await self._department_coverage(
+                    user.department_id, user.department_id
+                ),
+            )
         changed = await self._users.set_active(user_id, active=active)
         roles = await self._users.roles_of(user_id)
         if self._audit is not None and changed:
@@ -300,15 +353,25 @@ class AuthCoordinator:
         self,
         *,
         user_id: uuid.UUID,
+        actor_id: uuid.UUID,
         full_name: str | None,
         roles: Sequence[str] | None,
-        department_id: uuid.UUID | None,
+        department_id: uuid.UUID | None | _Unset = UNSET_DEPARTMENT,
     ) -> dict[str, Any]:
         """改姓名 / 角色 / 部门。只改**传了的**字段；角色整体替换（先删后插）。
 
         角色与建号同一套形状校验：认不出直接 422，不许悄悄丢掉；
         审计记 before/after，改了什么一眼能对上。
+
+        ============================ 本人编辑与最后管理员（D3，2026-12-22） ============================
+        管理员**可以**编辑自己（改姓名是日常动作；改角色/部门也允许提交），
+        但**任何**一次把账号从 ADMIN 改掉的提交都要过"至少剩一名活跃 ADMIN"
+        的数据库守卫：先 `lock_active_admins` 把管理员集合锁住串行化，
+        改完后"这次改动之外还剩几名"为 0 就 409 —— 没有守卫的话，
+        最后一名管理员一个操作就能把自己降级成谁都管不了的孤儿系统；
+        只在写后数一遍则挡不住两个管理员并发互降（双方都读到对方未提交的旧行）。
         """
+        _ = actor_id  # 本人编辑不再被拦（D3=A）；入参保留供调用方/审计追溯
         user = await self._users.find_by_id(user_id)
         if user is None:
             raise NotFoundError(f"账号不存在：{user_id}")
@@ -330,14 +393,41 @@ class AuthCoordinator:
             await self._users.set_full_name(user_id, cleaned_name)
 
         after_department: uuid.UUID | None = user.department_id
-        if department_id is not None:
+        if not isinstance(department_id, _Unset):
+            # 2A.5：显式 null = 真正清空部门（"无部门"选项生效）；没传 = 不动。
             await self._users.set_department(user_id, department_id)
             after_department = department_id
 
+        # D5（2026-12-22）：改部门/去角色都可能把某些当前级待办变成"没人能办"。
+        # 覆盖范围取**新旧部门的并集**：他在旧部门的独苗待办不因搬走而卸责。
+        cleaned_roles: list[str] | None = None
+        if roles is not None:
+            cleaned_roles = self._clean_roles(list(roles))
+        if roles is not None or not isinstance(department_id, _Unset):
+            await self._require_no_pending_todos(
+                user_id=user_id,
+                roles_after=cleaned_roles if cleaned_roles is not None else before_roles,
+                department_ids_covered=await self._department_coverage(
+                    user.department_id, after_department
+                ),
+            )
+
         after_roles = before_roles
         if roles is not None:
-            cleaned = self._clean_roles(list(roles))
+            cleaned = cleaned_roles if cleaned_roles is not None else []
+            demotes_admin = ROLE_ADMIN in before_roles and ROLE_ADMIN not in cleaned
+            if demotes_admin:
+                await self._users.lock_active_admins()
             await self._users.replace_roles(user_id, cleaned)
+            if demotes_admin:
+                remaining = await self._users.count_active_admins(exclude_user_id=user_id)
+                if remaining == 0:
+                    raise BusinessError(
+                        "系统至少要保留一名启用状态的 ADMIN 账号；"
+                        "请先把 ADMIN 角色授予其他启用账号再降级这一位",
+                        status_code=409,
+                        code="LAST_ACTIVE_ADMIN",
+                    )
             after_roles = cleaned
 
         if self._audit is not None:
@@ -410,6 +500,90 @@ class AuthCoordinator:
             "active": bool(user.active),
             "created_at": user.created_at.isoformat(),
         }
+
+    async def _department_coverage(
+        self,
+        old_department: uuid.UUID | None,
+        new_department: uuid.UUID | None,
+    ) -> frozenset[uuid.UUID] | None:
+        """改动前后他都能覆盖的**部门子树并集**（办事口径：本部门 + 全部子部门）。
+
+        改部门时取新旧并集：他在旧部门的独苗待办不因搬走而卸责。
+        两个都是空时返回空集 —— 部门级角色覆盖不到任何申请（守卫按此判定）。
+        """
+        if self._catalog is None:  # pragma: no cover - 生产装配总是注入
+            return None
+        roots = {dept for dept in (old_department, new_department) if dept is not None}
+        if not roots:
+            return frozenset()
+        departments = await self._catalog.list_departments(only_active=False)
+        parents = parent_map((row.id, row.parent_id) for row in departments)
+        covered: set[uuid.UUID] = set()
+        for root in roots:
+            covered.add(root)
+            covered.update(descendant_ids(root, parents))
+        return frozenset(covered)
+
+    async def _require_no_pending_todos(
+        self,
+        *,
+        user_id: uuid.UUID,
+        roles_after: Sequence[str],
+        department_ids_covered: frozenset[uuid.UUID] | None,
+    ) -> None:
+        """D5（2026-12-22 拍板）：停用/改部门/去角色时名下有待办 → 409 并附数量。
+
+        「名下待办」口径（与建链/办事判据同源）：
+
+            ① **直接指派**给他（会签）的当前级任务 —— 指派不会自动转交；
+            ② 未指派、按角色可见，且他**是该角色在候选范围里的唯一启用持有人**
+               的任务 —— 候选范围与建链一致（申请部门及其上级链）；
+               部门级角色还要求申请在他覆盖的部门子树里，全局角色不限部门。
+
+        委托转办功能未立项（DECISIONS"不做"范围），所以只能先办完再动账号；
+        文案里把待办说清楚，管理员知道要先等流程走完。
+        """
+        if self._approvals is None or self._catalog is None:
+            return  # pragma: no cover - 生产装配总是注入
+        role_set = set(roles_after)
+        rows = await self._approvals.list_pending_step_tasks()
+        assigned = sum(1 for task, _department in rows if task.assignee_id == user_id)
+        conflicts: list[str] = []
+        if assigned:
+            conflicts.append(f"{assigned} 条直接指派给他的待办审批")
+        departments = await self._catalog.list_departments(only_active=False)
+        parents = parent_map((row.id, row.parent_id) for row in departments)
+        holder_cache: dict[tuple[str, tuple[str, ...]], int] = {}
+        for task, request_department in rows:
+            if task.assignee_id is not None or task.role not in role_set:
+                continue
+            if task.role in DEPARTMENT_SCOPED_ROLES:
+                covered = (
+                    department_ids_covered is not None
+                    and request_department in department_ids_covered
+                )
+            else:
+                covered = True  # 全局角色的候选范围不限部门
+            if not covered:
+                continue
+            upward = {request_department, *ancestor_ids(request_department, parents)}
+            key = (task.role, tuple(sorted(str(item) for item in upward)))
+            if key not in holder_cache:
+                holders = await self._users.find_by_role(
+                    task.role, department_ids=upward
+                )
+                holder_cache[key] = len(holders)
+            if holder_cache[key] <= 1:
+                conflicts.append(
+                    f"还有 {task.role} 角色的待办审批只有他能办"
+                    f"（第 {task.step_order} 级）"
+                )
+        if conflicts:
+            raise BusinessError(
+                "该账号名下有待办审批，处理完再执行该操作（转办功能未上线）：" + "；".join(conflicts),
+                status_code=409,
+                code="ACCOUNT_HAS_PENDING_TODOS",
+            )
 
     def _clean_roles(self, roles: list[str]) -> list[str]:
         """角色形状校验（与建号同一套）：去空白、统一大写、去重、拒未知。"""

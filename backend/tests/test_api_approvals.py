@@ -36,7 +36,7 @@ from sqlalchemy import delete, select
 
 from app.database import SessionFactory
 from app.domain.enums import RequestStatus
-from app.domain.permissions import ROLE_REQUESTER
+from app.domain.permissions import ROLE_PROCUREMENT, ROLE_REQUESTER
 from app.infrastructure.records.approval import ApprovalFlowRecord, ApprovalTaskRecord
 from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.catalog import (
@@ -1470,3 +1470,51 @@ async def test_child_department_manager_is_not_candidate_for_parent_request(
     assert status == 422, body
     assert body["error"]["code"] == "NO_APPROVER_FOR_STEP"
     assert "DEPT_MANAGER" in body["error"]["message"]
+
+
+# ============================ #9 部门级任务按任务角色算范围（2026-12-22） ============================
+
+
+async def test_multi_role_user_cannot_approve_other_department_tasks(
+    world, admin_client: AsyncClient
+) -> None:
+    """兼职全局角色不给部门级任务开全公司的门。
+
+    修复前：范围按账号**全部角色**算 —— 同时持有 DEPT_MANAGER 与 PROCUREMENT
+    的账号因 sees_all 为真，能批掉其他部门同名部门级任务（不报错的越权）。
+    修复后：部门级任务按**任务角色自身**算范围；单角色行为不变。
+    """
+    dept_b = (
+        await admin_client.post(
+            "/api/v1/admin/departments", json={"name": "后勤部", "code": _code("TDEP")}
+        )
+    ).json()
+    world.departments.append(uuid.UUID(dept_b["id"]))
+    budget_b = await create_budget(
+        admin_client,
+        department_id=dept_b["id"],
+        category_id=world.category["id"],
+        amount_fen=100_000_000,
+    )
+    world.budgets.append(uuid.UUID(budget_b["id"]))
+
+    requester_b, _ = await world.make([ROLE_REQUESTER], uuid.UUID(dept_b["id"]))
+    await world.make(["DEPT_MANAGER"], uuid.UUID(dept_b["id"]))
+    # 兼职账号：自己部门（A）的 DEPT_MANAGER + 全局 PROCUREMENT
+    hybrid, _ = await world.make(
+        ["DEPT_MANAGER", ROLE_PROCUREMENT], uuid.UUID(world.department["id"])
+    )
+
+    submitted = await _submit(requester_b, world.category["id"], "B 部门的单子", 5_000)
+    tasks = await _tasks_of(submitted["id"])
+    manager_task = next(
+        (task for task in tasks if task.role == "DEPT_MANAGER" and task.status == PENDING),
+        None,
+    )
+    assert manager_task is not None, "B 部门的申请应停在 DEPT_MANAGER 一级"
+
+    refused = await hybrid.post(
+        f"/api/v1/approvals/tasks/{manager_task.id}/approve",
+        json={"version": manager_task.version},
+    )
+    assert refused.status_code == 403, refused.text

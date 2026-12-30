@@ -33,7 +33,7 @@ from PIL import Image
 from sqlalchemy import delete, update
 
 from app.database import SessionFactory
-from app.domain.enums import ATTACH_QUOTATION, TX_RESERVE
+from app.domain.enums import ATTACH_OTHER, ATTACH_QUOTATION, TX_RESERVE
 from app.domain.permissions import ROLE_DEPT_MANAGER, ROLE_REQUESTER
 from app.infrastructure.records.approval import ApprovalFlowRecord, ApprovalTaskRecord
 from app.infrastructure.records.attachment import AttachmentRecord
@@ -43,6 +43,7 @@ from app.infrastructure.records.catalog import (
     BudgetTransactionRecord,
     DepartmentRecord,
     PurchaseCategoryRecord,
+    SupplierRecord,
 )
 from app.infrastructure.records.purchase import (
     IdempotencyRecord,
@@ -50,6 +51,7 @@ from app.infrastructure.records.purchase import (
     PurchaseRequestRecord,
     RequestEventRecord,
 )
+from app.infrastructure.records.sourcing import QuotationRecord
 from app.infrastructure.repositories.attachment_repo import AttachmentRepository
 from app.main import app
 from tests.conftest import (
@@ -321,24 +323,28 @@ async def _upload(
 
 
 async def test_upload_pdf_returns_id_and_is_listed(world: World, upload_dir: Path) -> None:
-    """验收 1：上传 PDF 成功，返回附件 id；列表里也能看到它。"""
+    """验收 1：上传 PDF 成功，返回附件 id；列表里也能看到它。
+
+    （2026-12-22 口径①：报价用途的附件对申请人不可见，所以这里的
+    上传改用 `OTHER` 用途 —— 报价附件的可见性有专门用例。）
+    """
     request = await _draft(world.requester, world)
     response = await _upload(
         world.requester,
         request["id"],
-        filename="报价单.pdf",
+        filename="需求说明.pdf",
         content=PDF_BYTES,
         content_type="application/pdf",
-        kind=ATTACH_QUOTATION,
+        kind=ATTACH_OTHER,
     )
     assert response.status_code == 201, response.text
     body = response.json()
 
     assert body["request_id"] == request["id"]
-    assert body["original_filename"] == "报价单.pdf"
+    assert body["original_filename"] == "需求说明.pdf"
     assert body["content_type"] == "application/pdf"
     assert body["size_bytes"] == len(PDF_BYTES)
-    assert body["kind"] == ATTACH_QUOTATION
+    assert body["kind"] == ATTACH_OTHER
     assert len(body["sha256"]) == 64
     # storage_key 是服务端的存储细节，**不该**出现在响应里
     assert "storage_key" not in body
@@ -1122,3 +1128,141 @@ async def test_admin_list_includes_soft_deleted_as_readonly(
         await world.requester.get(f"/api/v1/requests/{request['id']}/attachments")
     ).json()
     assert requester_listed == [], "普通用户的列表只含有效附件"
+
+
+# ============================ 口径①（2026-12-22 拍板）：报价附件不可见 ============================
+
+
+async def test_requester_cannot_see_or_download_quotation_attachments(
+    world: World, admin_client: AsyncClient
+) -> None:
+    """报价类附件对**非商业角色**不可见：列表不出现、下载 404、时间线无事件。
+
+    商业角色（管理员）三处原样 —— 判据收口在
+    `domain.attachments.is_quotation_attachment`，列表 / 下载 / 时间线共用。
+    """
+    request = await _draft(world.requester, world)
+    quotation = await _upload(
+        world.requester,
+        request["id"],
+        filename="各家报价.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+        kind=ATTACH_QUOTATION,
+    )
+    assert quotation.status_code == 201, quotation.text
+    other = await _upload(
+        world.requester,
+        request["id"],
+        filename="需求说明.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+        kind=ATTACH_OTHER,
+    )
+    assert other.status_code == 201, other.text
+
+    # 列表：申请人只见非报价附件
+    listed = await world.requester.get(f"/api/v1/requests/{request['id']}/attachments")
+    assert listed.status_code == 200, listed.text
+    assert [row["id"] for row in listed.json()] == [other.json()["id"]]
+
+    # 下载：报价附件按"不存在"处理（404），非报价附件照常
+    assert (
+        await world.requester.get(
+            f"/api/v1/attachments/{quotation.json()['id']}/download"
+        )
+    ).status_code == 404
+    assert (
+        await world.requester.get(f"/api/v1/attachments/{other.json()['id']}/download")
+    ).status_code == 200
+
+    # 时间线：报价附件的 ATTACHMENT_ADDED 整条剔除
+    events = (
+        await world.requester.get(f"/api/v1/requests/{request['id']}/timeline")
+    ).json()["events"]
+    added_ids = [
+        event["payload"]["attachment_id"]
+        for event in events
+        if event["event_type"] == "ATTACHMENT_ADDED"
+    ]
+    assert other.json()["id"] in added_ids
+    assert quotation.json()["id"] not in added_ids
+
+    # 商业角色（管理员）三处原样
+    admin_listed = await admin_client.get(
+        f"/api/v1/requests/{request['id']}/attachments"
+    )
+    assert {row["id"] for row in admin_listed.json()} == {
+        quotation.json()["id"],
+        other.json()["id"],
+    }
+
+
+async def test_attachment_referenced_by_quotation_row_is_hidden(
+    world: World, admin_client: AsyncClient
+) -> None:
+    """被**任一状态**报价行引用的附件也是底牌 —— 哪怕用途不是 `QUOTATION`。
+
+    历史报价可能挂着任意用途的附件（登记报价不强制 kind），只看 kind 会漏；
+    这里直接造一条 `SUPERSEDED` 历史行挂住附件（判据数据无关流程）。
+    """
+    request = await _draft(world.requester, world)
+    uploaded = await _upload(
+        world.requester,
+        request["id"],
+        filename="底牌.pdf",
+        content=PDF_BYTES,
+        content_type="application/pdf",
+        kind=ATTACH_OTHER,
+    )
+    attachment_id = uuid.UUID(uploaded.json()["id"])
+
+    supplier = (
+        await admin_client.post(
+            "/api/v1/admin/suppliers",
+            json={"name": f"引用测试-{uuid.uuid4().hex[:6]}", "code": _code("SUP")},
+        )
+    ).json()
+    supplier_id = uuid.UUID(supplier["id"])
+
+    async with SessionFactory() as session:
+        session.add(
+            QuotationRecord(
+                request_id=uuid.UUID(request["id"]),
+                supplier_id=supplier_id,
+                amount=40_000,
+                status="SUPERSEDED",
+                attachment_id=attachment_id,
+                created_by=world.actors[0],
+            )
+        )
+        await session.commit()
+
+    try:
+        listed = await world.requester.get(
+            f"/api/v1/requests/{request['id']}/attachments"
+        )
+        assert listed.status_code == 200
+        assert listed.json() == [], "被报价行引用的附件对申请人不可见"
+        assert (
+            await world.requester.get(
+                f"/api/v1/attachments/{attachment_id}/download"
+            )
+        ).status_code == 404
+
+        # 商业角色仍可见
+        admin_listed = await admin_client.get(
+            f"/api/v1/requests/{request['id']}/attachments"
+        )
+        assert [row["id"] for row in admin_listed.json()] == [str(attachment_id)]
+    finally:
+        async with SessionFactory() as session:
+            await session.execute(
+                delete(QuotationRecord).where(
+                    QuotationRecord.request_id == uuid.UUID(request["id"])
+                )
+            )
+            await session.execute(
+                delete(SupplierRecord).where(SupplierRecord.id == supplier_id)
+            )
+            await session.commit()

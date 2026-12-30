@@ -10,7 +10,8 @@ from app.domain.event_routing import (
     AUDIENCE_ACTOR,
     AUDIENCE_ADMIN,
     AUDIENCE_OWNER,
-    deviation_notification_event_id,
+    deviation_alert_fingerprint,
+    deviation_alert_notification_id,
     route_deviation_event,
     route_request_event,
     route_task_event,
@@ -108,13 +109,59 @@ def test_deviation_updates_notify_admins_only_when_actionable() -> None:
 
 
 @pytest.mark.unit
-def test_deviation_outbox_has_a_deterministic_distinct_event_id() -> None:
-    source_id = uuid.uuid4()
-    first = deviation_notification_event_id(source_id)
-    second = deviation_notification_event_id(source_id)
+def test_deviation_notification_id_is_stable_per_alert_content() -> None:
+    """2A.9（2026-12-22）：通知 id 按**告警内容**派生 —— 内容不变不重发。
 
-    assert first != source_id
-    assert first == second
+    之前按源事件 id 派生：审批链上每个后续事件都带着"仍有告警"的快照
+    再发一条同文通知（刷屏）。现在同一告警集合 → 同一 id → Outbox 去重。
+    """
+    alert_payload = {
+        "rows": [
+            {
+                "request_code": "REQ-1",
+                "clause_key": "dual-approve",
+                "clause_version": 2,
+                "kind": "MISSING",
+                "level": "ALERT",
+                "missing": ["FINANCE", "PROCUREMENT"],
+            },
+            {
+                "request_code": "REQ-2",
+                "clause_key": "dual-approve",
+                "clause_version": 1,
+                "kind": "MISSING",
+                "level": "ALERT",
+                "missing": ["GM"],
+            },
+        ]
+    }
+    fingerprint = deviation_alert_fingerprint(alert_payload)
+    first = deviation_alert_notification_id(fingerprint)
+    second = deviation_alert_notification_id(
+        deviation_alert_fingerprint(alert_payload)
+    )
+    assert first == second, "同一告警集合必须得到同一个通知 id"
+
+    changed = deviation_alert_fingerprint(
+        {
+            "rows": [
+                {
+                    "request_code": "REQ-3",
+                    "clause_key": "dual-approve",
+                    "clause_version": 2,
+                    "kind": "MISSING",
+                    "level": "ALERT",
+                    "missing": ["FINANCE"],
+                }
+            ]
+        }
+    )
+    assert changed != fingerprint, "新缺口出现必须换指纹（才会产生新通知）"
+
+    quiet = deviation_alert_fingerprint({"rows": []})
+    assert deviation_alert_notification_id(quiet) == deviation_alert_notification_id(
+        deviation_alert_fingerprint({"rows": []})
+    ), "无告警时指纹同样稳定"
 
 
 @pytest.mark.unit

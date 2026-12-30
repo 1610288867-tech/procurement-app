@@ -73,10 +73,20 @@ class TooManyAttemptsError(BusinessError):
 
     为什么是 429 而不是 401：401 的意思是"你给错了凭证"，
     而这里的意思是"你给得太勤了，再试也没用"。前端据此可以禁用提交按钮。
+
+    `retry_after_seconds`：还要等多久（秒）。给了它，响应会带
+    `Retry-After` 头与错误体里的 `retry_after_seconds` 字段
+    （审查 2A.4，2026-12-22）—— 客户端倒计时不用自己猜。
     """
 
-    def __init__(self, message: str = "登录失败次数过多，请稍后再试") -> None:
+    def __init__(
+        self,
+        message: str = "登录失败次数过多，请稍后再试",
+        *,
+        retry_after_seconds: float | None = None,
+    ) -> None:
         super().__init__(message, status_code=429, code="TOO_MANY_ATTEMPTS")
+        self.retry_after_seconds = retry_after_seconds
 
 
 class PermissionDeniedError(BusinessError):

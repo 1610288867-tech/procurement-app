@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.permissions import ROLE_ADMIN
 from app.errors import ConflictError
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
 
@@ -213,3 +214,31 @@ class UserRepository:
         for role in roles:
             self.session.add(UserRoleRecord(user_id=user_id, role=role))
         await self.session.flush()
+
+    async def lock_active_admins(self) -> None:
+        """锁住**全部活跃 ADMIN** 的账号行（`FOR UPDATE`，锁 users 行）。
+
+        "最后一个管理员"的判定必须串行（2026-12-22 审查 1.7）：两个管理员
+        并发互降时，如果各自"改完再数一遍"，两个事务都能看到对方未提交前的
+        旧角色行，最后一名会被双双降级。先锁住管理员集合再改，并发者会在
+        锁上排队；拿到锁时先到者已提交，后者重新计数即可看到真实的剩余数。
+        """
+        statement = (
+            select(UserRecord.id)
+            .join(UserRoleRecord, UserRoleRecord.user_id == UserRecord.id)
+            .where(UserRoleRecord.role == ROLE_ADMIN, UserRecord.active.is_(True))
+            .with_for_update(of=UserRecord)
+        )
+        await self.session.execute(statement)
+
+    async def count_active_admins(self, *, exclude_user_id: Any = None) -> int:
+        """当前活跃 ADMIN 账号数；`exclude_user_id` 用于"这次改动之外还剩几个"。"""
+        statement = (
+            select(func.count())
+            .select_from(UserRecord)
+            .join(UserRoleRecord, UserRoleRecord.user_id == UserRecord.id)
+            .where(UserRoleRecord.role == ROLE_ADMIN, UserRecord.active.is_(True))
+        )
+        if exclude_user_id is not None:
+            statement = statement.where(UserRecord.id != exclude_user_id)
+        return int((await self.session.scalars(statement)).one())

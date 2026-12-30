@@ -57,6 +57,11 @@ _COMPANY_WIDE = frozenset(
 # 只在本部门（含子部门）内可见的审批角色。
 _DEPARTMENT_WIDE = frozenset({ROLE_DEPT_MANAGER, ROLE_DEPT_HEAD})
 
+#: **部门级审批角色**（公开常量，2026-12-22 审查 #9）：
+#: 这两个角色的任务按**任务角色自身**算范围 —— 账号兼职的其他全局角色
+#: （如同时持有 PROCUREMENT / ADMIN）不给部门级任务开全公司的门。
+DEPARTMENT_SCOPED_ROLES = _DEPARTMENT_WIDE
+
 
 def resolve_visibility(roles: Iterable[str]) -> Visibility:
     """一个用户可能持多个角色（如 ADMIN 兼 GM），取**最宽**的那个。"""

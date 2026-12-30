@@ -94,7 +94,7 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
             "request_code": "PR-2026-SAME",
             "request_title": "多条款同单",
             "request_status": "SOURCING",
-            "flow_status": "COMPLETED",
+            "flow_status": "APPROVED",
             "clause_key": "RULE-MISSING",
             "clause_version": 1,
             "role": "GM",
@@ -105,7 +105,7 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
             "request_code": "PR-2026-SAME",
             "request_title": "多条款同单",
             "request_status": "SOURCING",
-            "flow_status": "COMPLETED",
+            "flow_status": "APPROVED",
             "clause_key": "RULE-MISSING",
             "clause_version": 1,
             "role": "DEPT_MANAGER",
@@ -116,7 +116,7 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
             "request_code": "PR-2026-SAME",
             "request_title": "多条款同单",
             "request_status": "SOURCING",
-            "flow_status": "COMPLETED",
+            "flow_status": "APPROVED",
             "clause_key": "RULE-MISSING",
             "clause_version": 1,
             "role": "DEPT_HEAD",
@@ -127,7 +127,7 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
             "request_code": "PR-2026-SAME",
             "request_title": "多条款同单",
             "request_status": "SOURCING",
-            "flow_status": "COMPLETED",
+            "flow_status": "APPROVED",
             "clause_key": "RULE-EXTRA",
             "clause_version": 1,
             "role": "DEPT_MANAGER",
@@ -138,7 +138,7 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
             "request_code": "PR-2026-SAME",
             "request_title": "多条款同单",
             "request_status": "SOURCING",
-            "flow_status": "COMPLETED",
+            "flow_status": "APPROVED",
             "clause_key": "RULE-EXTRA",
             "clause_version": 1,
             "role": "DEPT_HEAD",
@@ -149,7 +149,7 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
             "request_code": "PR-2026-SAME",
             "request_title": "多条款同单",
             "request_status": "SOURCING",
-            "flow_status": "COMPLETED",
+            "flow_status": "APPROVED",
             "clause_key": "RULE-EXTRA",
             "clause_version": 1,
             "role": "GM",
@@ -171,3 +171,48 @@ async def test_same_request_findings_share_deduplicated_actual_tasks() -> None:
     assert [finding.kind for finding in analysis.findings] == ["MISSING", "EXTRA"]
     assert all(finding.planned_roles == ("部门主管", "部门负责人", "总经理") for finding in analysis.findings)
     assert all(finding.actual_roles == ("部门主管", "部门负责人") for finding in analysis.findings)
+
+
+async def test_running_and_terminal_flows_do_not_count_as_missing() -> None:
+    """2A.9（审查 #16，2026-12-22）：只有 APPROVED 流参与缺级统计。
+
+    RUNNING 的流"还没轮到的级"不是缺级；REJECTED/CANCELLED 永远走不完。
+    修复前它们会被算成 ALERT 假告警并通知管理员。
+    """
+    running_id = uuid.UUID("00000000-0000-4000-8000-0000000000a1")
+    rejected_id = uuid.UUID("00000000-0000-4000-8000-0000000000a2")
+
+    def _row(request_id, request_code, flow_status):
+        return {
+            "request_id": request_id,
+            "request_code": request_code,
+            "request_title": f"流程-{flow_status}",
+            "request_status": "SOURCING",
+            "flow_status": flow_status,
+            "clause_key": "RULE-MISSING",
+            "clause_version": 1,
+            "role": "DEPT_MANAGER",
+            "task_status": "APPROVED",
+        }
+
+    rows = [
+        _row(running_id, "PR-2026-RUN", "RUNNING"),
+        _row(rejected_id, "PR-2026-REJ", "REJECTED"),
+        _row(REQUEST_ID, "PR-2026-DONE", "APPROVED"),
+    ]
+    coordinator = PolicyAuditCoordinator(
+        clauses=_ClauseRepository(),
+        catalog=None,
+        approvals=_ApprovalRepository(rows, [_Task(10, "DEPT_MANAGER", "APPROVED")]),
+        decisions=_DecisionReader(),
+        uow=None,
+    )
+
+    analysis = await coordinator.deviation_analysis()
+
+    # RUNNING / REJECTED 两单不计入"实际走过条款的申请"；只有 APPROVED 那单参与
+    assert analysis.metrics.actual_evaluated_requests == 1
+    # APPROVED 那单：计划 主管→总经理，实际只有主管 → 恰好一条 MISSING（缺总经理），
+    # 没有任何来自 RUNNING / REJECTED 单的假告警
+    assert [finding.kind for finding in analysis.findings] == ["MISSING"]
+    assert all(finding.request_code == "PR-2026-DONE" for finding in analysis.findings)

@@ -230,6 +230,10 @@ class IdempotencyRecord(Base):
     __table_args__ = (
         UniqueConstraint("actor_id", "scope", "key", name="uq_idempotency_scope"),
         Index("ix_idempotency_actor_created", "actor_id", "created_at"),
+        # 巡检清理的支撑索引（2B.3 / #27，迁移 a9c1d2e3f4b5）：
+        # `purge_stale_in_progress` 与 COMPLETED 保留期清理都按
+        # `status = ? AND created_at < ?` 删行，没有它每次 DELETE 全表扫描。
+        Index("ix_idempotency_status_created_at", "status", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

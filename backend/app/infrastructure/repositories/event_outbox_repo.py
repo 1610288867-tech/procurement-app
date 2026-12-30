@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.event_routing import (
     AUDIENCE_ACTOR,
     AUDIENCE_ADMIN,
+    AUDIENCE_FINANCE,
     AUDIENCE_OWNER,
     EventRoute,
     route_request_event,
@@ -170,6 +171,13 @@ class EventOutboxRepository:
                 select(UserRecord.id)
                 .join(UserRoleRecord, UserRoleRecord.user_id == UserRecord.id)
                 .where(UserRoleRecord.role == "ADMIN", UserRecord.active.is_(True))
+            )
+            return list((await self.session.scalars(statement)).all())
+        if route.audience == AUDIENCE_FINANCE:
+            statement = (
+                select(UserRecord.id)
+                .join(UserRoleRecord, UserRoleRecord.user_id == UserRecord.id)
+                .where(UserRoleRecord.role == "FINANCE", UserRecord.active.is_(True))
             )
             return list((await self.session.scalars(statement)).all())
         return []

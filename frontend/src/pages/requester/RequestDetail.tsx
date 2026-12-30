@@ -419,6 +419,9 @@ export default function RequestDetail() {
   // ---- 终止（口径⑤）：入口由「角色 × 状态 × 是否已有挂起的发起」共同决定 ----
   // 前端藏按钮只是别让人点了白点，真正的拦截在后端（require_roles + 状态机 + 事件守卫）。
   const roles = me.data?.roles ?? [];
+  // 2A.6（审查 #14，2026-12-22）：提交/撤回/复制等**属主动作**只对属主渲染 ——
+  // 之前任何可见者都看得到按钮，点了才吃 403 留痕（留痕是兜底，不是交互设计）。
+  const isOwner = request.requester_id === me.data?.id;
   const terminable = request.status === "SOURCING" || request.status === "AWARDED";
   const pendingTermination =
     detail.data.timeline.some((event) => event.event_type === "REQUEST_TERMINATION_REQUESTED") &&
@@ -432,9 +435,9 @@ export default function RequestDetail() {
     pendingTermination &&
     (roles.includes("FINANCE") || roles.includes("ADMIN"));
   // 已结束的单子可以复制为新草稿（添加项 4）—— 后端仍有状态与属主闸
-  const copyable = ["WITHDRAWN", "REJECTED", "DISCARDED", "TERMINATED"].includes(
-    request.status,
-  );
+  const copyable =
+    isOwner &&
+    ["WITHDRAWN", "REJECTED", "DISCARDED", "TERMINATED"].includes(request.status);
 
   return (
     <>
@@ -847,7 +850,7 @@ export default function RequestDetail() {
                 >
                   {showEvidence ? "关闭内控证据" : "展开内控证据"}
                 </Button>
-                {request.status === "DRAFT" && (
+                {request.status === "DRAFT" && isOwner && (
                   <>
                     <Button
                       block
@@ -876,7 +879,7 @@ export default function RequestDetail() {
                     </button>
                   </>
                 )}
-                {request.status === "IN_APPROVAL" && (
+                {request.status === "IN_APPROVAL" && isOwner && (
                   <Button
                     variant="ghost"
                     block

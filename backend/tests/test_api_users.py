@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 
@@ -24,10 +25,18 @@ from sqlalchemy import delete, select
 from app.database import SessionFactory
 from app.domain.permissions import ROLE_ADMIN, ROLE_PROCUREMENT, ROLE_REQUESTER
 from app.infrastructure.records.auth import UserRecord, UserRoleRecord
+from app.infrastructure.repositories.user_repo import UserRepository
 from app.main import app
 from tests.conftest import TEST_PASSWORD, Account, login_as
+from tests.test_api_approvals import world as _approvals_world  # noqa: F401
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture(name="world")
+async def _world_fixture(_approvals_world) -> AsyncIterator:  # noqa: F811
+    """复用审批测试的 `world` 夹具，注册成本模块的 `world`（D5 守卫用例用）。"""
+    yield _approvals_world
 
 #: 本文件造的用户名前缀。清理只认它 —— 碰不到任何真实账号。
 PREFIX = "t16-user-"
@@ -275,3 +284,307 @@ async def test_admin_can_update_roles_and_reset_password(
             json={"username": body["username"], "password": new_password},
         )
         assert new_login.status_code == 200, "新口令能登录"
+
+
+# ============================ 编辑本人与最后管理员（D3 / 审查 1.7，2026-12-22） ============================
+
+
+async def _disable_other_active_admins(*keep_user_ids: uuid.UUID) -> list[uuid.UUID]:
+    """临时停用**指定账号之外**的活跃 ADMIN，返回要恢复的账号 id 列表。
+
+    测试库里有种子 `admin` 与 2026-10 留下的 `t17-admin-*` 历史账号
+    （都不在本用例的清理范围里），"最后一名管理员"的前提靠临时停用它们
+    来构造；调用方必须在 finally 里恢复，测试失败也不会留下停用状态。
+    """
+    async with SessionFactory() as session:
+        repo = UserRepository(session)
+        users, _total = await repo.list_users(limit=100)
+        targets: list[uuid.UUID] = []
+        for user in users:
+            if not user.active or user.id in keep_user_ids:
+                continue
+            if ROLE_ADMIN in await repo.roles_of(user.id):
+                targets.append(user.id)
+        for user_id in targets:
+            await repo.set_active(user_id, active=False)
+        await session.commit()
+        return targets
+
+
+async def _restore_accounts(user_ids: list[uuid.UUID]) -> None:
+    if not user_ids:
+        return
+    async with SessionFactory() as session:
+        repo = UserRepository(session)
+        for user_id in user_ids:
+            await repo.set_active(user_id, active=True)
+        await session.commit()
+
+
+async def test_admin_can_edit_own_name_but_not_drop_last_admin_role(
+    admin_client: AsyncClient,
+) -> None:
+    """D3=A：管理员可编辑本人（改姓名 200）；把自己从唯一 ADMIN 降下去 → 409。
+
+    修复前：PATCH 没收 actor，本人编辑与"最后管理员"都没有守卫 ——
+    最后一名管理员一个请求就能把系统变成没人管。
+    """
+    me = (await admin_client.get("/api/v1/auth/me")).json()
+    suspended = await _disable_other_active_admins(uuid.UUID(me["id"]))
+    try:
+        listed = (await admin_client.get("/api/v1/admin/users?limit=100")).json()
+        active_admins = [
+            row
+            for row in listed["items"]
+            if row["active"] and ROLE_ADMIN in row["roles"]
+        ]
+        assert len(active_admins) == 1, "前提：此刻只有本用例的管理员一名活跃 ADMIN"
+        assert me["id"] == active_admins[0]["id"]
+
+        renamed = await admin_client.patch(
+            f"/api/v1/admin/users/{me['id']}", json={"full_name": "管理员自改姓名"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["full_name"] == "管理员自改姓名"
+
+        refused = await admin_client.patch(
+            f"/api/v1/admin/users/{me['id']}",
+            json={"roles": [ROLE_REQUESTER]},
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "LAST_ACTIVE_ADMIN"
+
+        # 角色没被改动（拒绝路径无副作用）
+        listed = (await admin_client.get("/api/v1/admin/users?limit=100")).json()
+        after = next(row for row in listed["items"] if row["id"] == me["id"])
+        assert ROLE_ADMIN in after["roles"]
+    finally:
+        await _restore_accounts(suspended)
+
+
+async def test_admin_can_demote_self_when_another_admin_remains(
+    admin_client: AsyncClient, user_factory
+) -> None:
+    """第二名活跃 ADMIN 存在时，管理员降级自己 → 200（D3 允许本人编辑）。"""
+    second = await user_factory(roles=[ROLE_ADMIN])
+    second_client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    await login_as(second_client, second)
+    me = (await admin_client.get("/api/v1/auth/me")).json()
+
+    demoted = await admin_client.patch(
+        f"/api/v1/admin/users/{me['id']}",
+        json={"roles": [ROLE_PROCUREMENT]},
+    )
+    assert demoted.status_code == 200, demoted.text
+    assert ROLE_ADMIN not in demoted.json()["roles"]
+
+    # 降级后本人已无 ADMIN（权限按库里的当前角色算，不是旧令牌）：
+    # 还原要由另一名管理员执行 —— 这本身就是守卫生效的证据。
+    restored = await second_client.patch(
+        f"/api/v1/admin/users/{me['id']}",
+        json={"roles": [ROLE_ADMIN]},
+    )
+    assert restored.status_code == 200, restored.text
+    assert ROLE_ADMIN in restored.json()["roles"]
+    await second_client.aclose()
+
+
+async def test_concurrent_mutual_demotion_keeps_at_least_one_admin(
+    admin_client: AsyncClient, user_factory
+) -> None:
+    """两个管理员并发互降：数据库守卫保证**至少剩一名**活跃 ADMIN。
+
+    只在"写后数一遍"的话，两个事务都能读到对方未提交前的旧行，
+    最后一名会被双双降级（写偏斜）—— 这条用例靠 FOR UPDATE 行锁串行化。
+    """
+    second = await user_factory(roles=[ROLE_ADMIN])
+    second_client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    await login_as(second_client, second)
+
+    me = (await admin_client.get("/api/v1/auth/me")).json()
+    other = (await second_client.get("/api/v1/auth/me")).json()
+    suspended = await _disable_other_active_admins(
+        uuid.UUID(me["id"]), uuid.UUID(other["id"])
+    )
+    try:
+        demote_a = admin_client.patch(
+            f"/api/v1/admin/users/{me['id']}",
+            json={"roles": [ROLE_REQUESTER]},
+        )
+        demote_b = second_client.patch(
+            f"/api/v1/admin/users/{other['id']}",
+            json={"roles": [ROLE_REQUESTER]},
+        )
+        first, second_response = await asyncio.gather(demote_a, demote_b)
+    finally:
+        await second_client.aclose()
+        await _restore_accounts(suspended)
+
+    codes = sorted([first.status_code, second_response.status_code])
+    assert codes == [200, 409], (first.text, second_response.text)
+    denied = first if first.status_code == 409 else second_response
+    assert denied.json()["error"]["code"] == "LAST_ACTIVE_ADMIN"
+
+    # 至少还剩一名活跃 ADMIN（直接查库：胜出的客户端可能已被降级，无权再调接口）
+    async with SessionFactory() as session:
+        assert await UserRepository(session).count_active_admins() >= 1
+
+
+# ============================ 2A.5 显式 null 清空部门 / D5 待办守卫（2026-12-22） ============================
+
+
+async def test_patch_department_explicit_null_clears_but_missing_leaves_it(
+    admin_client: AsyncClient, created_usernames: list[str]
+) -> None:
+    """2A.5（2026-12-22）：PATCH 不带 department_id 不动；显式 null 真正清空。
+
+    修复前两者共用一个 None，「无部门」选项发出去的 null 被当成"没传"。
+    """
+    created = (
+        await admin_client.post(
+            "/api/v1/admin/users",
+            json=_payload(roles=[ROLE_REQUESTER]),
+        )
+    ).json()
+    created_usernames.append(created["username"])
+    user_id = created["id"]
+
+    departments = (await admin_client.get("/api/v1/departments")).json()
+    assert departments, "种子库至少有一个部门"
+    dept_id = departments[0]["id"]
+
+    assigned = await admin_client.patch(
+        f"/api/v1/admin/users/{user_id}", json={"department_id": dept_id}
+    )
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["department_id"] == dept_id
+
+    # 不带 department_id：部门保持不动
+    untouched = await admin_client.patch(
+        f"/api/v1/admin/users/{user_id}", json={"full_name": "只改姓名"}
+    )
+    assert untouched.status_code == 200, untouched.text
+    assert untouched.json()["department_id"] == dept_id
+
+    # 显式 null：真正清空
+    cleared = await admin_client.patch(
+        f"/api/v1/admin/users/{user_id}",
+        json={"department_id": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["department_id"] is None
+
+
+async def test_disable_blocked_while_pending_todos_exist(admin_client: AsyncClient, world) -> None:
+    """D5（2026-12-22 拍板）：名下有待办（会签指派 + 角色级唯一候选）→ 409 附数量。
+
+    转办功能未立项（DECISIONS"不做"范围），只能先办完再动账号；
+    待办清掉（审批通过）之后停用恢复正常。
+    清理走 `tests.test_api_approvals.world` 夹具（部门/账号/申请统一按外键序删）。
+    """
+    from tests.conftest import create_budget
+    from tests.test_api_approvals import _code
+
+    # 两个品类：SINGLE（角色级候选，未指派）与 ALL（会签，直接指派给唯一持有人）
+    single_category = (
+        await admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "守卫单品类",
+                "code": _code("TCAT"),
+                "approval_policy": {
+                    "steps": [
+                        {
+                            "order": 10,
+                            "role": "DEPT_MANAGER",
+                            "mode": "SINGLE",
+                            "when": {"gte": ["amount_fen", 0]},
+                        }
+                    ]
+                },
+            },
+        )
+    ).json()
+    all_category = (
+        await admin_client.post(
+            "/api/v1/admin/categories",
+            json={
+                "name": "守卫会签品类",
+                "code": _code("TCAT"),
+                "approval_policy": {
+                    "steps": [
+                        {
+                            "order": 10,
+                            "role": "DEPT_MANAGER",
+                            "mode": "ALL",
+                            "when": {"gte": ["amount_fen", 0]},
+                        }
+                    ]
+                },
+            },
+        )
+    ).json()
+    for category in (single_category, all_category):
+        world.categories.append(uuid.UUID(category["id"]))
+        budget = await create_budget(
+            admin_client,
+            department_id=world.department["id"],
+            category_id=category["id"],
+        )
+        world.budgets.append(uuid.UUID(budget["id"]))
+
+    submitted_ids: list[uuid.UUID] = []
+    for category in (single_category, all_category):
+        submitted = await _submit_guard_request(
+            world.requester, category["id"], f"待办守卫-{category['name']}"
+        )
+        submitted_ids.append(uuid.UUID(submitted["id"]))
+        world.requests.append(submitted_ids[-1])
+
+    # world 里只有一位 DEPT_MANAGER：名下压着两张当前级待办（一张角色级、一张会签指派）
+    refused = await admin_client.post(
+        f"/api/v1/admin/users/{world.manager_account.id}/disable"
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "ACCOUNT_HAS_PENDING_TODOS"
+    message = refused.json()["error"]["message"]
+    assert "1 条直接指派" in message, message
+    assert "只有他能办" in message, message
+
+    # 经理把两张都批掉 → 待办清空 → 停用恢复
+    todo = (await world.manager.get("/api/v1/approvals/tasks")).json()
+    for item in todo["items"]:
+        approved = await world.manager.post(
+            f"/api/v1/approvals/tasks/{item['task']['id']}/approve",
+            json={"version": item["task"]["version"]},
+        )
+        assert approved.status_code == 200, approved.text
+
+    enabled = await admin_client.post(
+        f"/api/v1/admin/users/{world.manager_account.id}/disable"
+    )
+    assert enabled.status_code == 200, enabled.text
+
+
+async def _submit_guard_request(client: AsyncClient, category_id: str, title: str) -> dict:
+    """建草稿 → 填一行明细 → 提交（与 test_api_approvals._submit 同形，避免循环依赖）。"""
+    draft = await client.post(
+        "/api/v1/requests", json={"category_id": category_id, "title": title}
+    )
+    assert draft.status_code == 201, draft.text
+    body = draft.json()
+    items = await client.put(
+        f"/api/v1/requests/{body['id']}/items",
+        json={
+            "version": body["version"],
+            "items": [{"name": "物资", "quantity": 1, "unit": "件", "unit_price_fen": 1_000}],
+        },
+    )
+    assert items.status_code == 200, items.text
+    submitted = await client.post(
+        f"/api/v1/requests/{body['id']}/submit",
+        json={"version": items.json()["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert submitted.status_code == 200, submitted.text
+    return submitted.json()

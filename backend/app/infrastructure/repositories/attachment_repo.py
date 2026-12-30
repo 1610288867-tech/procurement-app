@@ -64,6 +64,15 @@ class AttachmentRepository:
         )
         return (await self.session.scalars(statement)).one_or_none()
 
+    async def get_including_deleted(
+        self, attachment_id: uuid.UUID
+    ) -> AttachmentRecord | None:
+        """按 id 取附件，**含已软删**（2A.14 管理员只读下载入口，2026-12-22）。
+
+        只有管理员路径会调它；普通用户继续走 `get`（已删 = 不存在 = 404）。
+        """
+        return await self.session.get(AttachmentRecord, attachment_id)
+
     async def list_for_request(self, request_id: uuid.UUID) -> list[AttachmentRecord]:
         """某张申请下的有效附件，**新的在前**（列表页最常见的诉求）。"""
         statement = (

@@ -122,6 +122,24 @@ class RateLimitStore:
             )
             return int(result.scalar_one())
 
+    async def oldest_event_at(self, *, bucket: str, subject: str, since: float) -> float | None:
+        """窗口内**最早**一条事件的时刻（epoch 秒）；窗口内没有则 None。
+
+        "锁定还要多久"只能由它算：滑动窗口的解锁时刻 =
+        最早一条窗口内失败 + 窗口长度（审查 2A.4，2026-12-22）。
+        """
+        async with self._session_factory() as session:
+            result = await session.execute(
+                text(
+                    "select extract(epoch from min(occurred_at)) from rate_limit_events "
+                    "where bucket = :bucket and subject = :subject "
+                    "and occurred_at > to_timestamp(:since)"
+                ),
+                {"bucket": bucket, "subject": subject, "since": since},
+            )
+            value = result.scalar_one_or_none()
+            return None if value is None else float(value)
+
     # ---------------------------------------------------------------- leases
     async def take_lease(
         self, *, bucket: str, subject: str, now: float, gap_seconds: float

@@ -209,14 +209,20 @@ async def download_attachment(
             status_code=500,
             code="ATTACHMENT_CONTENT_MISSING",
         )
+    headers = {
+        "Content-Disposition": _content_disposition(view.original_filename),
+        # 内容不可变（同一 id 永远同一份字节），让浏览器放心缓存；
+        # 但**不要** public：这是有权限的内容，中介缓存不该存。
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+    }
+    # 2A.14（2026-12-22）：管理员下载**已删**附件时带上删除标记 ——
+    # 响应本身与在册附件无差别会让"这份是已删历史"无人知晓。
+    deleted_at = getattr(view, "deleted_at", None)
+    if deleted_at is not None:
+        headers["X-Attachment-Deleted-At"] = deleted_at.isoformat()
     return Response(
         content=content,
         media_type=view.content_type,
-        headers={
-            "Content-Disposition": _content_disposition(view.original_filename),
-            # 内容不可变（同一 id 永远同一份字节），让浏览器放心缓存；
-            # 但**不要** public：这是有权限的内容，中介缓存不该存。
-            "Cache-Control": "private, max-age=3600",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )

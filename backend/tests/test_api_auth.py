@@ -11,6 +11,8 @@
     6. REQUESTER 打管理员接口 → 403（不是 404，也不是 200）
 """
 
+import uuid
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, update
@@ -92,6 +94,10 @@ async def test_sixth_attempt_after_five_failures_returns_429(
     locked = await client.post("/api/v1/auth/login", json=payload)
     assert locked.status_code == 429
     assert locked.json()["error"]["code"] == "TOO_MANY_ATTEMPTS"
+    # 2A.4（2026-12-22）：429 带 Retry-After 头与错误体同名字段 —— 客户端倒计时不用猜
+    assert "retry-after" in locked.headers, locked.headers
+    assert float(locked.headers["retry-after"]) > 0
+    assert locked.json()["error"]["retry_after_seconds"] > 0
 
 
 async def test_correct_password_after_a_few_failures_still_works(
@@ -366,3 +372,33 @@ async def test_catalog_endpoints_all_require_login(
         await client.get("/api/v1/departments", params={"only_active": "false"})
     ).json()
     assert plain == probed, "only_active 不该还能由调用方指定"
+
+
+async def test_unknown_user_runs_a_dummy_hash_check(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2A.3（2026-12-22）：账号不存在也跑一次同价 Argon2 —— 响应时间不泄露账号存在性。
+
+    修复前：账号不存在短路，不跑 Argon2 —— "快了上百毫秒"就是存在性旁路。
+    这里不测毫秒数（易碎），直接断言**哑哈希校验被调用**。
+    """
+    import app.application.coordinators.auth as auth_module
+
+    calls: list[tuple[str, str]] = []
+
+    def counting_verify(password: str, password_hash: str) -> bool:
+        # 同步函数：login 走 asyncio.to_thread，替身必须是普通函数
+        calls.append((password, password_hash))
+        return False
+
+    monkeypatch.setattr(auth_module, "verify_password", counting_verify)
+    # 用户名带随机码：登录失败计数按用户名存库（300 秒窗口），
+    # 固定用户名会被**之前用例/上一轮运行**的失败计数锁进 429。
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": f"no-such-user-{uuid.uuid4().hex[:8]}", "password": "whatever"},
+    )
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert len(calls) == 1, "账号不存在也必须跑一次（哑）哈希校验"
+    assert calls[0][1] == auth_module._DUMMY_PASSWORD_HASH

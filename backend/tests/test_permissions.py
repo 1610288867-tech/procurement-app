@@ -107,3 +107,72 @@ def test_requester_visible_event_rules() -> None:
     assert keep is True
     assert payload == {"amount_fen": 24_000, "released_fen": 0}
     assert payload is not None
+
+
+# ============================ 报价附件判据（口径①补漏，2026-12-22） ============================
+
+
+def test_quotation_attachment_judgment() -> None:
+    """报价附件的唯一判据：kind 命中，或被**任一状态**报价行引用。"""
+    from app.domain.attachments import is_quotation_attachment
+
+    # kind 直接命中（没有引用数据也拦）
+    assert (
+        is_quotation_attachment(
+            kind="QUOTATION", attachment_id=None, quotation_attachment_ids=()
+        )
+        is True
+    )
+    # 非报价用途且无引用 → 可见
+    assert (
+        is_quotation_attachment(
+            kind="OTHER", attachment_id="att-1", quotation_attachment_ids=[]
+        )
+        is False
+    )
+    # 被引用即算（id 按 str 归一比较：payload 里是字符串、仓库行里是 UUID）
+    assert (
+        is_quotation_attachment(
+            kind="OTHER", attachment_id="att-1", quotation_attachment_ids=["att-1"]
+        )
+        is True
+    )
+    # attachment_id 缺失时不算（不引用任何东西的附件看 kind）
+    assert (
+        is_quotation_attachment(
+            kind="OTHER", attachment_id=None, quotation_attachment_ids=["att-1"]
+        )
+        is False
+    )
+
+
+def test_requester_attachment_events_hidden_by_quotation_judgment() -> None:
+    """附件事件与列表/下载走**同一判据**：报价类附件的事件整条剔除。"""
+    # kind=QUOTATION → 隐藏
+    keep, _ = requester_visible_event(
+        "ATTACHMENT_ADDED", {"kind": "QUOTATION", "attachment_id": "att-1"}
+    )
+    assert keep is False
+    # kind=OTHER 且未被引用 → 原样可见
+    keep, _ = requester_visible_event(
+        "ATTACHMENT_ADDED", {"kind": "OTHER", "attachment_id": "att-1"}
+    )
+    assert keep is True
+    # kind=OTHER 但被报价行引用 → 隐藏（历史数据可能挂任意用途）
+    keep, _ = requester_visible_event(
+        "ATTACHMENT_ADDED",
+        {"kind": "OTHER", "attachment_id": "referenced"},
+        quotation_attachment_ids=["referenced"],
+    )
+    assert keep is False
+    # 删除事件同判据；合同类不受影响
+    keep, _ = requester_visible_event(
+        "ATTACHMENT_REMOVED", {"kind": "CONTRACT", "attachment_id": "c-1"}
+    )
+    assert keep is True
+    keep, _ = requester_visible_event(
+        "ATTACHMENT_REMOVED",
+        {"kind": "OTHER", "attachment_id": "referenced"},
+        quotation_attachment_ids=["referenced"],
+    )
+    assert keep is False

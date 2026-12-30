@@ -218,6 +218,15 @@ def validate_policy(policy: Mapping[str, Any]) -> list[str]:
     if not isinstance(steps, (list, tuple)) or not steps:
         return ["策略至少要有一个审批步骤（steps 不能为空）"]
 
+    # D2（2026-12-22 拍板）：框架协议跳级**留而不实现** —— 引擎与历史快照
+    # 保留兼容读取，但保存即拒绝：申请表没有框架协议字段、引擎侧硬编码 False，
+    # 静默忽略等于骗管理员"配了跳级"（审查 2A.12）。真正实现时放开这里。
+    if policy.get("skip_when_framework_contract"):
+        problems.append(
+            "skip_when_framework_contract 暂不支持：框架协议跳级尚未实现"
+            "（申请没有框架协议字段，配置了也不会生效）——请关闭该开关"
+        )
+
     # 兜底步骤可能写在 urgency_extra_step 里，一起检查
     candidates: list[Any] = list(steps)
     urgency = policy.get("urgency_extra_step")

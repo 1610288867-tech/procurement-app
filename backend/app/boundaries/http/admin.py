@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.coordinators.audit import AuditTrail
+from app.application.coordinators.auth import UNSET_DEPARTMENT
 from app.boundaries.deps import CurrentUser, auth_coordinator, require_roles
 from app.boundaries.http.catalog import (
     BudgetOut,
@@ -573,10 +574,15 @@ async def admin_list_users(
 @router.patch(
     "/users/{user_id}",
     response_model=UserOut,
-    summary="改账号：姓名 / 角色（整体替换）/ 部门（写审计）",
+    summary="改账号：姓名 / 角色（整体替换）/ 部门（写审计；允许编辑本人）",
     responses={
         404: {"description": "账号不存在"},
-        409: {"description": "不能对本人执行"},
+        409: {
+            "description": (
+                "会把系统最后一名启用状态的 ADMIN 降级（LAST_ACTIVE_ADMIN）；"
+                "编辑本人允许（D3，2026-12-22），停用/重置口令才禁本人"
+            )
+        },
         422: {"description": "角色不认识 / 姓名为空 / 部门不存在"},
     },
 )
@@ -593,9 +599,16 @@ async def admin_update_user(
         session, audit=_audit_trail(request, session, user)
     ).update_account(
         user_id=user_id,
+        actor_id=user.id,
         full_name=payload.full_name,
         roles=payload.roles,
-        department_id=payload.department_id,
+        # 2A.5（2026-12-22）：用 model_fields_set 区分「没传」与「显式 null」——
+        # 显式 null 真正清空部门（页面"无部门"选项生效），没传保持不动。
+        department_id=(
+            payload.department_id
+            if "department_id" in payload.model_fields_set
+            else UNSET_DEPARTMENT
+        ),
     )
     return UserOut.model_validate(record)
 

@@ -152,6 +152,12 @@ export default function AdminCategories() {
   const [editingVersion, setEditingVersion] = useState<number | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [simulation, setSimulation] = useState<PolicySimulation | null>(null);
+  // 2A.11（审查 #18，2026-12-22）：模拟通过**不自动发布** —— 先展示影响
+  // （链变化/阻断），管理员点「确认发布」才真正写库。阻断存在时连确认按钮都不给。
+  const [pendingPublish, setPendingPublish] = useState<{
+    policy: ApprovalPolicy;
+    simulation: PolicySimulation;
+  } | null>(null);
 
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -162,6 +168,7 @@ export default function AdminCategories() {
   // 任何规则编辑都会让上一次模拟失效；保存时永远重新请求最新数据库现行版。
   useEffect(() => {
     setSimulation(null);
+    setPendingPublish(null);
   }, [rows, editingId]);
 
   const filtered = useMemo(() => {
@@ -189,6 +196,7 @@ export default function AdminCategories() {
     setRows(DEFAULT_ROWS);
     setLocalError(null);
     setSimulation(null);
+    setPendingPublish(null);
     createCategory.reset();
     updatePolicy.reset();
     setDialogOpen(true);
@@ -211,6 +219,7 @@ export default function AdminCategories() {
     setRows(loaded);
     setLocalError(null);
     setSimulation(null);
+    setPendingPublish(null);
     createCategory.reset();
     updatePolicy.reset();
     setDialogOpen(true);
@@ -223,6 +232,7 @@ export default function AdminCategories() {
     setEditingVersion(null);
     setLocalError(null);
     setSimulation(null);
+    setPendingPublish(null);
     createCategory.reset();
     updatePolicy.reset();
   }
@@ -260,22 +270,13 @@ export default function AdminCategories() {
             setSimulation(result);
             const blockers = result.issues;
             if (blockers.length > 0) {
+              setPendingPublish(null);
               setLocalError(`发现 ${blockers.length} 个发布阻断问题；保存已取消。`);
               return;
             }
-            updatePolicy.mutate(
-              { id: editingId, policy, expectedVersion: editingVersion },
-              {
-                onSuccess: () => {
-                  setDialogOpen(false);
-                  setEditingId(null);
-                  setEditingVersion(null);
-                  setSimulation(null);
-                  toast.success("审批策略已保存");
-                },
-                // 失败不关弹窗：422/409 的原文留在弹窗里，编辑内容可就地修改
-              },
-            );
+            // 2A.11：模拟无阻断也**不直接发布** —— 停在"展示影响"这一步，
+            // 由管理员看清新旧链变化后手动确认（原实现模拟过就静默写库）。
+            setPendingPublish({ policy, simulation: result });
           },
         },
       );
@@ -290,6 +291,25 @@ export default function AdminCategories() {
         },
       );
     }
+  }
+
+  /** 2A.11：模拟通过后由管理员**手动确认**才发布（阻断时按钮不出现）。 */
+  function publishPending() {
+    if (!pendingPublish || editingId === null || editingVersion === null) return;
+    updatePolicy.mutate(
+      { id: editingId, policy: pendingPublish.policy, expectedVersion: editingVersion },
+      {
+        onSuccess: () => {
+          setDialogOpen(false);
+          setEditingId(null);
+          setEditingVersion(null);
+          setSimulation(null);
+          setPendingPublish(null);
+          toast.success("审批策略已保存");
+        },
+        // 失败不关弹窗：422/409 的原文留在弹窗里，编辑内容可就地修改
+      },
+    );
   }
 
   return (
@@ -533,6 +553,20 @@ export default function AdminCategories() {
                 <p className="mt-2 text-xs text-muted">
                   保存前会用当前数据库版本模拟；修改规则后，旧结果立即失效。
                 </p>
+              )}
+              {pendingPublish && (
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    disabled={updatePolicy.isPending}
+                    onClick={publishPending}
+                  >
+                    {updatePolicy.isPending ? "发布中…" : "确认发布"}
+                  </Button>
+                  <span className="text-xs text-muted">
+                    模拟通过后需要手动确认才会真正发布；修改任何规则都会要求重新模拟。
+                  </span>
+                </div>
               )}
             </section>
           )}

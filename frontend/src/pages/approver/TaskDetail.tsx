@@ -89,6 +89,12 @@ export default function TaskDetail() {
   const isCurrentStep = task.step_order === current_step_order;
   const canDecide = isCurrentStep && task.status === "PENDING";
   const needsClaim = canDecide && task.assignee_id === null && task.mode === "SINGLE";
+  // 2A.10（审查 #17，2026-12-22）：对人说"第几级"用**排序序号**（1..N），
+  // 内部流程判定仍用 step_order（10/20 是策略里的间隔，不是级次）。
+  const sortedSteps = [...steps].sort((a, b) => a.step_order - b.step_order);
+  const stepRank = (order: number) =>
+    sortedSteps.findIndex((step) => step.step_order === order) + 1;
+  const totalSteps = sortedSteps.length;
 
   /** 409 = 别人抢先处理了（或版本过期）。提示刷新，不假装成功。 */
   function explain(error: unknown): string | null {
@@ -120,8 +126,8 @@ export default function TaskDetail() {
         <>
           <p>
             {finished
-              ? "这是最后一级，通过后申请会进入履约流程。"
-              : `通过后会转给下一级（第 ${nextStep.step_order} 级 · ${roleLabel(nextStep.role)}）。`}
+              ? `这是最后一级（共 ${totalSteps} 级），通过后申请会进入履约流程。`
+              : `通过后会转给下一级（第 ${stepRank(nextStep.step_order)} 级 · 共 ${totalSteps} 级 · ${roleLabel(nextStep.role)}）。`}
           </p>
           <p className="text-muted">
             意见{comment.trim() ? "：「" + comment.trim() + "」" : "留空，申请人只会看到「已通过」。"}
@@ -277,7 +283,7 @@ export default function TaskDetail() {
           <Card title="我的审批">
             <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium text-ink">
-                第 {task.step_order} 级 · {roleLabel(task.role)}
+                第 {stepRank(task.step_order)} 级（共 {totalSteps} 级） · {roleLabel(task.role)}
               </span>
               <TaskStatusBadge status={task.status} />
               {task.mode === "ALL" && (
@@ -306,7 +312,7 @@ export default function TaskDetail() {
               <p className="rounded-md bg-section px-3 py-2 text-sm text-muted">
                 {isCurrentStep
                   ? `这条任务已经处理过了（${task.status}）。`
-                  : `这张单子现在在第 ${current_step_order} 级，还没轮到第 ${task.step_order} 级 —— 所以现在不能处理。`}
+                  : `这张单子现在在第 ${stepRank(current_step_order)} 级，还没轮到第 ${stepRank(task.step_order)} 级 —— 所以现在不能处理。`}
               </p>
             )}
 

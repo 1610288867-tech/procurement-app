@@ -17,6 +17,7 @@ M0 阶段这里只有健康检查；M1 起开始挂业务路由。
 from __future__ import annotations
 
 import logging
+import math
 import socket
 import time
 import uuid
@@ -221,6 +222,14 @@ async def business_error_handler(request: Request, exc: BusinessError) -> JSONRe
             code=exc.code,
             detail=exc.message,
         )
+    # 429 限流带 `Retry-After`（审查 2A.4，2026-12-22）：头给基础设施看，
+    # 错误体里的同名字段给前端倒计时用 —— 两处同源，不各算一遍。
+    retry_after = getattr(exc, "retry_after_seconds", None)
+    headers: dict[str, str] | None = None
+    extra: dict[str, object] = {}
+    if retry_after is not None:
+        headers = {"Retry-After": str(max(1, math.ceil(float(retry_after))))}
+        extra["retry_after_seconds"] = round(float(retry_after), 1)
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -228,8 +237,10 @@ async def business_error_handler(request: Request, exc: BusinessError) -> JSONRe
                 "code": exc.code,
                 "message": exc.message,
                 "request_id": request_id,
+                **extra,
             }
         },
+        headers=headers,
     )
 
 

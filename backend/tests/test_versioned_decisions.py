@@ -195,8 +195,10 @@ async def test_stage1_anchors_historical_clause_version_and_ignores_pending_task
     )
     assert response.status_code == 200, response.text
 
-    # 第二级必须能建出来；测试只让第一级真实执行，第二级保持 PENDING。
-    await world.make(["DEPT_HEAD"], uuid.UUID(world.department["id"]))
+    # 第二级必须能建出来；先只让第一级真实执行，确认进行中不报假缺级。
+    head_client, _head_account = await world.make(
+        ["DEPT_HEAD"], uuid.UUID(world.department["id"])
+    )
     submitted = await _submit(
         world.requester, world.category["id"], "版本锚定申请", 200_000
     )
@@ -204,7 +206,7 @@ async def test_stage1_anchors_historical_clause_version_and_ignores_pending_task
     rows = await _task_rows(submitted["id"])
     assert rows[0]["clause_version"] == 1
 
-    # 第一级是唯一真实执行；第二级保持 PENDING，不能算作实际审批。
+    # 第一级完成、第二级仍 PENDING（流 RUNNING）：2A.9 / #16 口径下不参与缺级统计。
     task_id = await session_scalar_task_id(submitted["id"], 10)
     approve = await world.manager.post(
         f"/api/v1/approvals/tasks/{task_id}/approve",
@@ -212,12 +214,29 @@ async def test_stage1_anchors_historical_clause_version_and_ignores_pending_task
     )
     assert approve.status_code == 200, approve.text
 
+    running_report = await admin_client.get("/api/v1/admin/policy/deviations")
+    assert running_report.status_code == 200, running_report.text
+    running_body = running_report.json()
+    assert [
+        row for row in running_body["rows"] if row["request_id"] == submitted["id"]
+    ] == [], "进行中的流不能把未到级算成偏差"
+
+    # 第二级也批准（流 FLOW_APPROVED）：此时纳入偏差评估；
+    # 条款只要求 DEPT_MANAGER，实际多了 DEPT_HEAD，故记为 EXTRA（INFO）而非缺级。
+    head_task_id = await session_scalar_task_id(submitted["id"], 20)
+    head_approve = await head_client.post(
+        f"/api/v1/approvals/tasks/{head_task_id}/approve",
+        json={"version": 1},
+    )
+    assert head_approve.status_code == 200, head_approve.text
+
     report = await admin_client.get("/api/v1/admin/policy/deviations")
     assert report.status_code == 200, report.text
     body = report.json()
     mine = [row for row in body["rows"] if row["request_id"] == submitted["id"]]
-    assert mine == [], "已批准的计划级不算偏差，未执行任务不能算多级"
-    assert body["match_count"] >= 1
+    assert len(mine) == 1
+    assert mine[0]["clause_version"] == 1
+    assert mine[0]["kind"] == "EXTRA"
     assert body["actual_evaluated_requests"] >= 1
     assert body["unanchored_requests"] >= 0
 

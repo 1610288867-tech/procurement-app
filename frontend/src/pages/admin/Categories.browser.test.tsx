@@ -97,6 +97,29 @@ describe("品类策略发布前模拟（浏览器）", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("模拟无阻断也不自动发布，需手动确认后才调发布接口（2A.11）", async () => {
+    simulate.mockResolvedValue(CLEAN_SIMULATION);
+    update.mockResolvedValue({ ...CATEGORY, version: 2 });
+    render(<Harness />);
+    await vi.waitFor(async () => {
+      await expect.element(page.getByText("CAT-OFFICE")).toBeInTheDocument();
+    });
+
+    await page.getByRole("button", { name: "编辑策略" }).click();
+    await page.getByRole("button", { name: "保存策略" }).click();
+
+    // 模拟通过：停在"展示影响"，发布接口还没被调
+    await vi.waitFor(async () => {
+      await expect.element(page.getByRole("button", { name: "确认发布" })).toBeInTheDocument();
+    });
+    expect(update).not.toHaveBeenCalled();
+
+    await page.getByRole("button", { name: "确认发布" }).click();
+    await vi.waitFor(async () => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("发布 409 时弹窗和编辑内容保留", async () => {
     simulate.mockResolvedValue(CLEAN_SIMULATION);
     update.mockRejectedValue(new ApiError("审批策略已被他人发布（当前版本 2）", 409));
@@ -107,7 +130,11 @@ describe("品类策略发布前模拟（浏览器）", () => {
 
     await page.getByRole("button", { name: "编辑策略" }).click();
     await page.getByRole("button", { name: "保存策略" }).click();
+    await vi.waitFor(async () => {
+      await expect.element(page.getByRole("button", { name: "确认发布" })).toBeInTheDocument();
+    });
 
+    await page.getByRole("button", { name: "确认发布" }).click();
     await vi.waitFor(async () => {
       await expect.element(page.getByText("审批策略已被他人发布（当前版本 2）")).toBeInTheDocument();
     });

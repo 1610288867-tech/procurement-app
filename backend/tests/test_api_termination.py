@@ -554,3 +554,107 @@ async def test_terminated_is_terminal(world: World) -> None:
     assert again_confirm.status_code == 409, again_confirm.text
     again_initiate = await _initiate(world.procurement, request_id)
     assert again_initiate.status_code == 409, again_initiate.text
+
+
+# ============================ D1 与终止通知（2A.7 / 2A.8，2026-12-22） ============================
+
+
+async def _quote(world: World, request_id: str, supplier_id: str, amount_fen: int):
+    return await world.procurement.post(
+        f"/api/v1/requests/{request_id}/quotations",
+        json={"supplier_id": supplier_id, "amount_fen": amount_fen},
+    )
+
+
+async def test_pending_termination_blocks_commercial_actions(world: World) -> None:
+    """D1（2026-12-22 拍板）：挂起中的终止冻结登记/更正报价与定标 → 409 TERMINATION_PENDING。
+
+    取代原"发起不阻塞"口径（RISKS #44 同步改写）：对着一张要关掉的
+    单子继续投入是浪费，也会让财务确认后的账面出现"刚定标就被终止"。
+    """
+    request = await _drive_to_sourcing(world)
+    request_id = request["id"]
+    supplier_a = await world.add_supplier("甲")
+    supplier_b = await world.add_supplier("乙")
+    first = await _quote(world, request_id, supplier_a["id"], 2_000)
+    assert first.status_code == 201, first.text
+
+    initiated = await _initiate(world.procurement, request_id)
+    assert initiated.status_code == 200, initiated.text
+
+    blocked_quote = await _quote(world, request_id, supplier_b["id"], 2_100)
+    assert blocked_quote.status_code == 409, blocked_quote.text
+    assert blocked_quote.json()["error"]["code"] == "TERMINATION_PENDING"
+
+    blocked_correct = await world.procurement.post(
+        f"/api/v1/requests/{request_id}/quotations/{first.json()['id']}/correct",
+        json={"amount_fen": 1_900},
+    )
+    assert blocked_correct.status_code == 409, blocked_correct.text
+    assert blocked_correct.json()["error"]["code"] == "TERMINATION_PENDING"
+
+    blocked_award = await world.procurement.post(
+        f"/api/v1/requests/{request_id}/award",
+        json={"supplier_id": supplier_a["id"], "version": initiated.json()["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert blocked_award.status_code == 409, blocked_award.text
+    assert blocked_award.json()["error"]["code"] == "TERMINATION_PENDING"
+
+
+async def test_pending_termination_blocks_order(world: World) -> None:
+    """AWARDED 单挂起终止后下单 → 409 TERMINATION_PENDING（确认前的最后一道资金闸）。"""
+    awarded = await _drive_to_awarded(world)
+    request_id = awarded["id"]
+
+    initiated = await _initiate(world.procurement, request_id)
+    assert initiated.status_code == 200, initiated.text
+
+    from tests.test_api_fulfillment import _place_order
+
+    blocked = await _place_order(
+        world.procurement, request_id, initiated.json()["version"]
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "TERMINATION_PENDING"
+
+
+async def test_termination_notifies_finance_then_requester(world: World) -> None:
+    """2A.7：发起终止 → **财务**收到待确认通知；确认终止 → **申请人**收到已终止通知。"""
+    request = await _drive_to_sourcing(world)
+    request_id = request["id"]
+
+    initiated = await _initiate(world.procurement, request_id)
+    assert initiated.status_code == 200, initiated.text
+
+    finance_feed = (
+        await world.finance.get("/api/v1/event-notifications?after_seq=0")
+    ).json()
+    finance_types = [item["event_type"] for item in finance_feed["items"]]
+    assert "REQUEST_TERMINATION_REQUESTED" in finance_types, finance_types
+    entry = next(
+        item
+        for item in finance_feed["items"]
+        if item["event_type"] == "REQUEST_TERMINATION_REQUESTED"
+    )
+    assert entry["thread_id"] == request_id
+    assert entry["status"] == "NEEDS_ATTENTION"
+
+    # 申请人**不收**"发起"通知（那是给财务的动作项）；确认后才收"已终止"
+    requester_feed = (
+        await world.requester.get("/api/v1/event-notifications?after_seq=0")
+    ).json()
+    assert "REQUEST_TERMINATION_REQUESTED" not in [
+        item["event_type"] for item in requester_feed["items"]
+    ]
+
+    confirmed = await _confirm(world.finance, request_id, initiated.json()["version"])
+    assert confirmed.status_code == 200, confirmed.text
+
+    requester_after = (
+        await world.requester.get(
+            f"/api/v1/event-notifications?after_seq={requester_feed['next_seq']}"
+        )
+    ).json()
+    new_types = [item["event_type"] for item in requester_after["items"]]
+    assert "REQUEST_TERMINATED" in new_types, new_types

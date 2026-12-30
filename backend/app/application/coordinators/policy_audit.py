@@ -51,7 +51,12 @@ from app.domain.clause import (
     classify_deviation,
 )
 from app.domain.decision import replay_compatibility
-from app.domain.enums import DeviationKind, DeviationLevel, PolicyCoverageStatus
+from app.domain.enums import (
+    FLOW_APPROVED,
+    DeviationKind,
+    DeviationLevel,
+    PolicyCoverageStatus,
+)
 from app.domain.event_projection import should_refresh_policy_deviation
 from app.domain.policy_analysis import (
     PolicyDecisionFact,
@@ -266,8 +271,14 @@ class PolicyAuditCoordinator:
         unknown_anchor_pairs = 0
         for row in raw:
             anchored.add(row["request_id"])
+            if str(row.get("flow_status")) != FLOW_APPROVED:
+                # 2A.9（审查 #16，2026-12-22）：只有**审批已完成**的流才参与缺级统计。
+                # 进行中（RUNNING）的流"还没轮到的级"不是缺级 —— 之前会把它算成
+                # ALERT 假告警并通知管理员；已驳回/已取消（REJECTED/CANCELLED）的流
+                # 永远走不完，统计它同样是假缺级。
+                continue
             if row["task_status"] not in {"APPROVED", "REJECTED"}:
-                # PENDING 是计划；CANCELLED 是驳回后的计划作废。
+                # 该级未被真实处理（计划或作废）——不算实际角色。
                 continue
             actual_evaluated.add(row["request_id"])
             anchored.add(row["request_id"])

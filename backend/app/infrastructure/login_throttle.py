@@ -70,6 +70,21 @@ class LoginThrottle:
             gap_seconds=self._verify_gap,
         )
 
+    async def retry_after(self, username: str, *, now: float) -> float:
+        """锁定还要多久解除（秒，≥0）。
+
+        滑动窗口的解锁时刻 = 窗口内**最早**一条失败 + 窗口长度；
+        429 响应的 `Retry-After` 用它，客户端不用猜（审查 2A.4，2026-12-22）。
+        """
+        oldest = await self._store.oldest_event_at(
+            bucket=BUCKET_LOGIN_FAILURE,
+            subject=username,
+            since=now - self._window_seconds,
+        )
+        if oldest is None:
+            return 0.0
+        return max(0.0, oldest + self._window_seconds - now)
+
     async def record_failure(self, username: str, *, now: float) -> None:
         await self._store.add_event(
             bucket=BUCKET_LOGIN_FAILURE, subject=username, amount=0, at=now

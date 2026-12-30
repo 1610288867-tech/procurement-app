@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -14,6 +15,9 @@ from typing import Any
 AUDIENCE_OWNER = "OWNER"
 AUDIENCE_ADMIN = "ADMIN"
 AUDIENCE_ACTOR = "ACTOR"
+#: 财务受众（2A.7，2026-12-22）：发起终止的通知收件人 ——
+#: 确认入口在财务手里，不通知的话挂起的终止只有碰巧打开页面才被看见。
+AUDIENCE_FINANCE = "FINANCE"
 
 APPROVAL_COMPLETED = "APPROVAL_COMPLETED"
 APPROVAL_REJECTED = "APPROVAL_REJECTED"
@@ -22,8 +26,17 @@ POLICY_DEVIATION_UPDATED = "POLICY_DEVIATION_UPDATED"
 TASK_SUCCEEDED = "TASK_SUCCEEDED"
 TASK_FAILED = "TASK_FAILED"
 
+REQUEST_TERMINATION_REQUESTED = "REQUEST_TERMINATION_REQUESTED"
+REQUEST_TERMINATED = "REQUEST_TERMINATED"
+
 REQUEST_EVENT_TYPES = frozenset(
-    {APPROVAL_COMPLETED, APPROVAL_REJECTED, INVOICE_MATCH_FAILED}
+    {
+        APPROVAL_COMPLETED,
+        APPROVAL_REJECTED,
+        INVOICE_MATCH_FAILED,
+        REQUEST_TERMINATION_REQUESTED,
+        REQUEST_TERMINATED,
+    }
 )
 TASK_EVENT_TYPES = frozenset({TASK_SUCCEEDED, TASK_FAILED})
 
@@ -34,9 +47,39 @@ TASK_EVENT_TYPES = frozenset({TASK_SUCCEEDED, TASK_FAILED})
 OVERDUE_REMINDER_TYPE = "APPROVAL_OVERDUE"
 
 
-def deviation_notification_event_id(source_event_id: uuid.UUID) -> uuid.UUID:
-    """同一审批事件的偏差投影用稳定派生 ID，不覆盖业务事件自己的 Outbox。"""
-    return uuid.uuid5(uuid.NAMESPACE_URL, f"policy-deviation:{source_event_id}")
+def deviation_alert_fingerprint(payload: Mapping[str, Any]) -> str:
+    """告警内容的**稳定指纹**（2A.9，2026-12-22）：告警集合不变 → 同一指纹。
+
+    偏差投影在**每条**审批事件后刷新；之前通知按"源事件 id"派生，
+    同一份告警会随审批链上的后续事件反复重发（管理员被刷屏）。
+    改为对 ALERT 行集合（申请 × 条款 × 缺的角色）做内容指纹：
+    内容不变 → 同一指纹 → Outbox 的 event_id 去重把重复压成一条；
+    出现新缺口 → 指纹变化 → 才会有新通知。
+    """
+    rows = payload.get("rows") if isinstance(payload, Mapping) else None
+    alerts: list[str] = []
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, Mapping) or row.get("level") != "ALERT":
+                continue
+            missing = row.get("missing")
+            if isinstance(missing, (list, tuple)):
+                missing_text = ",".join(sorted(str(item) for item in missing))
+            else:
+                missing_text = str(missing or "")
+            alerts.append(
+                "|".join(
+                    str(row.get(field) or "")
+                    for field in ("request_code", "clause_key", "clause_version", "kind")
+                )
+                + f"|{missing_text}"
+            )
+    return hashlib.sha256("\n".join(sorted(alerts)).encode("utf-8")).hexdigest()
+
+
+def deviation_alert_notification_id(fingerprint: str) -> uuid.UUID:
+    """同一份告警内容 → 同一个通知 id；Outbox 的 event_id 去重负责"不重发"。"""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"policy-deviation-alert:{fingerprint}")
 
 
 @dataclass(frozen=True)
@@ -96,6 +139,25 @@ def route_request_event(
             title=f"{title} 审批驳回",
             status="NEEDS_ATTENTION",
         )
+    if event_type == REQUEST_TERMINATION_REQUESTED:
+        # 发起终止 → 通知**财务**（2A.7，2026-12-22）：
+        # 挂起的终止只有财务能确认，收件人必须是它而不是申请人。
+        return EventRoute(
+            event_type=event_type,
+            audience=AUDIENCE_FINANCE,
+            thread_id=thread_id,
+            title=f"{title} 发起终止，待财务确认",
+            status="NEEDS_ATTENTION",
+        )
+    if event_type == REQUEST_TERMINATED:
+        # 确认终止 → 通知**申请人**：单子没了，申请人要第一个知道。
+        return EventRoute(
+            event_type=event_type,
+            audience=AUDIENCE_OWNER,
+            thread_id=thread_id,
+            title=f"{title} 已终止",
+            status="INFO",
+        )
     return EventRoute(
         event_type=event_type,
         audience=AUDIENCE_OWNER,
@@ -152,14 +214,18 @@ def route_task_event(
 __all__ = [
     "AUDIENCE_ACTOR",
     "AUDIENCE_ADMIN",
+    "AUDIENCE_FINANCE",
     "AUDIENCE_OWNER",
     "EventRoute",
     "INVOICE_MATCH_FAILED",
     "POLICY_DEVIATION_UPDATED",
     "REQUEST_EVENT_TYPES",
+    "REQUEST_TERMINATED",
+    "REQUEST_TERMINATION_REQUESTED",
     "TASK_EVENT_TYPES",
     "route_deviation_event",
     "route_request_event",
     "route_task_event",
-    "deviation_notification_event_id",
+    "deviation_alert_fingerprint",
+    "deviation_alert_notification_id",
 ]
