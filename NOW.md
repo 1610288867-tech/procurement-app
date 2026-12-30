@@ -2,11 +2,16 @@
 
 > 接续任务先读本文件，再按 [PROJECT_INDEX.md](PROJECT_INDEX.md) 定位。
 > 历史流水与完整证据见 [NOW 全文快照](docs/history/NOW-全文-2026-12-19.md) 与 [docs/history/](docs/history/README.md)。
-> 最后更新：2026-12-21
+> 最后更新：2026-12-30
 
 ## 一、当前专项
 
-- **全项目审查批次 3+4 · 冻结后新功能 + 工程门禁 ✅（2026-12-22）**：完整 14 步回归退出码 0（后端 **1460 passed**）；已提交（批次 3 `a58340f`、批次 4 `8e62c5b`），**推送失败**（本机代理连不上 GitHub，待代理可用后 `git push origin master`，现领先远端 46 个提交）。
+- **第二轮审查 Phase 0–2（P1 止血 + 2A/2B/2C 全部）✅ 验证通过（2026-12-29，分支 `fix/review-round2`，工作区待提交）**：完整 14 步回归退出码 0（后端 **1506 passed**、Ruff/Mypy **189 文件**、前端 tsc/Vitest/生产构建、冒烟 **19/19**、探针 **23/23**、浏览器自检、m11 **6/6**、窄屏 **21/21**、知识库门禁 **113 条**、清理干净）。
+  - **2026-12-29 本次收尾补齐**：①**2C.9 (#38)**：`agent_answer.py` 在工具步骤开始前推送 `event: run`（含 `agent_run_id`）；`Chat.tsx` 停止后保留 `agentRunId` 并提供「接续跑」按钮（携带 `run_id` + `session_id` 调用流式接口）；`test_agent_run.py` 补 `GeneratorExit` 当场标中断/异常吞掉/`event: run` 顺序 3 用例。②**2C.10 (#39)**：`Chat.tsx` 抽 `describeUnmodelledReason` 纯函数按后端 `reason` 与来源数展示说明（不再一律写死「制度中没有找到相关规定」）；`qa.py`/`usage.py` 补 `reason_override` 修复闲聊/建单引导 `done.reason` 覆盖问题；新增 `Chat.browser.test.tsx`（3/3 通过）。③**回归中顺带修复 6 处阻塞**：`model_resilience.py:70` 注释触发分层自查 regex 改为“不依赖 HTTP 客户端库”；`test_idempotency_patrol.py` 与 `test_chat_answer_type.py` 取消对共享库直接 `downgrade -1`（改在线 `upgrade head` + 离线 `--sql` 校验可逆）；`test_api_requests.py:713` 改断言 `IDEMPOTENCY_KEY_MISMATCH`；`test_api_settlement.py` 发票重放用例固定传入首次 `version`；`test_versioned_decisions.py` 适配 2A.9（进行中不报偏差、批准完第二级后记 `EXTRA`）。
+  - **真实插曲记录**：首次运行 `test_idempotency_patrol.py` 时，旧的 `downgrade -1` 误回退了后一个迁移 `b5d6e7f8a9c0`（删掉 `chat_messages.answer_type` 列及其原有 **4** 条非空记录）；已 `alembic upgrade head` 恢复列结构并修复两个测试，但这 4 条历史记录值未恢复。
+  - **未做 / 边界**：`fix/review-round2` 改动尚未分批提交；前端停止→接续跑未做真机 LLM/Worker 联调实测（目前仅单测与浏览器组件 mock 验证）；Phase 3–6 未开始。
+
+- **全项目审查批次 3+4 · 冻结后新功能 + 工程门禁 ✅（2026-12-22）**：完整 14 步回归退出码 0（后端 **1460 passed**）；已提交（批次 3 `a58340f`、批次 4 `8e62c5b`），**推送失败**（本机代理连不上 GitHub，待代理可用后 `git push origin master`，现领先远端 47 个提交）。
   - **批次 3（8 项新功能）**：①金额上屏（时间线 + 证据包 Releases 显示事件金额）；②复制为新草稿（`POST /requests/{id}/copy`，从已撤回/已驳回/已丢弃/已终止带入品类/加急/题面/明细）；③草稿合并接口（`PUT /requests/{id}/draft`，题面+明细同一事务，半截草稿从根上消失，前端已切换）；④更正报价（`SUPERSEDED` 状态 + 迁移 `c3d8f4e5a6b7`，旧行留档挂新行；顺带修 `award_plan`/`deal_unit_price_fen` 会选中历史行、`mark_not_selected` 毁更正历史三个真 bug）；⑤被拒留痕查看面（`GET /admin/audit/denied` + 审计页卡片）；⑥账号生命周期（列表/停用/解冻/改角色部门/重置口令 + 审计，旧令牌当场失效，不能操作本人；新「账号管理」页）；⑦审批体验（待办带申请人/部门姓名、审批链显示审批人姓名；滞留 3 天 Outbox 提醒申请人，7 天窗口幂等）；⑧Agent 断开即标中断（SSE 断开当场 INTERRUPTED，sweep 仍兜底）；⑨Worker 巡检（compose worker 服务 + start.ps1 拉起，启动/每轮判死卡死任务，`/metrics` 补队列深度与 Outbox 积压 —— 落地 RISKS **#41**，已关闭）。
   - **批次 4（工程门禁）**：四个 PS 脚本补 BOM（5.1 回退真正可解析）；备份脚本容器内加 `set -o pipefail`（pg_dump 半途失败不再被报成好备份）；分层自查扫描器与 CI grep 补 `from …` 形态（探针自证两种形态都抓到）；`migrations/env.py` 补 decision/outbox/policy_deviation 元数据（autogenerate 不再想删 4 张表）；清理脚本补 3 张指向 users 的 RESTRICT 表（agent_tasks/事件投递/Outbox）；跨年预算（conftest `budget_year` 改用领域 `resolve_budget_year` 同源口径；seed 同时配当年与次年，演示环境跨年不再 422）；CI 补 `KNOWLEDGE_LLM_PROVIDER=local`（llamacpp 默认在 CI 必红）。
   - **未做**：推送（环境问题，见上）；模型运行时探活指标（RISKS #41 关闭行注明，阶段 7 补）；其余"还能添加"清单（添加项 7 的覆盖率工具/pip-audit、添加项 10 拆单规避检测等）未在本批范围。
@@ -50,8 +55,10 @@
 - **后续计划阶段 0 · 4B 选型与去 Ollama ✅（2026-12-19）**：默认切 `qwen3-4b-instruct-2507-q4km` + llama.cpp（BGE-small 512 维不变）；Ollama 活跃路径已移除；门禁见 [阶段 0 总结](backend/scripts/eval/next-stage0-2026-12-19-summary.json)。
 - **更早里程碑**：3B/7B 同引擎 A/B、全局优化、plan3 任务/Outbox/事件等已完成；阶段表与复盘见 [PROGRESS.md](PROGRESS.md) 与历史快照。
 
-## 二、验证结果（2026-12-22，批次 3+4 后）
+## 二、验证结果（2026-12-29，第二轮审查 Phase 0–2 收尾后）
 
+- **完整 14 步回归（2026-12-29，Phase 0–2 收尾后）退出码 0**：后端 **1506 passed（573.56s）**、Ruff/Mypy **189 文件**、前端 tsc + Vitest + 生产构建、服务与 Worker 就绪、冒烟 **19/19**、探针 **23/23**、浏览器自检、m11 **6/6**、窄屏 **21/21**、知识库门禁 **113 条**、清理干净。迁移 head 为 `b5d6e7f8a9c0`。
+- **专项补充（2026-12-29）**：`test_agent_run.py` **19 passed**、`Chat.browser.test.tsx` **3 passed**、`test_chat_answer_type.py` + `test_idempotency_patrol.py` + `test_api_knowledge.py` **41 passed**。
 - **完整 14 步回归（2026-12-22，批次 3+4 后）退出码 0**：后端 **1460 passed（785.85s）**、Ruff/Mypy **189 文件**、前端 tsc + Vitest **78** + 生产构建、冒烟 **19/19**、探针 **23/23**、浏览器自检 **28**、m11 **6/6**、窄屏 **21/21**、知识库门禁 **113 条**、清理干净。
 - **完整 14 步回归（2026-12-21，批次 2 五口径后）退出码 0**：后端 **1440 passed（503.10s）**、Ruff/Mypy **188 文件**、前端 tsc + Vitest + 生产构建、冒烟 **19/19**、探针 **23/23**、浏览器自检 **28**、m11 **6/6**、窄屏 **21/21**、知识库门禁 **113 条**、清理干净。
 
@@ -65,8 +72,9 @@
 
 ## 三、已知风险与开放边界
 
-- [RISKS.md](RISKS.md) **#44**：终止发起不阻塞并发定标/报价、发起后无撤销操作（有意保留，口径⑤拍板范围内）。
-- 环境事实（2026-12-22 实测）：本机代理连不上 GitHub，`git push` 失败——提交都在本地（领先 46 个提交），代理可用后推送即可；CI 修复已进提交，推送后自动生效。
+- [RISKS.md](RISKS.md) **#44**：D1（2026-12-22）已改为拦截待确认终止单的定标/下单；“发起后无撤销”仍有意保留（已同步 `RISKS.md`）。
+- 环境事实（2026-12-29 实测）：工具子进程退出时会回收 `dev-up.ps1` 启动的 Docker Desktop，执行依赖数据库的命令或回归须与 `dev-up.ps1` 在同一会话内链式运行。
+- 环境事实（2026-12-22 实测）：本机代理连不上 GitHub，`git push` 失败——提交都在本地（领先 47 个提交），代理可用后推送即可；CI 修复已进提交，推送后自动生效。
 - [RISKS.md](RISKS.md) **#40**：阶段 2 绝对 token / 多轮重查残余边界（已知限制）。
 - [RISKS.md](RISKS.md) **#41**：任务队列卡死 RUNNING 巡检与可观测缺口；任务量增长或接业务写任务前必修。
 - [RISKS.md](RISKS.md) **#42**：备份定时、日志轮转、模型探活等运维自动化缺口；阶段 7 部署前必修（WAL 积压已在本阶段回收，新段仍持续归档）。
@@ -75,6 +83,9 @@
 
 ## 四、下一步
 
-1. **批次 1–4 全部收口**（2026-12-22）：审查四个批次全部落地，回归退出码 0；批次 3/4 已提交（`a58340f`/`8e62c5b`），**待推送**（代理可用后 `git push origin master`）。
-2. **阶段 6 · 大收尾与冻结**：统一更新文档、固定提交/依赖锁/迁移 head/OpenAPI/Prompt/模型 SHA，干净环境最终验收与迁移升降级。
-3. **阶段 7 · 部署**（后置，单独立项）：补齐备份定时、日志轮转、模型探活、HTTPS、可信代理与离线模型包等。
+> **执行路线已于 2026-12-30 统一收口至 [全模块务实改进计划](docs/审查/2026-12-30-全模块务实改进计划.md)**（吸收原 Phase 3–4 高价值工程门禁，新增业务/事务硬伤修复与 Agent 重新定位；P-D1–P-D4 已拍板入 [DECISIONS.md](DECISIONS.md) 第十节，尚未开始代码实施）。
+
+1. **Stage 0 · 基线固化**：分批提交 `fix/review-round2` 的 Phase 0–2 改动（已通过 2026-12-29 14 步回归）、合回 `master`，代理恢复后 `git push origin master` 验证远端 CI。
+2. **Stage 1 · 业务与事务硬伤止血**：修复 `payments.py` 原子幂等内整事务回滚、`POST /requests` 单事务原子带明细、落地 `quotation_lines` 逐行报价（P-D1）与全额退款 `REFUNDED` 终态（P-D2）。
+3. **Stage 2 · Agent 回归本位**：新增实时采购/金额规则只读工具（P-D3）、上线多行结构化草稿解析与双出口填表体验（P-D4）、安全红线与 4B 垫片物理拆分、消除 `qa.py` 直连 `SessionFactory` 并冻结 `agent_tasks`。
+4. **Stage 3–5 · 工程收口与封版**：拆分前端 `Fulfillment.tsx`/`Chat.tsx` 并补 4 页浏览器组件测试 → 落地 `alembic check`/OpenAPI 漂移/备份与种子护栏 → 文档去动态数字并冻结发布。
