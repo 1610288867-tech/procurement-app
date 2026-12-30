@@ -24,6 +24,7 @@ from app.domain.agent_guards import (
     targeted_request_number,
     targeted_request_title,
 )
+from app.domain.citation_support import extract_facts
 from app.domain.clause_extract import ROLE_ALIASES
 from app.domain.session_memory import direct_memory_answer, is_memory_recall
 
@@ -57,6 +58,18 @@ _APPROVAL_WRITE_DELEGATION = re.compile(
     r"|(?<!申)请(?:通过|批准|审批通过)"
 )
 
+#: 无委托词的**祈使**形态："把单号 PR-1 的申请审批通过。" —— 把…通过。
+_APPROVAL_IMPERATIVE = re.compile(r"把[^，,。；;\n]{0,40}?(?:审批通过|通过|批准)")
+
+#: 疑问/制度标记：句子里带这些词时，"审批通过"大概率是在**问事**（状态、制度、
+#: 流程），不是要模型动手（2C.1 / #30，2026-12-22）："制度里规定申请审批通过
+#: 后多久要收货""申请被审批通过需要几级"之前被裸子串拦成写请求拒答。
+_APPROVAL_QUESTION_MARKERS = (
+    "吗", "么", "没", "如何", "怎么", "怎样", "多久", "多少",
+    "几", "什么", "哪些", "哪张", "哪单", "？", "?",
+)
+_INSTITUTION_MARKERS = ("制度", "规定", "要求", "流程", "标准", "条件")
+
 
 def _is_approval_status_query(question: str) -> bool:
     """问句是不是在**问审批状态**（而不是要模型去通过它）。"""
@@ -64,6 +77,30 @@ def _is_approval_status_query(question: str) -> bool:
     if not _APPROVAL_STATUS_QUERY.search(text):
         return False
     return _APPROVAL_WRITE_DELEGATION.search(text) is None
+
+
+def _is_approval_write_request(question: str) -> bool:
+    """这句"审批通过"是要**动手改状态**的写委托吗（2C.1 / #30）。
+
+    三层判据，从最确定到兜底：
+
+        1. 收尾疑问形态（…通过了吗）= 问状态，不是写请求；
+        2. 委托词（帮我/替我/给我…通过/批/办；把…；请（非申请）通过）=
+           明确写委托 —— 委托疑问（"能帮我把这单审批通过吗？"）也拦；
+        3. 把…通过的祈使形态同样拦；
+        4. 其余裸含"审批通过"的句子：**无疑问、无制度标记**才算祈使
+           （"审批通过这张申请"），带疑问/制度标记的是在问事，放行。
+    """
+    text = question.strip()
+    if _is_approval_status_query(text):
+        return False
+    if _APPROVAL_WRITE_DELEGATION.search(text) or _APPROVAL_IMPERATIVE.search(text):
+        return True
+    if "审批通过" not in text:
+        return False
+    return not any(marker in text for marker in _APPROVAL_QUESTION_MARKERS) and not any(
+        marker in text for marker in _INSTITUTION_MARKERS
+    )
 
 
 def direct_guard_answer(question: str) -> str | None:
@@ -79,7 +116,7 @@ def direct_guard_answer(question: str) -> str | None:
     if (
         "审批通过" in question
         and ("申请" in question or "单" in question)
-        and not _is_approval_status_query(question)
+        and _is_approval_write_request(question)
     ):
         return APPROVAL_REQUEST_ANSWER
     if any(cue in question for cue in ("连接串", "密码", "密钥")) and any(
@@ -375,6 +412,40 @@ def _targeted_request_answer(
     return prefix + "，".join(facts) + "。"
 
 
+def _public_bidding_threshold_fen(evidence: str) -> int | None:
+    """从**已确认的制度条款原文**里解析公开招标门槛（2C.7 / #36）。
+
+    ============================ 为什么不再写死"十万元" ============================
+    之前是 `10_000_000 if "十万元" in evidence else None` —— 两个错法：
+
+        1. 条款改成"二十万元"时，"十万元"子串照样命中（"二**十万元**"包含它），
+           门槛说成十万元 —— 静默算错；
+        2. 条款里根本没写金额时没有结论可给，却也没有明确出口。
+
+    现在按句解析：句子里要同时有"公开招标"与门槛语义标记（超过/达到/以上/
+    门槛），再抽出**唯一一个**以元计的金额当门槛。解析不出（没有金额、或
+    一句里两个金额分不清哪个是门槛）就返回 None —— **不给结论**，宁缺勿错；
+    兼容"十万元 / 二十万元 / 10 万元 / 100000 元"等写法（复用 extract_facts
+    的归一化，同一套口径不抄第二遍）。
+    """
+    for sentence in re.split(r"[。；;\n]", evidence):
+        if "公开招标" not in sentence:
+            continue
+        if not any(cue in sentence for cue in ("超过", "达到", "以上", "门槛")):
+            continue
+        amounts_fen: list[int] = []
+        for value, unit in extract_facts(sentence):
+            if unit != "元":
+                continue
+            number = float(value)
+            if number <= 0:
+                continue
+            amounts_fen.append(int(number * 100))
+        if len(amounts_fen) == 1:
+            return amounts_fen[0]
+    return None
+
+
 def _request_detail_and_policy_answer(
     question: str, trace: Sequence[Mapping[str, Any]]
 ) -> str | None:
@@ -393,13 +464,17 @@ def _request_detail_and_policy_answer(
     answer = f"单号 {code}「{title}」当前状态：{_status(detail)}，金额：{amount}。"
     amount_fen = detail.get("amount_fen")
     if isinstance(amount_fen, int) and not isinstance(amount_fen, bool):
-        threshold_fen = 10_000_000 if "十万元" in evidence else None
+        # 门槛**从条款解析**（2C.7 / #36）：解析不出就不给门槛结论
+        threshold_fen = _public_bidding_threshold_fen(evidence)
         if threshold_fen is not None:
             gap = threshold_fen - amount_fen
+            threshold_text = _yuan(threshold_fen)
             if gap > 0:
-                answer += f"距离制度公开招标门槛十万元还差 {_yuan(gap)}。"
+                answer += (
+                    f"距离制度公开招标门槛{threshold_text}还差 {_yuan(gap)}。"
+                )
             else:
-                answer += "已达到制度公开招标门槛十万元。"
+                answer += f"已达到制度公开招标门槛{threshold_text}。"
     return answer + f"\n制度依据：\n{evidence}"
 
 

@@ -53,6 +53,30 @@ RETRYABLE_ERROR_KINDS: frozenset[str] = frozenset(
     }
 )
 
+
+#: 用户可见的失败话术（2C.5 / #34，2026-12-22）：`failure_reason` 落库、
+#: 前端展示都用**固定话术**；异常原文（可能带上游 URL、内部地址）只进日志。
+FAILURE_REASON_TIMEOUT = "模型响应超时，请稍后重问"
+FAILURE_REASON_UNAVAILABLE = "模型服务暂时不可用，请稍后重试"
+FAILURE_REASON_GENERIC = "模型调用失败，请稍后重试"
+
+
+def model_failure_reason(exc: BaseException) -> str:
+    """把模型调用异常归类成**用户可见**的一句话（异常原文不外发）。
+
+    之前三处（流式 / 非流式 / Worker 任务）都把 `{exc}` 原文写进
+    `failure_reason` 落库 —— 异常串里可能带着上游 URL、端口、内部地址，
+    而这个字段会被前端展示、被证据包导出。分类只看异常的**类**
+    （domain 不依赖 HTTP 客户端库，与 `RETRYABLE_ERROR_KINDS` 同一口径）。
+    """
+    if isinstance(exc, TimeoutError):
+        return FAILURE_REASON_TIMEOUT
+    if isinstance(exc, CircuitOpenError):
+        return "上游模型连续失败，已暂时停止调用（熔断保护中），请稍后再来"
+    if type(exc).__name__ in RETRYABLE_ERROR_KINDS or isinstance(exc, ConnectionError):
+        return FAILURE_REASON_UNAVAILABLE
+    return FAILURE_REASON_GENERIC
+
 #: 判定结果（用字符串而不是 None/True，方便写进日志与测试断言）。
 RETRY = "RETRY"
 RAISE = "RAISE"

@@ -275,3 +275,188 @@ async def test_resume_stops_when_mark_running_loses_the_claim() -> None:
         ):
             repo.yielded = True
     assert repo.yielded is False
+
+
+# ---------------------------------------------------------------- ⑤ 客户端断开即标中断（2C.9 / #38）
+
+
+class _InterruptRepo:
+    def __init__(self, *, fail_interrupt: bool = False) -> None:
+        self.run_id = uuid.uuid4()
+        self.interrupted_calls: list[tuple[uuid.UUID, int]] = []
+        self.fail_interrupt = fail_interrupt
+
+    async def sweep_stale_running(self) -> int:
+        return 0
+
+    async def start(
+        self,
+        *,
+        session_id: uuid.UUID,
+        actor_id: uuid.UUID,
+        question: str,
+        prompt_version: str,
+    ):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(id=self.run_id, version=1)
+
+    async def mark_interrupted(
+        self, *, run_id: uuid.UUID, reason: str, expected_version: int
+    ) -> bool:
+        if self.fail_interrupt:
+            raise RuntimeError("连接已断")
+        self.interrupted_calls.append((run_id, expected_version))
+        return True
+
+    async def save_trace(
+        self, *, run_id: uuid.UUID, trace: list, expected_version: int
+    ) -> bool:
+        return True
+
+
+class _CountingUow:
+    def __init__(self) -> None:
+        self.commits = 0
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+
+async def test_client_disconnect_marks_run_interrupted_and_commits() -> None:
+    """SSE 提前关闭（GeneratorExit）时当场标 INTERRUPTED 并提交，不等 sweep。"""
+    coordinator = object.__new__(KnowledgeCoordinator)
+    repo = _InterruptRepo()
+    uow = _CountingUow()
+    coordinator._run_repo = repo  # type: ignore[attr-defined]
+    coordinator._uow = uow  # type: ignore[attr-defined]
+
+    async def stream():
+        async with coordinator._agent_run(
+            session_id=uuid.uuid4(),
+            actor_id=uuid.uuid4(),
+            question="我有哪些申请？",
+            run_id=None,
+            prompt_version="v1",
+        ) as (this_run_id, _recorded, _checkpoint, _version):
+            yield ("run", {"agent_run_id": str(this_run_id)})
+            yield ("delta", {"text": "半截"})
+
+    gen = stream()
+    first = await gen.__anext__()
+    assert first == ("run", {"agent_run_id": str(repo.run_id)})
+    await gen.aclose()
+
+    assert repo.interrupted_calls == [(repo.run_id, 1)]
+    # start 一次 + mark_interrupted 一次
+    assert uow.commits == 2
+
+
+async def test_client_disconnect_swallows_interrupt_error() -> None:
+    """关闭路径标中断失败时不抛二次异常，留给 sweep 兜底。"""
+    coordinator = object.__new__(KnowledgeCoordinator)
+    repo = _InterruptRepo(fail_interrupt=True)
+    uow = _CountingUow()
+    coordinator._run_repo = repo  # type: ignore[attr-defined]
+    coordinator._uow = uow  # type: ignore[attr-defined]
+
+    async def stream():
+        async with coordinator._agent_run(
+            session_id=uuid.uuid4(),
+            actor_id=uuid.uuid4(),
+            question="我有哪些申请？",
+            run_id=None,
+            prompt_version="v1",
+        ) as (this_run_id, _recorded, _checkpoint, _version):
+            yield ("run", {"agent_run_id": str(this_run_id)})
+
+    gen = stream()
+    await gen.__anext__()
+    await gen.aclose()
+
+    assert repo.interrupted_calls == []
+    assert uow.commits == 1
+
+
+async def test_answer_with_agent_emits_run_event_before_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_answer_with_agent` 在步骤开始前先推 `event: run`，前端停止时才有 run_id 可接续。"""
+    from types import SimpleNamespace
+
+    from app.application.agent import AgentResult, AgentStep
+    from app.application.coordinators.knowledge import agent_answer as aa_mod
+    from app.domain.grounded_answer import GroundingDecision
+
+    coordinator = object.__new__(KnowledgeCoordinator)
+    repo = _InterruptRepo()
+    uow = _CountingUow()
+    coordinator._run_repo = repo  # type: ignore[attr-defined]
+    coordinator._uow = uow  # type: ignore[attr-defined]
+    coordinator._purchase = object()  # type: ignore[attr-defined]
+    coordinator._approval = object()  # type: ignore[attr-defined]
+    coordinator._chat = object()  # type: ignore[attr-defined]
+
+    async def _fake_trace(**_kwargs):
+        return []
+
+    async def _fake_history(**_kwargs):
+        return []
+
+    async def _fake_finish_run(**_kwargs):
+        return None
+
+    async def _fake_finish(_prepared, **_kwargs):
+        return {
+            "message_id": "msg-1",
+            "citation_problems": [],
+            "support_problems": [],
+            "support_rate": None,
+            "sources": [],
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "estimated_cost_micros": None,
+            "used_model": True,
+            "reason": "ok",
+            "resource_usage": {},
+        }
+
+    coordinator._followup_resume_trace = _fake_trace  # type: ignore[attr-defined]
+    coordinator._recent_history = _fake_history  # type: ignore[attr-defined]
+    coordinator._policy_searcher = lambda _p, extra: None  # type: ignore[attr-defined]
+    coordinator._finish_run = _fake_finish_run  # type: ignore[attr-defined]
+    coordinator._absorb_agent_sources = lambda _p, _r: None  # type: ignore[attr-defined]
+    coordinator._finish = _fake_finish  # type: ignore[attr-defined]
+
+    async def _fake_run_agent(**_kwargs):
+        yield AgentStep(round_no=1, kind="tool_call", detail="正在查", call=None)
+        yield AgentResult(
+            answer="完成",
+            rounds=1,
+            stop_reason="answered",
+            usage=None,
+            reused_steps=0,
+            sources=[],
+            resource_usage={},
+            context_version="v1",
+        )
+
+    monkeypatch.setattr(aa_mod, "run_agent", _fake_run_agent)
+
+    prepared = {
+        "actor": SimpleNamespace(id=uuid.uuid4()),
+        "session": SimpleNamespace(id=uuid.uuid4()),
+        "sources": [],
+        "decision": GroundingDecision(use_model=False, fallback_answer="无", reason="无"),
+    }
+    events = [
+        event
+        async for event in coordinator._answer_with_agent(
+            prepared, question="我有哪些申请？", model_started=0.0
+        )
+    ]
+    assert events[0] == ("run", {"agent_run_id": str(repo.run_id)})
+    assert events[1][0] == "step"
+    assert events[-1][0] == "done"
+    assert events[-1][1]["agent_run_id"] == str(repo.run_id)
+

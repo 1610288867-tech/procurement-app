@@ -84,8 +84,8 @@ type ChatMeta = {
 /** 会话/历史普通 HTTP 类型由生成契约供给；SSE 帧类型仍留在本页。 */
 type ChatSession = SessionOut;
 
-/** 提问请求体。`session_id` 为 `null` = 新开一个会话。 */
-type ChatRequest = { question: string; session_id: string | null };
+/** 提问请求体。`session_id` 为 `null` = 新开一个会话；`run_id` 用于接续跑中断的 Agent 运行。 */
+type ChatRequest = { question: string; session_id: string | null; run_id?: string | null };
 
 /** 一个 Agent 步骤（`event: step`）：`tool_call`（正在查）与 `tool_result`（查完了）。 */
 type AgentStep = {
@@ -122,6 +122,7 @@ type AgentStep = {
 /** SSE 帧解出来的事件。`error` 有两种来源：服务端的 `error` 事件，或半个 JSON。 */
 type StreamEvent =
   | { kind: "meta"; meta: ChatMeta }
+  | { kind: "run"; agent_run_id: string }
   | { kind: "delta"; text: string }
   | { kind: "step"; step: AgentStep }
   | {
@@ -131,6 +132,7 @@ type StreamEvent =
       used_model?: boolean;
       reason?: string;
       message_id?: string;
+      agent_run_id?: string;
     }
   | { kind: "error"; message: string };
 
@@ -143,6 +145,8 @@ type Turn = {
   /** 只有 `done` 才算 `done`；流断了是 `error`；用户主动停的是 `stopped`。 */
   status: "streaming" | "done" | "error" | "stopped";
   messageId: string | null;
+  /** Agent 运行 id（由 `event: run` 或 `done` 带来），停止后可用于「接续跑」。 */
+  agentRunId: string | null;
   error: Error | null;
   /** Agent 执行步骤（走 Agent 时才有）。保留完整列表，用户要知道"它到底查了哪些东西"。 */
   steps: AgentStep[];
@@ -215,8 +219,8 @@ export default function Chat() {
     setTurns((prev) => prev.map((turn) => (turn.seq === seq ? change(turn) : turn)));
   }
 
-  /** 提问。`override` 用于「用同一句话重问」——见限流分支的说明。 */
-  async function ask(override?: string) {
+  /** 提问。`override` 用于「用同一句话重问」；`options.runId` 用于「接续跑」。 */
+  async function ask(override?: string, options?: { runId?: string | null }) {
     const question = (override ?? draft).trim();
     if (question === "" || streaming) return;
 
@@ -233,6 +237,7 @@ export default function Chat() {
         error: null,
         steps: [],
         messageId: null,
+        agentRunId: options?.runId ?? null,
       },
     ]);
     setDraft("");
@@ -242,47 +247,59 @@ export default function Chat() {
     abortRef.current = controller;
 
     try {
-      await streamAnswer(question, sessionId, controller.signal, {
-        onMeta: (meta) => {
-          patchTurn(seq, (turn) => ({ ...turn, meta }));
-          // 会话是**第一次提问时**由服务端建的：把 id 记下来，下一问就是"继续追问"，
-          // 同时让会话栏失效（这个新会话此刻才出现在列表里）。
-          if (meta.session_id !== "" && meta.session_id !== sessionId) {
-            setSessionId(meta.session_id);
-            // 新会话标记为"本页创建"：它的历史就是当前 `turns`，不要去查库
-            //（见 `localSessions` 的说明 —— 查库会拿到只有 USER 消息的中间态）。
-            setLocalSessions((prev) => new Set(prev).add(meta.session_id));
-            void client.invalidateQueries({ queryKey: SESSIONS_KEY });
-          }
+      await streamAnswer(
+        question,
+        sessionId,
+        controller.signal,
+        {
+          onMeta: (meta) => {
+            patchTurn(seq, (turn) => ({ ...turn, meta }));
+            // 会话是**第一次提问时**由服务端建的：把 id 记下来，下一问就是"继续追问"，
+            // 同时让会话栏失效（这个新会话此刻才出现在列表里）。
+            if (meta.session_id !== "" && meta.session_id !== sessionId) {
+              setSessionId(meta.session_id);
+              // 新会话标记为"本页创建"：它的历史就是当前 `turns`，不要去查库
+              //（见 `localSessions` 的说明 —— 查库会拿到只有 USER 消息的中间态）。
+              setLocalSessions((prev) => new Set(prev).add(meta.session_id));
+              void client.invalidateQueries({ queryKey: SESSIONS_KEY });
+            }
+          },
+          onRun: (agentRunId) => {
+            if (agentRunId !== "") {
+              patchTurn(seq, (turn) => ({ ...turn, agentRunId }));
+            }
+          },
+          // 逐段追加就是"逐字出现"本身：**不加客户端打字机**。
+          onDelta: (text) =>
+            patchTurn(seq, (turn) => ({ ...turn, answer: turn.answer + text })),
+          onStep: (step) =>
+            patchTurn(seq, (turn) => ({ ...turn, steps: [...turn.steps, step] })),
+          onError: (message) =>
+            patchTurn(seq, (turn) => ({ ...turn, status: "error", error: new Error(message) })),
+          onDone: (final) =>
+            // 报过错之后又收到 done（理论上不会有）：**不能把错误擦掉**。
+            patchTurn(seq, (turn) =>
+              turn.status === "error"
+                ? turn
+                : {
+                    ...turn,
+                    status: "done",
+                    messageId: final.message_id ?? turn.messageId,
+                    agentRunId: final.agent_run_id ?? turn.agentRunId,
+                    // ⚠️ 用 `done` 的事实覆盖 `meta` 的预报（实测踩到）：
+                    // Agent 一个工具都没调时，后端退回本地兜底话术，`meta` 报的"用了模型"是错的。
+                    meta: turn.meta
+                      ? {
+                          ...turn.meta,
+                          used_model: final.used_model ?? turn.meta.used_model,
+                          reason: final.reason ?? turn.meta.reason,
+                        }
+                      : turn.meta,
+                  },
+            ),
         },
-        // 逐段追加就是"逐字出现"本身：**不加客户端打字机**。
-        onDelta: (text) =>
-          patchTurn(seq, (turn) => ({ ...turn, answer: turn.answer + text })),
-        onStep: (step) =>
-          patchTurn(seq, (turn) => ({ ...turn, steps: [...turn.steps, step] })),
-        onError: (message) =>
-          patchTurn(seq, (turn) => ({ ...turn, status: "error", error: new Error(message) })),
-        onDone: (final) =>
-          // 报过错之后又收到 done（理论上不会有）：**不能把错误擦掉**。
-          patchTurn(seq, (turn) =>
-            turn.status === "error"
-              ? turn
-              : {
-                  ...turn,
-                  status: "done",
-                  messageId: final.message_id ?? turn.messageId,
-                  // ⚠️ 用 `done` 的事实覆盖 `meta` 的预报（实测踩到）：
-                  // Agent 一个工具都没调时，后端退回本地兜底话术，`meta` 报的"用了模型"是错的。
-                  meta: turn.meta
-                    ? {
-                        ...turn.meta,
-                        used_model: final.used_model ?? turn.meta.used_model,
-                        reason: final.reason ?? turn.meta.reason,
-                      }
-                    : turn.meta,
-                },
-          ),
-      });
+        options?.runId ?? null,
+      );
     } catch (error) {
       const normalized = toError(error);
       // 用户按了「停止」：这不是失败，别把红字的「未完成」扣在系统头上。
@@ -411,14 +428,22 @@ export default function Chat() {
                   {sessionId !== null && !localSessions.has(sessionId) && (
                     <HistoryStream sessionId={sessionId} />
                   )}
-                  {turns.map((turn, index) => (
-                    <TurnView
-                      key={turn.seq}
-                      turn={turn}
-                      isLatest={index === turns.length - 1}
-                      onRetry={streaming ? undefined : () => void ask(turn.question)}
-                    />
-                  ))}
+                  {turns.map((turn, index) => {
+                    const isLatest = index === turns.length - 1;
+                    return (
+                      <TurnView
+                        key={turn.seq}
+                        turn={turn}
+                        isLatest={isLatest}
+                        onRetry={streaming ? undefined : () => void ask(turn.question)}
+                        onResume={
+                          isLatest && !streaming && turn.agentRunId
+                            ? () => void ask(turn.question, { runId: turn.agentRunId })
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
                 </div>
                 <div ref={endRef} />
               </>
@@ -759,21 +784,81 @@ function isRateLimited(error: Error | null): boolean {
   );
 }
 
+/** 按后端返回的 `reason` 与来源条数生成「未调用模型」说明（2C.10 / #39）。
+ *  只有检索为空、全低于阈值、或缺少量化属性时，正文才是固定话术「制度中没有找到相关规定」；
+ *  闲聊、建单引导、本地兜底摘录等情况不能误写成“没找到规定”。 */
+export function describeUnmodelledReason(
+  reason: string,
+  sourceCount: number,
+): { summary: string; detail: string | null } {
+  const trimmed = reason.trim();
+  const summary = trimmed || "服务端没有给出原因";
+  if (trimmed.includes("能力说明")) {
+    return {
+      summary,
+      detail: "这是确定性的功能说明，没有检索制度，也没有调用模型。",
+    };
+  }
+  if (trimmed.includes("建单引导")) {
+    return {
+      summary,
+      detail: "这是确定性的建单引导流程，没有调用模型。",
+    };
+  }
+  if (trimmed.includes("没有调用任何工具")) {
+    return {
+      summary,
+      detail:
+        "这次没有产生业务工具结果；如果确实要查个人申请或待办，可以写清条件后再试一次。",
+    };
+  }
+  if (trimmed.includes("本地兜底")) {
+    return {
+      summary,
+      detail:
+        sourceCount > 0
+          ? "已检索到相关制度片段，以上正文由本地规则从原文整理，不是模型生成的改写。"
+          : "本次由本地规则直接返回，没有调用模型。",
+    };
+  }
+  if (
+    trimmed.includes("检索结果为空") ||
+    trimmed.includes("低于相似度阈值") ||
+    trimmed.includes("量化要求在检索到的条文里没有")
+  ) {
+    return {
+      summary,
+      detail:
+        "这段正文是系统写死的「制度中没有找到相关规定」，不是模型的回答 —— 换成制度里的原词再问一次，通常就能检索到。",
+    };
+  }
+  return {
+    summary,
+    detail: sourceCount > 0 ? "以上内容未由模型生成，可对照下方来源核对原文。" : null,
+  };
+}
+
 function TurnView({
   turn,
   isLatest,
   onRetry,
+  onResume,
 }: {
   turn: Turn;
   isLatest: boolean;
   /** 「用这句话重问」——不传就不显示那个按钮（例如正在流式回答时） */
   onRetry?: () => void;
+  /** 中断且拿到了 `agent_run_id` 时提供「接续跑」 */
+  onResume?: () => void;
 }) {
   const meta = turn.meta;
-  // 未调用模型 = 一次**拒答**，与"模型看过制度说没有"不是一回事（见文件头）
+  // 未调用模型 = 按后端 `reason` 如实说明，不把所有情况都写成“没找到规定”
   const refused = meta !== null && !meta.used_model;
   const sources = meta?.sources ?? [];
   const limited = isRateLimited(turn.error);
+  const unmodelled = refused
+    ? describeUnmodelledReason(meta?.reason ?? "", sources.length)
+    : null;
 
   return (
     <div className="space-y-2" data-testid="chat-turn" data-status={turn.status}>
@@ -790,9 +875,24 @@ function TurnView({
         </div>
 
         {turn.status === "stopped" && (
-          <p className="mt-2 text-xs text-muted">
-            回答没写完 —— 已经生成的部分留在上面。需要完整答案可以重问一次。
-          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>
+              {onResume
+                ? "回答没写完 —— 已生成的部分留在上面。可以「接续跑」复用已查过的步骤，也可以重问一次。"
+                : "回答没写完 —— 已经生成的部分留在上面。需要完整答案可以重问一次。"}
+            </span>
+            {onResume && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="chat-resume"
+                onClick={onResume}
+              >
+                接续跑
+              </Button>
+            )}
+          </div>
         )}
 
         {/* Agent 执行步骤放在正文**之前**：它是"回答出来之前发生了什么"。 */}
@@ -800,12 +900,11 @@ function TurnView({
           <AgentSteps steps={turn.steps} running={turn.status === "streaming"} />
         )}
 
-        {refused && (
+        {unmodelled && (
           <div className="mt-2">
             <HintNote>
-              未调用模型：{meta?.reason || "服务端没有给出原因"}。
-              这段正文是系统写死的「制度中没有找到相关规定」，
-              <strong>不是模型的回答</strong> —— 换成制度里的原词再问一次，通常就能检索到。
+              未调用模型：{unmodelled.summary}。
+              {unmodelled.detail ? <> {unmodelled.detail}</> : null}
             </HintNote>
           </div>
         )}
@@ -1147,6 +1246,7 @@ function saveFeedback(messageId: string, body: ChatFeedback): Promise<unknown> {
 
 type StreamHandlers = {
   onMeta: (meta: ChatMeta) => void;
+  onRun?: (agentRunId: string) => void;
   onDelta: (text: string) => void;
   onStep?: (step: AgentStep) => void;
   /** 收尾。参数是 `done` 事件里的**事实**（可能缺省）。
@@ -1155,6 +1255,7 @@ type StreamHandlers = {
     used_model?: boolean;
     reason?: string;
     message_id?: string;
+    agent_run_id?: string;
   }) => void;
   onError: (message: string) => void;
 };
@@ -1207,8 +1308,12 @@ async function streamAnswer(
   sessionId: string | null,
   signal: AbortSignal,
   handlers: StreamHandlers,
+  runId?: string | null,
 ): Promise<void> {
-  const response = await openStream({ question, session_id: sessionId }, signal);
+  const payload: ChatRequest = runId
+    ? { question, session_id: sessionId, run_id: runId }
+    : { question, session_id: sessionId };
+  const response = await openStream(payload, signal);
   const body = response.body;
   if (!body) {
     throw new ApiError("服务端没有返回响应流（response.body 为空）", response.status);
@@ -1224,6 +1329,7 @@ async function streamAnswer(
     const event = parseFrame(frame);
     if (!event) return;
     if (event.kind === "meta") handlers.onMeta(event.meta);
+    else if (event.kind === "run") handlers.onRun?.(event.agent_run_id);
     else if (event.kind === "delta") handlers.onDelta(event.text);
     else if (event.kind === "step") handlers.onStep?.(event.step);
     else if (event.kind === "done") {
@@ -1233,6 +1339,7 @@ async function streamAnswer(
         used_model: event.used_model,
         reason: event.reason,
         message_id: event.message_id,
+        agent_run_id: event.agent_run_id,
       });
     } else {
       closed = true;
@@ -1338,6 +1445,9 @@ function parseFrame(frame: SseFrame): StreamEvent | null {
       },
     };
   }
+  if (frame.event === "run") {
+    return { kind: "run", agent_run_id: readText(record.agent_run_id) };
+  }
   if (frame.event === "delta") return { kind: "delta", text: readText(record.text) };
   if (frame.event === "step") {
     return {
@@ -1358,6 +1468,7 @@ function parseFrame(frame: SseFrame): StreamEvent | null {
       used_model: typeof record.used_model === "boolean" ? record.used_model : undefined,
       reason: readText(record.reason) || undefined,
       message_id: readText(record.message_id) || undefined,
+      agent_run_id: readText(record.agent_run_id) || undefined,
     };
   }
   if (frame.event === "error") {

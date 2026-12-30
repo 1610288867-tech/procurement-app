@@ -22,6 +22,7 @@ from app.application.ports import ModelUsage
 from app.application.tools import agent_used_tools
 from app.domain.agent_answer import direct_guard_answer
 from app.domain.enums import AgentStopReason
+from app.domain.model_resilience import model_failure_reason
 from app.domain.prompts import select_prompt
 from app.errors import BusinessError
 
@@ -83,6 +84,10 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
             prompt_version=agent_prompt.version,
         ) as (this_run_id, resume_from, checkpoint, run_version):
             actual_run_id = this_run_id
+            # 在任何工具步骤开始前就把运行 id 推给前端：
+            # 用户中途点「停止」时 `done` 永远不会到，没有这个事件前端拿不到 `run_id`
+            # 也就没法「接续跑」（2C.9 / #38）。
+            yield "run", {"agent_run_id": str(this_run_id)}
             if run_id is None:
                 resume_from = await self._followup_resume_trace(
                     session_id=session.id, question=question
@@ -213,7 +218,8 @@ class AgentAnswerOpsMixin(KnowledgeOpsCore):
                         pieces.append(piece)
                         yield "delta", {"text": piece}
                 except Exception as exc:  # noqa: BLE001
-                    await self._record_failure(prepared, reason=f"模型调用失败：{exc}")
+                    # 固定话术落库；异常原文由 model_error_event 记进日志（2C.5 / #34）
+                    await self._record_failure(prepared, reason=model_failure_reason(exc))
                     yield "error", model_error_event(exc)
                     return
                 model_ms = int((time.perf_counter() - model_started) * 1000)

@@ -25,6 +25,9 @@ from app.application.ports import ModelUsage, TurnResult
 from app.domain.model_resilience import (
     DECISION_ALLOW,
     DECISION_DENY,
+    FAILURE_REASON_GENERIC,
+    FAILURE_REASON_TIMEOUT,
+    FAILURE_REASON_UNAVAILABLE,
     RETRYABLE_STATUS,
     STATE_CLOSED,
     STATE_HALF_OPEN,
@@ -36,6 +39,7 @@ from app.domain.model_resilience import (
     after_failure,
     after_success,
     decide_after_claim,
+    model_failure_reason,
     should_retry,
 )
 from app.infrastructure.chat_models import LocalExtractiveChat, OpenAiCompatibleChat
@@ -439,3 +443,26 @@ def test_stream_error_event_uses_the_same_vocabulary() -> None:
     transient = model_error_event(RuntimeError("连接被重置"))
     assert transient["code"] == "MODEL_CALL_FAILED"
     assert transient["retryable"] is True
+
+
+def test_model_failure_reason_classifies_without_raw_text() -> None:
+    """失败原因只给**固定话术**，异常原文不外发（2C.5 / #34，2026-12-22）。
+
+    `failure_reason` 会落库并进前端展示 —— 之前三处都写 `{exc}` 原文，
+    异常串可能带上游 URL / 内部地址。分类只看异常的类，
+    与 `RETRYABLE_ERROR_KINDS` 同一口径。
+    """
+    assert model_failure_reason(TimeoutError()) == FAILURE_REASON_TIMEOUT
+    circuit = CircuitOpenError(retry_after_seconds=12.0)
+    assert "熔断" in model_failure_reason(circuit)
+    # domain 不 import httpx，传输层按类名比 —— 测试里造一个同名类
+    connect_error = type("ConnectError", (Exception,), {})("http://10.0.0.1:8080")
+    assert model_failure_reason(connect_error) == FAILURE_REASON_UNAVAILABLE
+    assert model_failure_reason(RuntimeError("内部地址 x")) == FAILURE_REASON_GENERIC
+    # 任何分类都不包含异常原文
+    for exc in (
+        TimeoutError("http://10.0.0.1"),
+        RuntimeError("postgres://app:secret@db/procurement"),
+    ):
+        assert "10.0.0.1" not in model_failure_reason(exc)
+        assert "postgres://" not in model_failure_reason(exc)

@@ -346,12 +346,32 @@ async def run_agent(
     trace: list[dict[str, Any]] = [{**item} for item in recorded]
     #: 这次执行里第几次工具调用（**续跑时从已记录的次数接着数**）
     calls_seen = next_step_index(recorded)
+    #: **执行内**下标（0 起，2C.4 / #33）：模型续跑是从第 0 步重新推演的，
+    #: 复用匹配必须按"模型这次要调的是已记录轨迹里的第几步"，而不是
+    #: 全局第几次调用 —— 之前用 `calls_seen` 传给 `should_reuse`，续跑第一刀
+    #: 就越界（step_index == 已记录数），复用永远不命中，死分支。
+    exec_call_index = 0
     reused_steps = 0
     #: 累积的**制度来源**（`search_policy` 的产物），按 `chunk_id` 去重。
     #: 不复用痕迹、只按"真的产出了哪一片"记 —— 同一次提问里模型重复查同一句
     #: 也只该在引用列表里出现一次（重复编号会让用户看到两张一样的卡片）。
     collected_sources: list[dict[str, Any]] = []
     seen_source_keys: set[str] = set()
+
+    def collect_sources(rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            key = str(row.get("chunk_id") or row.get("content") or "")
+            if key and key not in seen_source_keys:
+                seen_source_keys.add(key)
+                collected_sources.append(dict(row))
+
+    # 续跑预填（2C.4 / #33）：上一次执行已查到的制度来源先收进来 ——
+    # 否则模型续跑后如果一步工具都不调、直接作答，回答里引用的 `[n]`
+    # 编号在最终 sources 里根本不存在，引用校验必炸。collect_sources 去重，
+    # 与复用路径再带一遍也不冲突。
+    for item in recorded:
+        if item.get("kind") == "tool_result" and isinstance(item.get("sources"), list):
+            collect_sources([row for row in item["sources"] if isinstance(row, dict)])
     #: 同一运行内“只读工具 + 规范化参数”的结果缓存。写工具声明
     #: `mutating=True`，永远不进入这里；这是执行层契约，不是模型自觉。
     readonly_tool_names = {
@@ -365,13 +385,6 @@ async def run_agent(
     model_cached_tokens: int | None = None
     model_call_durations: list[float] = []
     tool_execution_durations: list[float] = []
-
-    def collect_sources(rows: list[dict[str, Any]]) -> None:
-        for row in rows:
-            key = str(row.get("chunk_id") or row.get("content") or "")
-            if key and key not in seen_source_keys:
-                seen_source_keys.add(key)
-                collected_sources.append(dict(row))
 
     def capture(reported: ModelUsage) -> None:
         nonlocal usage, model_cached_tokens, model_retry_count
@@ -579,7 +592,9 @@ async def run_agent(
                         summary=(f"{cached_outcome.summary}（只读缓存复用，未重新执行）"),
                         sources=list(cached_outcome.sources),
                     )
-            decision = should_reuse(trace[:-1], step_index=calls_seen, tool=call.name)
+            decision = should_reuse(
+                trace[:-1], step_index=exec_call_index, tool=call.name
+            )
             if decision.reuse:
                 reused_steps += 1
                 outcome = ToolOutcome(
@@ -626,6 +641,7 @@ async def run_agent(
                 break
 
             calls_seen += 1
+            exec_call_index += 1
             if cache_key and outcome.ok and (call.name, cache_key) not in tool_result_cache:
                 tool_result_cache[(call.name, cache_key)] = ToolOutcome(
                     ok=outcome.ok,
@@ -657,6 +673,10 @@ async def run_agent(
             )
             trace.append(record(result_step))
             trace[-1]["payload"] = outcome.payload
+            # 工具成败**显式落轨迹**（2C.6 / #35）：之前指标只能靠 summary 文案
+            # 猜（"失败"开头才计数），而 summary 形如"工具名 失败：…"，
+            # 永远数不中。读方见 `domain/ai_metrics` 的 `tool_failures`。
+            trace[-1]["ok"] = outcome.ok
             # **落盘必须在下一步之前** —— 这里就是"断点"本身。
             await persist()
             yield result_step

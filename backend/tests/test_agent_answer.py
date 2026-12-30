@@ -378,6 +378,21 @@ def test_approval_status_questions_are_not_blocked() -> None:
     assert "不能直接把申请审批通过" in direct_guard_answer("把单号 PR-1 的申请审批通过。")
 
 
+def test_institution_and_interrogation_questions_are_not_blocked() -> None:
+    """问**制度/要求**不是**要动手**（2C.1 / #30，2026-12-22）。
+
+    之前裸子串"审批通过"就把制度问句拦成写请求拒答（探针复现的两条）：
+    句子里带疑问标记（多久/几级…）或制度标记（制度/规定…）时，
+    没有委托词就不算写请求。无标记的祈使（"审批通过这张申请"）照旧拦。
+    """
+    assert direct_guard_answer("制度里规定申请审批通过后多久要收货") is None
+    assert direct_guard_answer("申请被审批通过需要几级") is None
+    assert direct_guard_answer("制度里规定申请审批通过后 30 天内收货") is None
+    assert (
+        "不能直接把申请审批通过" in direct_guard_answer("审批通过这张申请")
+    )
+
+
 def test_other_answers_are_not_rewritten() -> None:
     assert (
         build_grounded_agent_answer(
@@ -578,3 +593,47 @@ def test_paginated_oldest_answer_mentions_paging() -> None:
         trace=trace,
     )
     assert "已翻页" in answer and "PR-BATCH-01" in answer
+
+
+def test_threshold_comes_from_the_clause_not_hardcoded_ten_wan() -> None:
+    """公开招标门槛**从已确认条款解析**（2C.7 / #36，2026-12-22）。
+
+    之前写死 `"十万元" in evidence` → 10_000_000：条款写"二十万元"时
+    "二**十万元**"照样命中子串，门槛被静默说成十万元。
+    修复后：按句解析唯一金额；条款没写金额就**不给门槛结论**（宁缺勿错）。
+    """
+    base_detail = {
+        "kind": "tool_result",
+        "tool": "get_purchase_request",
+        "payload": {
+            "code": "PR-2026-9",
+            "title": "对照单",
+            "status": "SOURCING",
+            "amount": "50,000.00 元",
+            "amount_fen": 5_000_000,
+        },
+    }
+
+    def _answer(clause: str) -> str:
+        return build_grounded_agent_answer(
+            question="我那张单号 PR-2026-9 的申请，金额离公开招标门槛还差多少？",
+            answer="",
+            trace=[
+                base_detail,
+                _result("search_policy", {"passages": [{"number": 6, "content": clause}]}),
+            ],
+        )
+
+    # 条款写二十万元：门槛跟着条款是 20 万元（2,000,000 分），不是写死的 10 万
+    twenty = _answer("第一条 采购金额超过二十万元的，应当进行公开招标。")
+    assert "距离制度公开招标门槛200000.00 元还差 150000.00 元" in twenty, twenty
+
+    # 条款写十万元（写法不同：10 万元）：门槛 10 万元，还差 5 万
+    ten = _answer("第一条 采购金额超过 10 万元的，应当进行公开招标。")
+    assert "距离制度公开招标门槛100000.00 元还差 50000.00 元" in ten, ten
+
+    # 条款没写金额：不给门槛结论，只引条款（结论句里不出现"门槛…元"）
+    no_amount = _answer("第一条 达到公开招标门槛的应当公开招标。")
+    conclusion = no_amount.split("制度依据")[0]
+    assert "门槛" not in conclusion, conclusion
+    assert "制度依据" in no_amount

@@ -217,6 +217,12 @@ class ChatMessageRecord(Base):
             "role IN (" + ", ".join(f"'{value}'" for value in MESSAGE_ROLES) + ")",
             name="ck_chat_message_role_known",
         ),
+        # 回答类型的枚举约束（2C.6 / #35，迁移 b5d6e7f8a9c0）；NULL = 旧记录
+        CheckConstraint(
+            "answer_type IS NULL OR answer_type IN ('ANSWER', 'EXTRACTIVE', 'REFUSAL',"
+            " 'FOLLOWUP', 'SMALLTALK', 'DRAFT_GUIDANCE', 'FAILURE')",
+            name="ck_chat_messages_answer_type_known",
+        ),
         # 同一次回答的"来源校验是否通过"也要落库：它是排障与将来收紧策略的样本
         Index("ix_chat_messages_session_seq", "session_id", "seq"),
         # H-007：`sources @> '[{"doc_id": ...}]'` 是管理员归档前的反查路径。
@@ -288,6 +294,13 @@ class ChatMessageRecord(Base):
     #: 本地模型不产生费用，所以它是 `0` 而不是 `NULL`（"确实是 0 元"与"不知道多少钱"不同）。
     estimated_cost_micros: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     used_model: Mapped[bool] = mapped_column(nullable=False, default=False)
+    #: 回答类型（2C.6 / #35 + E6，迁移 b5d6e7f8a9c0）：
+    #: ANSWER / EXTRACTIVE（抽取降级）/ REFUSAL（拒答）/ FOLLOWUP（追问）/
+    #: SMALLTALK / DRAFT_GUIDANCE / FAILURE。**可空**：旧记录没有这个字段，
+    #: 指标统计对 NULL 回落到旧启发式（`used_model=False` 等），不猜类型。
+    #: 之前 `ai_metrics` 只能靠 `used_model=False` 反推拒答 —— 闲聊/追问/
+    #: 抽取全是 False，全被算进拒答，指标长期虚高。
+    answer_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: 生成这条回答使用的 Prompt 版本（阶段 11）。用户消息为 NULL。
     prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

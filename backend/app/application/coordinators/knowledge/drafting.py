@@ -43,7 +43,7 @@ class DraftGuidanceOpsMixin(KnowledgeOpsCore):
         current = session.draft_state if isinstance(session.draft_state, dict) else None
         if current is None and not is_create_intent(question):
             return None
-        if is_cancel_intent(question):
+        if is_cancel_intent(question, has_pending_form=current is not None):
             await self._knowledge.update_draft_state(session_id=session.id, state=None)
             await self._uow.commit()
             return DraftGuidanceResult("已取消建单引导。需要创建申请时再告诉我。", cancelled=True)

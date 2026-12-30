@@ -23,6 +23,7 @@ class AiMetricsRepository:
             select(
                 ChatMessageRecord.content,
                 ChatMessageRecord.used_model,
+                ChatMessageRecord.answer_type,
                 ChatMessageRecord.citation_problems,
                 ChatMessageRecord.retrieval_ms,
                 ChatMessageRecord.model_ms,

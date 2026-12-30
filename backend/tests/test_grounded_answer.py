@@ -327,3 +327,35 @@ def test_degenerate_strong_score_is_documented_not_guarded() -> None:
     看到"它怎么永远返回 True"时，能立刻知道这是配置问题、不是判据坏了。
     """
     assert has_confident_grounding([source(score=0.01)], strong_score=0.0) is True
+
+
+def test_should_use_agent_checks_capabilities_before_forced_routes() -> None:
+    """能力检查**先行**（2C.3 / #32，2026-12-22）。
+
+    `needs_preview_and_policy` / `needs_request_list_and_policy` 这两条强制
+    Agent 路由原来排在能力检查之前：离线（不支持工具）时照样路由进 Agent，
+    然后在工具构造处炸成服务端异常。修好后：无工具一律走确定性降级
+    （制度问答那条路），有工具时强制路由不变。
+    """
+    from app.application.coordinators.knowledge.qa import QAOpsMixin
+
+    class _Harness:
+        _should_use_agent = QAOpsMixin._should_use_agent
+
+        def __init__(self, *, supports_tools: bool, has_repos: bool) -> None:
+            self._chat = type("Chat", (), {"supports_tools": supports_tools})()
+            self._purchase = object() if has_repos else None
+            self._approval = object() if has_repos else None
+
+    prepared = {"question": "预算多少以上要公开招标", "sources": [], "decision": None}
+    request_list = {
+        "question": "帮我查一下我名下的申请和对应制度",
+        "sources": [],
+        "decision": None,
+    }
+
+    # 离线 / 无工具：强制路由判据也不再进 Agent
+    assert _Harness(supports_tools=False, has_repos=True)._should_use_agent(prepared) is False
+    assert _Harness(supports_tools=True, has_repos=False)._should_use_agent(prepared) is False
+    assert _Harness(supports_tools=True, has_repos=True)._should_use_agent(prepared) is True
+    assert _Harness(supports_tools=True, has_repos=True)._should_use_agent(request_list) is True

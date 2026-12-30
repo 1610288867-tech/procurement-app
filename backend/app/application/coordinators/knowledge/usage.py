@@ -13,6 +13,7 @@ from app.application.ports import (
     ModelUsage,
 )
 from app.application.tools import agent_used_tools
+from app.domain.ai_metrics import ANSWER_TYPE_FAILURE, classify_answer_type
 from app.domain.citation_support import (
     SupportProblem,
     check_citation_support,
@@ -47,6 +48,8 @@ class UsageOpsMixin(KnowledgeOpsCore):
         agent_used: bool | None = None,
         used_model_override: bool | None = None,
         citation_checks: bool = True,
+        answer_type: str | None = None,
+        reason_override: str | None = None,
     ) -> dict[str, Any]:
         """回答的**公共后半段**：两层引用校验 → 追加提示 → 落库。
 
@@ -171,6 +174,18 @@ class UsageOpsMixin(KnowledgeOpsCore):
             price=self._price_for_model(model_generated),
         )
 
+        # ---- 回答类型（2C.6 / #35 + E6）：显式指定 > 纯函数判据 ----
+        # 调用点知道的（闲聊/建单引导/守卫拒答/直答）由调用点传；
+        # 其余按事实分类：追问 > 正常 > 拒答（无依据）> 抽取降级（有依据没调模型）。
+        if answer_type is None:
+            answer_type = classify_answer_type(
+                used_model=model_generated,
+                decision_use_model=bool(
+                    getattr(prepared.get("decision"), "use_model", False)
+                ),
+                has_support_questions=bool(support_problems),
+            )
+
         message = await self._knowledge.append_message(
             session_id=session.id,
             role="ASSISTANT",
@@ -197,6 +212,7 @@ class UsageOpsMixin(KnowledgeOpsCore):
             completion_tokens=usage.completion_tokens if usage else None,
             estimated_cost_micros=cost_micros,
             used_model=model_generated,
+            answer_type=answer_type,
         )
         await self._uow.commit()
         return {
@@ -216,12 +232,17 @@ class UsageOpsMixin(KnowledgeOpsCore):
             "completion_tokens": usage.completion_tokens if usage else None,
             "estimated_cost_micros": cost_micros,
             "used_model": model_generated,
-            "reason": self._reason(
-                prepared["decision"],
-                model_generated=model_generated,
-                # "走过 Agent 路径"这件事由轨迹本身表达（有轨迹 ⇒ Agent 跑过）——
-                # 用它区分"制度问答没依据"与"Agent 答不了又没查数据"，否则前者的话术会指错方向
-                agent_ran=bool(agent_steps),
+            "answer_type": answer_type,
+            "reason": (
+                reason_override
+                if reason_override is not None
+                else self._reason(
+                    prepared["decision"],
+                    model_generated=model_generated,
+                    # "走过 Agent 路径"这件事由轨迹本身表达（有轨迹 ⇒ Agent 跑过）——
+                    # 用它区分"制度问答没依据"与"Agent 答不了又没查数据"，否则前者的话术会指错方向
+                    agent_ran=bool(agent_steps),
+                )
             ),
             "top_score": top_score,
             # ---- Agent 轨迹（只在走 Agent 时有值）----
@@ -292,5 +313,7 @@ class UsageOpsMixin(KnowledgeOpsCore):
             citation_problems=[reason],
             used_model=self._model_generated(prepared["decision"]),
             prompt_version=prepared.get("prompt_version"),
+            # 失败是显式类型：不再靠 content 前缀反推（2C.6 / #35）
+            answer_type=ANSWER_TYPE_FAILURE,
         )
         await self._uow.commit()

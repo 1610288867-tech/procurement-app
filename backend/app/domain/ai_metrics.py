@@ -10,6 +10,59 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+# ------------------------------------------------------------------ 回答类型（2C.6 / #35 + E6）
+
+#: 正常回答（模型生成，或确定性直答命中）
+ANSWER_TYPE_ANSWER = "ANSWER"
+#: 抽取式降级：有检索依据但模型没参与（本地整理原文）
+ANSWER_TYPE_EXTRACTIVE = "EXTRACTIVE"
+#: 拒答：没有检索依据（兜底话术）或安全守卫拦下
+ANSWER_TYPE_REFUSAL = "REFUSAL"
+#: 支撑性追问：回答附带了"请补充…"的问题
+ANSWER_TYPE_FOLLOWUP = "FOLLOWUP"
+#: 闲聊
+ANSWER_TYPE_SMALLTALK = "SMALLTALK"
+#: 建单表单引导
+ANSWER_TYPE_DRAFT_GUIDANCE = "DRAFT_GUIDANCE"
+#: 回答失败
+ANSWER_TYPE_FAILURE = "FAILURE"
+
+ANSWER_TYPES: tuple[str, ...] = (
+    ANSWER_TYPE_ANSWER,
+    ANSWER_TYPE_EXTRACTIVE,
+    ANSWER_TYPE_REFUSAL,
+    ANSWER_TYPE_FOLLOWUP,
+    ANSWER_TYPE_SMALLTALK,
+    ANSWER_TYPE_DRAFT_GUIDANCE,
+    ANSWER_TYPE_FAILURE,
+)
+
+
+def classify_answer_type(
+    *,
+    used_model: bool,
+    decision_use_model: bool,
+    has_support_questions: bool = False,
+) -> str:
+    """回答类型的**落库判据**（纯函数，唯一口径）。
+
+    优先级：追问 > 正常 > 拒答 > 抽取降级。
+
+    ============================ 为什么必须有这一列 ============================
+    之前 `ai_metrics` 只能靠 `used_model=False` 反推"拒答"—— 闲聊、追问、
+    抽取降级的 `used_model` 同样是 False，全被算进拒答，拒答数长期虚高，
+    而"模型真的拒答了多少"反而看不出来（#35 的实测结论）。
+    显式落类型之后，指标按列统计，旧记录（NULL）回落旧启发式。
+    """
+    if has_support_questions:
+        return ANSWER_TYPE_FOLLOWUP
+    if used_model:
+        return ANSWER_TYPE_ANSWER
+    if decision_use_model:
+        # 有检索依据、但这次没调模型 —— 本地整理原文的抽取式降级
+        return ANSWER_TYPE_EXTRACTIVE
+    return ANSWER_TYPE_REFUSAL
+
 
 def _int(row: Mapping[str, Any], key: str) -> int | None:
     value = row.get(key)
@@ -42,17 +95,32 @@ def build_ai_metrics(
 ) -> dict[str, Any]:
     """把最近回答与 Agent 运行聚合为一版面板事实。"""
     used_model_rows = [row for row in chat_rows if row.get("used_model") is True]
-    refusals = [
-        row
+    # 回答类型（2C.6 / #35 + E6）：按落库的 answer_type 统计；
+    # 旧记录没有这一列（NULL）→ 回落到旧启发式，不猜类型。
+    # 之前 `used_model=False` 一刀切成拒答 —— 闲聊/追问/抽取降级全是 False，
+    # 拒答数长期虚高（实测结论 #35）。
+
+    def _is_refusal(row: Mapping[str, Any]) -> bool:
+        kind = row.get("answer_type")
+        if kind is not None:
+            return kind == ANSWER_TYPE_REFUSAL
+        return row.get("used_model") is False and not str(
+            row.get("content") or ""
+        ).startswith("（回答失败：")
+
+    def _is_failure(row: Mapping[str, Any]) -> bool:
+        kind = row.get("answer_type")
+        if kind is not None:
+            return kind == ANSWER_TYPE_FAILURE
+        return str(row.get("content") or "").startswith("（回答失败：")
+
+    refusals = [row for row in chat_rows if _is_refusal(row)]
+    failures = [row for row in chat_rows if _is_failure(row)]
+    answer_type_counts: Counter[str] = Counter(
+        str(row["answer_type"])
         for row in chat_rows
-        if row.get("used_model") is False
-        and not str(row.get("content") or "").startswith("（回答失败：")
-    ]
-    failures = [
-        row
-        for row in chat_rows
-        if str(row.get("content") or "").startswith("（回答失败：")
-    ]
+        if row.get("answer_type") is not None
+    )
     tool_counts: Counter[str] = Counter()
     tool_failures: Counter[str] = Counter()
     tool_durations: list[float | None] = []
@@ -75,8 +143,15 @@ def build_ai_metrics(
                 tool_counts[name] += 1
             if step.get("kind") == "tool_result":
                 tool_durations.append(_float(step, "duration_ms"))
-                payload = step.get("payload")
-                if isinstance(payload, dict) and payload.get("ok") is False or str(step.get("detail") or "").startswith("失败"):
+                # 失败判据（2C.6 / #35）：轨迹上的显式 `ok`（新记录），
+                # 旧记录回落 payload.ok；两者都没有就**不猜**（不再按 summary
+                # 文案猜 —— "工具名 失败：…"不以"失败"开头，旧判据恒 0）。
+                ok = step.get("ok")
+                if ok is None:
+                    payload = step.get("payload")
+                    if isinstance(payload, dict):
+                        ok = payload.get("ok")
+                if ok is False:
                     tool_failures[str(step.get("tool") or "unknown")] += 1
             if step.get("model_request_seq") is not None:
                 model_calls_with_ledger += 1
@@ -90,6 +165,12 @@ def build_ai_metrics(
             "model_answers": len(used_model_rows),
             "refusals": len(refusals),
             "failures": len(failures),
+            # 按类型细分（旧记录 NULL 不进任何桶，unknown 交代清楚）
+            "answer_types": [
+                {"key": key, "count": count}
+                for key, count in sorted(answer_type_counts.items())
+            ],
+            "answer_type_unknown": len(chat_rows) - sum(answer_type_counts.values()),
             "citation_problem_messages": sum(
                 1
                 for row in chat_rows

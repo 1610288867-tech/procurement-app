@@ -931,3 +931,69 @@ async def test_total_budget_interrupts_a_slow_model(monkeypatch: pytest.MonkeyPa
     assert result.answer.strip(), "超时要给出诚实的收尾，不能是空字符串"
     assert "迟到的回答" not in result.answer, "被打断的回答不能冒充完整答案"
     assert any(step.kind == "guard" for step in steps), "必须留下一条 guard 步说明为什么停"
+
+
+async def test_resume_reuses_recorded_steps_and_keeps_sources() -> None:
+    """续跑**真正复用**已记录步骤，制度来源不丢（2C.4 / #33，2026-12-22）。
+
+    修复前两个 bug：`should_reuse(step_index=calls_seen)` 拿全局调用数当
+    匹配下标 —— 续跑第一刀就越界，复用永远不命中（每次都重新执行）；
+    同时上一次查到的制度来源没有预填 —— 模型续跑后一步工具不调直接作答时，
+    回答里引用的 `[n]` 在最终 sources 里不存在，引用校验必炸。
+    """
+    recorded = [
+        {
+            "round": 1,
+            "kind": "tool_call",
+            "detail": "调用 search_policy",
+            "call_id": "c1",
+            "tool": "search_policy",
+            "arguments": json.dumps({"query": "公开招标门槛"}),
+        },
+        {
+            "round": 1,
+            "kind": "tool_result",
+            "detail": "查到：超过十万元要公开招标",
+            "call_id": None,
+            "tool": None,
+            "arguments": None,
+            "sources": [
+                {
+                    "chunk_id": "chunk-33",
+                    "content": "超过十万元要公开招标",
+                    "title": "采购制度",
+                    "score": 0.9,
+                }
+            ],
+        },
+    ]
+    # 续跑剧本：模型第一步仍想查同一句（与记录同工具）→ 应复用记录；
+    # 第二步不再调工具、直接引用 [1] 作答。
+    chat_model = ScriptedChat(
+        [
+            ("", [("search_policy", {"query": "公开招标门槛"})]),
+            ("根据制度，超过十万元要公开招标 [1]。", []),
+        ]
+    )
+    searcher = FakePolicySearcher()
+    steps, result = await collect(
+        [],
+        chat_model=chat_model,
+        resume_from=recorded,
+        search_policy=searcher,
+        question="公开招标的门槛是多少？",
+    )
+
+    assert result.reused_steps >= 1, (
+        f"续跑必须复用已记录步骤，实际 reused_steps={result.reused_steps}；"
+        f"步骤：{[step.detail for step in steps]}"
+    )
+    # 检索器**一次都没被调用** —— 复用不该重新执行
+    assert searcher.queries == [], (
+        f"复用路径不该重新执行检索，实际查询了：{searcher.queries}"
+    )
+    # 来源预填：上次查到的片段必须在最终 sources 里，引用编号才有出处
+    assert any(
+        row.get("chunk_id") == "chunk-33" for row in result.sources
+    ), f"续跑后来源丢了：{result.sources}"
+    assert "超过十万元要公开招标" in result.answer

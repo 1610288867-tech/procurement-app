@@ -8,7 +8,7 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
-from app.domain.ai_metrics import build_ai_metrics
+from app.domain.ai_metrics import build_ai_metrics, classify_answer_type
 from app.domain.tool_result_view import (
     INLINE_BUDGET_CHARS,
     compact_tool_result_for_model,
@@ -161,3 +161,81 @@ async def test_admin_metrics_panel_returns_complete_contract(
     assert set(body) == {"scope", "chat", "agent"}
     assert set(body["chat"]) >= {"answers", "refusals", "failures", "model_ms"}
     assert set(body["agent"]) >= {"runs", "model_retries", "stop_reasons"}
+
+
+@pytest.mark.unit
+def test_ai_metrics_counts_by_answer_type_and_tool_ok() -> None:
+    """按 answer_type 统计 + 工具失败看轨迹上的 `ok`（2C.6 / #35 + E6）。
+
+    之前：`used_model=False` 一刀切成拒答（闲聊/追问/抽取全算进去）；
+    工具失败靠 summary 文案猜（"工具名 失败：…"不以"失败"开头，恒 0）。
+    """
+    chat = [
+        # 有显式类型：各归各桶
+        {"content": "回答", "used_model": True, "answer_type": "ANSWER"},
+        {"content": "您好，我是采购助手", "used_model": False, "answer_type": "SMALLTALK"},
+        {"content": "（追问）", "used_model": False, "answer_type": "FOLLOWUP"},
+        {
+            "content": "制度里没有整理出原文",
+            "used_model": False,
+            "answer_type": "EXTRACTIVE",
+        },
+        {"content": "制度中没有找到相关规定", "used_model": False, "answer_type": "REFUSAL"},
+        {"content": "（回答失败：超时）", "used_model": False, "answer_type": "FAILURE"},
+        # 旧记录（NULL）回落旧启发式
+        {"content": "旧兜底话术", "used_model": False, "answer_type": None},
+        {"content": "（回答失败：旧格式）", "used_model": False, "answer_type": None},
+    ]
+    agent = [
+        {
+            "status": "FINISHED",
+            "trace": [
+                {"kind": "tool_call", "tool": "search_policy"},
+                {"kind": "tool_result", "tool": "search_policy", "ok": False,
+                 "detail": "search_policy 失败：索引不可用"},
+                {"kind": "tool_call", "tool": "list_my_purchase_requests"},
+                {"kind": "tool_result", "tool": "list_my_purchase_requests", "ok": True,
+                 "detail": "列出申请 1/1 条"},
+                # 旧记录：没有 ok，回落 payload.ok
+                {"kind": "tool_call", "tool": "get_purchase_request"},
+                {"kind": "tool_result", "tool": "get_purchase_request",
+                 "payload": {"ok": False}, "detail": "get_purchase_request 失败：没有这单"},
+            ],
+        }
+    ]
+    body = build_ai_metrics(chat_rows=chat, agent_rows=agent)
+    chat_metrics = body["chat"]
+    # 拒答只有 1 条显式 + 1 条旧记录兜底 —— 闲聊/追问/抽取/失败都不再算拒答
+    assert chat_metrics["refusals"] == 2, chat_metrics["refusals"]
+    assert chat_metrics["failures"] == 2, chat_metrics["failures"]
+    types = {item["key"]: item["count"] for item in chat_metrics["answer_types"]}
+    assert types == {
+        "ANSWER": 1,
+        "EXTRACTIVE": 1,
+        "FAILURE": 1,
+        "FOLLOWUP": 1,
+        "REFUSAL": 1,
+        "SMALLTALK": 1,
+    }
+    assert chat_metrics["answer_type_unknown"] == 2
+    tools = {item["name"]: item["failures"] for item in body["agent"]["tools"]}
+    assert tools == {"search_policy": 1, "list_my_purchase_requests": 0,
+                     "get_purchase_request": 1}
+
+
+@pytest.mark.unit
+def test_classify_answer_type_priority() -> None:
+    """分类纯函数的优先级：追问 > 正常 > 拒答（无依据）> 抽取降级。"""
+    assert classify_answer_type(used_model=True, decision_use_model=True) == "ANSWER"
+    assert (
+        classify_answer_type(used_model=False, decision_use_model=False) == "REFUSAL"
+    )
+    assert (
+        classify_answer_type(used_model=False, decision_use_model=True) == "EXTRACTIVE"
+    )
+    assert (
+        classify_answer_type(
+            used_model=True, decision_use_model=True, has_support_questions=True
+        )
+        == "FOLLOWUP"
+    )

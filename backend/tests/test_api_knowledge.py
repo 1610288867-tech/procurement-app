@@ -43,6 +43,7 @@ from app.database import SessionFactory
 from app.domain.embedding import VECTOR_DIM
 from app.domain.grounded_answer import NO_GROUNDING_ANSWER, check_citation_integrity
 from app.domain.permissions import ROLE_ADMIN, ROLE_REQUESTER
+from app.infrastructure.records.agent_run import AgentRunRecord
 from app.infrastructure.records.audit import AuditLogRecord
 from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.catalog import DepartmentRecord
@@ -1875,3 +1876,62 @@ def test_world_actor_helpers_are_used() -> None:
     """占位：保证 `Account` / `UserRecord` / `DepartmentRecord` 的导入不是死的。"""
     assert Account is not None and UserRecord is not None and DepartmentRecord is not None
     assert ROLE_ADMIN == "ADMIN" and _code("X").startswith("X-")
+
+
+async def test_client_disconnect_marks_agent_run_interrupted() -> None:
+    """SSE 中途断开 → 运行**当场**标 INTERRUPTED（2C.9 / #38，2026-12-22）。
+
+    断开可续跑的闭环：`_agent_run` 的 GeneratorExit 分支在协调者里当场标记
+    （不留给 sweep 惰性判定）。本用例直接驱动这个生命周期管理器：
+    拿到产出（= 已经跑起来）、关闭上下文生成器（= 客户端断开），
+    然后查库断言状态是 INTERRUPTED。
+    """
+    from app.boundaries.http.approvals import approval_coordinator
+    from app.boundaries.http.knowledge import build_knowledge_coordinator
+    from app.boundaries.http.requests import purchase_coordinator
+    from app.infrastructure.embeddings import LocalHashEmbedding
+    from app.infrastructure.object_store import LocalObjectStore
+
+    async with SessionFactory() as session:
+        coordinator = build_knowledge_coordinator(
+            session,
+            object_store=LocalObjectStore("uploads"),
+            chat_model=ToolCallingChat(),
+            embedder=LocalHashEmbedding(),
+            top_k=5,
+            min_score=0.15,
+            purchase=purchase_coordinator(session),
+            approval=approval_coordinator(session),
+        )
+        actor = (await session.scalars(select(UserRecord).limit(1))).one()
+        knowledge_repo = KnowledgeRepository(session)
+        chat_session = await knowledge_repo.create_session(
+            user_id=actor.id, title="断开"
+        )
+        run_ctx = coordinator._agent_run(
+            session_id=chat_session.id,
+            actor_id=actor.id,
+            question="我提过哪些采购申请？",
+            run_id=None,
+            prompt_version="test",
+        )
+        # 进入（= 运行开始落库，start() 一开始就提交），随后**不正常退出** ——
+        # 直接 aclose 生成器，把 GeneratorExit 打在 yield 点上（= 客户端断开）。
+        # 走 `async with` 正常退出不会经过 GeneratorExit 分支。
+        entered = await run_ctx.__aenter__()
+        run_id = entered[0]
+        await run_ctx.gen.aclose()
+
+    # 用**新会话**读：同一个会话的身份映射里还压着 start() 时的 RUNNING 快照
+    # （条件更新走 synchronize_session=False），旧对象会撒谎
+    async with SessionFactory() as session:
+        rows = (
+            await session.execute(
+                select(AgentRunRecord).where(AgentRunRecord.id == run_id)
+            )
+        ).scalars().all()
+        await session.commit()
+
+    assert run_id is not None
+    assert rows, "运行记录必须已落库"
+    assert rows[0].status == "INTERRUPTED", rows[0].status

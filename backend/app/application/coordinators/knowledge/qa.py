@@ -23,6 +23,12 @@ from app.domain.agent_guards import (
     needs_preview_and_policy,
     needs_request_list_and_policy,
 )
+from app.domain.ai_metrics import (
+    ANSWER_TYPE_ANSWER,
+    ANSWER_TYPE_DRAFT_GUIDANCE,
+    ANSWER_TYPE_REFUSAL,
+    ANSWER_TYPE_SMALLTALK,
+)
 from app.domain.grounded_answer import (
     NO_GROUNDING_ANSWER,
     GroundingDecision,
@@ -32,6 +38,7 @@ from app.domain.grounded_answer import (
     exact_policy_answer,
     has_confident_grounding,
 )
+from app.domain.model_resilience import model_failure_reason
 from app.domain.policy_support import NO_ATTRIBUTE_REASON, missing_attributes
 from app.domain.prompts import select_prompt
 from app.domain.query_rewrite import (
@@ -94,6 +101,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 answer=draft_guidance.answer,
                 used_model_override=False,
                 citation_checks=False,
+                answer_type=ANSWER_TYPE_DRAFT_GUIDANCE,
+                reason_override="建单引导使用确定性流程，不调用模型",
             )
         if is_smalltalk(question):
             prepared["sources"] = []
@@ -102,6 +111,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 answer=SMALLTALK_ANSWER,
                 used_model_override=False,
                 citation_checks=False,
+                answer_type=ANSWER_TYPE_SMALLTALK,
+                reason_override="能力说明使用确定性话术，不调用模型",
             )
         # 用量收在一个单元素列表里：闭包要**写回外层变量**，
         # 而 Python 的嵌套函数对不可变外层变量只能读（`nonlocal` 在这个作用域层级不好用）。
@@ -133,6 +144,12 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 agent_resource_usage=prepared.get("agent_resource_usage"),
                 used_model_override=(
                     False if direct_guard_answer(question) is not None else None
+                ),
+                # 守卫话术是确定性的安全拒答，不是"模型拒答"（2C.6 / #35）
+                answer_type=(
+                    ANSWER_TYPE_REFUSAL
+                    if direct_guard_answer(question) is not None
+                    else None
                 ),
             )
 
@@ -179,6 +196,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             usage=captured[-1] if captured else None,
             agent_resource_usage=resource_usage,
             used_model_override=False if exact_answer is not None else None,
+            # 制度直答命中 = 确定性正常回答，不按"没调模型"归成降级
+            answer_type=ANSWER_TYPE_ANSWER if exact_answer is not None else None,
         )
 
     async def _answer_from_policy(
@@ -243,16 +262,21 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
         （没有工具依赖时**一律不走 Agent**，这一条是回归探针"接缝⑦"钉住的。）
         """
         question = str(prepared.get("question", ""))
-        if needs_preview_and_policy(question):
-            return True
-        if needs_request_list_and_policy(question):
-            return True
+        # 能力检查**先行**（2C.3 / #32，2026-12-22）：离线 / 无工具时一律不走 Agent。
+        # 之前 `needs_preview_and_policy` / `needs_request_list_and_policy` 这两条
+        # 强制路由排在能力检查之前 —— 没有工具依赖时照样路由进 Agent，
+        # 然后在工具构造处炸成服务端异常；确定性降级（制度问答那条路）才是
+        # 离线模式的正确出口。
         if not (
             self._chat.supports_tools
             and self._purchase is not None
             and self._approval is not None
         ):
             return False
+        if needs_preview_and_policy(question):
+            return True
+        if needs_request_list_and_policy(question):
+            return True
         if direct_memory_answer(question) is not None or is_memory_recall(question):
             return True
         if needs_business_data_query(question):
@@ -376,6 +400,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 "reason": (
                     "能力说明使用确定性话术，不调用模型"
                     if smalltalk
+                    else "建单引导使用确定性流程，不调用模型"
+                    if draft_guidance is not None
                     else self._reason(
                         decision,
                         model_generated=model_generated,
@@ -434,6 +460,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 answer="".join(pieces),
                 used_model_override=False,
                 citation_checks=False,
+                answer_type=ANSWER_TYPE_DRAFT_GUIDANCE,
+                reason_override="建单引导使用确定性流程，不调用模型",
             )
             yield "done", {
                 "message_id": result["message_id"],
@@ -444,6 +472,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 "prompt_tokens": result["prompt_tokens"],
                 "completion_tokens": result["completion_tokens"],
                 "estimated_cost_micros": result["estimated_cost_micros"],
+                "used_model": result["used_model"],
+                "reason": result["reason"],
             }
             return
         elif will_use_agent:
@@ -479,7 +509,8 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
                 # 明确告知，**不静默截断**：已经吐出去的部分保留（用户看到了什么就是什么），
                 # 但必须有一条 error 让它知道后面还有内容没出来。
                 # 这条例外**不吞**：它要被记进日志，否则线上"偶尔答一半"永远查不出来。
-                await self._record_failure(prepared, reason=f"模型调用失败：{exc}")
+                # 固定话术落库；异常原文由 model_error_event 记进日志（2C.5 / #34）
+                await self._record_failure(prepared, reason=model_failure_reason(exc))
                 yield "error", model_error_event(exc)
                 return
         model_ms = int((time.perf_counter() - model_started) * 1000)
@@ -492,6 +523,17 @@ class QAOpsMixin(AgentAnswerOpsMixin, KnowledgeOpsCore):
             agent_resource_usage=prepared.get("agent_resource_usage"),
             citation_checks=not smalltalk,
             used_model_override=False if exact_answer is not None else None,
+            # 闲聊 / 制度直答是调用点就知道的类型；其余按事实分类（2C.6 / #35）
+            answer_type=(
+                ANSWER_TYPE_SMALLTALK
+                if smalltalk
+                else ANSWER_TYPE_ANSWER
+                if exact_answer is not None
+                else None
+            ),
+            reason_override=(
+                "能力说明使用确定性话术，不调用模型" if smalltalk else None
+            ),
         )
         yield "done", {
             "message_id": result["message_id"],

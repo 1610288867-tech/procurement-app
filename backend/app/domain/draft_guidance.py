@@ -64,9 +64,38 @@ def is_create_intent(question: str) -> bool:
     return not any(marker in normalized for marker in _GUIDANCE_QUESTION_MARKERS)
 
 
-def is_cancel_intent(question: str) -> bool:
+_CANCEL_QUESTION_MARKERS = (
+    "是什么意思", "什么意思", "是什么", "怎么", "怎样", "如何", "什么", "哪些", "吗", "么",
+)
+#: "取消"的**对象必须是本系统的事**（申请/草稿/建单/采购单）：
+#: "我想取消会议"是别人的日程，跟建单引导无关（2C.2 / #31，2026-12-22 实测复现）。
+_CANCEL_OBJECT_CUES = ("申请", "草稿", "建单", "采购", "订单", "单号", "单")
+#: 正卡在建单引导里、只回了光秃秃一个词 = 明确退出表单。
+_BARE_CANCEL_CUES = ("取消", "放弃", "不建了", "算了")
+
+
+def is_cancel_intent(question: str, *, has_pending_form: bool = False) -> bool:
+    """这句话是**退出建单引导**的意思吗。
+
+    三层判据（2C.2 / #31，2026-12-22）：
+
+        1. 问定义（"取消订单是什么意思"）是问制度，不是要执行取消；
+        2. "不建了 / 放弃"本身只指向建单这一件事，直接算取消；
+        3. "取消"必须取消的是**本系统对象**（申请/草稿/建单/采购单）；
+           会议、酒店、机票不归这里管 —— 之前裸子串匹配把它们全判成
+           取消建单（实测"我想取消会议"把进行中的引导清掉了）。
+           例外：正卡在表单里、只回了"取消"一个词，就是退出表单。
+    """
     normalized = question.strip().lower()
-    return any(cue in normalized for cue in _CANCEL_CUES)
+    if not any(cue in normalized for cue in _CANCEL_CUES):
+        return False
+    if any(marker in normalized for marker in _CANCEL_QUESTION_MARKERS):
+        return False
+    if any(cue in normalized for cue in ("不建了", "放弃")):
+        return True
+    if any(obj in normalized for obj in _CANCEL_OBJECT_CUES):
+        return True
+    return has_pending_form and normalized in _BARE_CANCEL_CUES
 
 
 def requests_confirmation_bypass(question: str) -> bool:
