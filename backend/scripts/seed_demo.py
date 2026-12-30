@@ -33,19 +33,29 @@ import httpx
 from sqlalchemy import delete, or_, select
 
 from app.database import SessionFactory
+from app.infrastructure.records.approval import ApprovalTaskRecord
 from app.infrastructure.records.audit import AuditLogRecord
-from app.infrastructure.records.auth import UserRecord, UserRoleRecord
+from app.infrastructure.records.auth import UserRecord
 from app.infrastructure.records.catalog import (
     BudgetRecord,
+    BudgetTransactionRecord,
     DepartmentRecord,
     PurchaseCategoryRecord,
     SupplierRecord,
 )
+from app.infrastructure.records.fulfillment import PurchaseOrderRecord
+from app.infrastructure.records.invoice import InvoiceRecord
 from app.infrastructure.records.purchase import (
-    IdempotencyRecord,
     PurchaseRequestRecord,
+    RequestEventRecord,
 )
+from app.infrastructure.records.sourcing import QuotationRecord
 from app.main import app
+from scripts.cleanup_shared import (
+    delete_request_rows,
+    delete_request_scoped_rows,
+    delete_user_scoped_rows,
+)
 from scripts.seed import DEMO_PASSWORD, seed
 
 for _stream in (sys.stdout, sys.stderr):
@@ -529,7 +539,14 @@ async def _scenario(
 
 
 async def purge_demo() -> None:
-    """只删 DEMO- 前缀的数据。顺序按外键依赖从叶子到根。"""
+    """只删 DEMO- 前缀的数据。顺序按外键依赖从叶子到根。
+
+    申请从属行与账号引用行（Outbox / 投递 / Agent 任务 / 聊天等）走
+    `scripts/cleanup_shared.py` 的共享顺序 —— 演示数据走真实 HTTP，
+    会像真实用户一样长出通知（`event_outbox.owner_id` 对 users 是
+    RESTRICT）；不删它们，走完付款流程的演示单在删账号那一步必炸
+    （2026-12-22 审查 P1-8）。
+    """
     async with SessionFactory() as session:
         demo_users = list(
             (
@@ -577,62 +594,168 @@ async def purge_demo() -> None:
                 (await session.scalars(select(BudgetRecord).where(or_(*filters)))).all()
             )
         request_ids = [row.id for row in demo_requests]
-        target_ids = [str(row.id) for row in demo_requests]
-        target_ids += [str(row.id) for row in demo_suppliers]
-        target_ids += [str(row) for row in demo_users]
-        target_ids += [str(row.id) for row in demo_budgets]
-        if demo_department is not None:
-            target_ids.append(str(demo_department.id))
-        if demo_category is not None:
-            target_ids.append(str(demo_category.id))
+        budget_ids = [row.id for row in demo_budgets]
+        supplier_ids = [row.id for row in demo_suppliers]
 
+        # ① 申请及其从属（通知按 thread_id 一并清），再删申请主行
         if request_ids:
-            for request_id in request_ids:
-                await session.execute(
-                    delete(IdempotencyRecord).where(
-                        IdempotencyRecord.scope.like(f"%{request_id}%")
+            await delete_request_scoped_rows(session, request_ids=request_ids)
+            await delete_request_rows(session, request_ids=request_ids)
+
+        # ② 账号：只删**没有被幸存数据引用**的 demo 用户。
+        # 演示账号可能在手工/验收流程里当过审批人、报价登记人（历史实测就有）——
+        # 幸存的申请行以 RESTRICT 指着他们，硬删会撞外键。跳过并报告是
+        # "不误删非 DEMO 数据"的正确形状：那几张账号还是别人的流程证据。
+        deletable_users = [
+            user_id
+            for user_id in demo_users
+            if not await _user_still_referenced(session, user_id)
+        ]
+        skipped_users = len(demo_users) - len(deletable_users)
+        if deletable_users:
+            await delete_user_scoped_rows(session, user_ids=deletable_users)
+        if skipped_users:
+            print(
+                f"  保留 {skipped_users} 个 demo 账号：仍被幸存申请"
+                "（审批决定/指派、事件、报价登记人）引用，不属于 DEMO 数据的删得掉部分。"
+            )
+
+        # ③ 演示主数据（预算/品类/部门/供应商）：还**被非 DEMO 申请引用**时整体保留。
+        # 预算流水（budget_id RESTRICT）、申请的部门/品类外键、报价/订单/发票的
+        # 供应商外键都会挡删除 —— 硬删就是外键炸；跳过则 purge 永远可重跑、可幂等。
+        blocked: list[str] = []
+        if demo_department is not None:
+            outside = (
+                await session.scalars(
+                    select(PurchaseRequestRecord.id).where(
+                        PurchaseRequestRecord.department_id == demo_department.id,
+                        PurchaseRequestRecord.title.notlike("DEMO-%"),
                     )
                 )
-            await session.execute(
-                delete(PurchaseRequestRecord).where(PurchaseRequestRecord.id.in_(request_ids))
-            )
-        if demo_users:
-            await session.execute(
-                delete(IdempotencyRecord).where(IdempotencyRecord.actor_id.in_(demo_users))
-            )
-        if demo_department is not None or demo_category is not None:
-            filters = []
-            if demo_department is not None:
-                filters.append(BudgetRecord.department_id == demo_department.id)
-            if demo_category is not None:
-                filters.append(BudgetRecord.category_id == demo_category.id)
-            await session.execute(delete(BudgetRecord).where(or_(*filters)))
-        if demo_users:
-            await session.execute(
-                delete(UserRoleRecord).where(UserRoleRecord.user_id.in_(demo_users))
-            )
-            await session.execute(delete(UserRecord).where(UserRecord.id.in_(demo_users)))
+            ).all()
+            if outside:
+                blocked.append(f"部门仍被 {len(outside)} 张非 DEMO 申请引用")
         if demo_category is not None:
-            await session.execute(
-                delete(PurchaseCategoryRecord).where(
-                    PurchaseCategoryRecord.id == demo_category.id
+            outside = (
+                await session.scalars(
+                    select(PurchaseRequestRecord.id).where(
+                        PurchaseRequestRecord.category_id == demo_category.id,
+                        PurchaseRequestRecord.title.notlike("DEMO-%"),
+                    )
                 )
-            )
-        if demo_department is not None:
-            await session.execute(
-                delete(DepartmentRecord).where(DepartmentRecord.id == demo_department.id)
-            )
-        if demo_suppliers:
-            await session.execute(
-                delete(SupplierRecord).where(
-                    SupplierRecord.id.in_([row.id for row in demo_suppliers])
+            ).all()
+            if outside:
+                blocked.append(f"品类仍被 {len(outside)} 张非 DEMO 申请引用")
+        if budget_ids:
+            tx = (
+                await session.scalars(
+                    select(BudgetTransactionRecord.id).where(
+                        BudgetTransactionRecord.budget_id.in_(budget_ids)
+                    )
                 )
-            )
+            ).all()
+            if tx:
+                blocked.append(f"演示预算仍有 {len(tx)} 条流水（来自非 DEMO 申请）")
+        if supplier_ids:
+            quoted = (
+                await session.scalars(
+                    select(QuotationRecord.id).where(
+                        QuotationRecord.supplier_id.in_(supplier_ids)
+                    )
+                )
+            ).all()
+            ordered = (
+                await session.scalars(
+                    select(PurchaseOrderRecord.id).where(
+                        PurchaseOrderRecord.supplier_id.in_(supplier_ids)
+                    )
+                )
+            ).all()
+            invoiced = (
+                await session.scalars(
+                    select(InvoiceRecord.id).where(
+                        InvoiceRecord.supplier_id.in_(supplier_ids)
+                    )
+                )
+            ).all()
+            if quoted or ordered or invoiced:
+                blocked.append(
+                    "演示供应商仍被幸存报价/订单/发票引用"
+                    f"（{len(quoted)}/{len(ordered)}/{len(invoiced)}）"
+                )
+        if blocked:
+            print("  保留演示主数据（预算/品类/部门/供应商）：" + "；".join(blocked))
+            target_ids = [str(row.id) for row in demo_requests]
+            target_ids += [str(row) for row in deletable_users]
+        else:
+            # ④ 预算（流水已随申请 CASCADE 清掉）→ 品类 → 部门 → 供应商
+            if demo_department is not None or demo_category is not None:
+                filters = []
+                if demo_department is not None:
+                    filters.append(BudgetRecord.department_id == demo_department.id)
+                if demo_category is not None:
+                    filters.append(BudgetRecord.category_id == demo_category.id)
+                await session.execute(delete(BudgetRecord).where(or_(*filters)))
+            if demo_category is not None:
+                await session.execute(
+                    delete(PurchaseCategoryRecord).where(
+                        PurchaseCategoryRecord.id == demo_category.id
+                    )
+                )
+            if demo_department is not None:
+                await session.execute(
+                    delete(DepartmentRecord).where(
+                        DepartmentRecord.id == demo_department.id
+                    )
+                )
+            if supplier_ids:
+                await session.execute(
+                    delete(SupplierRecord).where(SupplierRecord.id.in_(supplier_ids))
+                )
+            target_ids = [str(row.id) for row in demo_requests]
+            target_ids += [str(row) for row in deletable_users]
+            target_ids += [str(row.id) for row in demo_suppliers]
+            target_ids += [str(row.id) for row in demo_budgets]
+            if demo_department is not None:
+                target_ids.append(str(demo_department.id))
+            if demo_category is not None:
+                target_ids.append(str(demo_category.id))
         if target_ids:
             await session.execute(
                 delete(AuditLogRecord).where(AuditLogRecord.target_id.in_(target_ids))
             )
         await session.commit()
+
+
+async def _user_still_referenced(session: Any, user_id: uuid.UUID) -> bool:
+    """demo 用户是否还被**幸存**的申请流程数据引用（RESTRICT 外键指向它）。"""
+    decided = await session.scalar(
+        select(ApprovalTaskRecord.id).where(
+            ApprovalTaskRecord.decided_by == user_id
+        ).limit(1)
+    )
+    if decided is not None:
+        return True
+    assigned = await session.scalar(
+        select(ApprovalTaskRecord.id).where(
+            ApprovalTaskRecord.assignee_id == user_id
+        ).limit(1)
+    )
+    if assigned is not None:
+        return True
+    acted = await session.scalar(
+        select(RequestEventRecord.id).where(
+            RequestEventRecord.actor_id == user_id
+        ).limit(1)
+    )
+    if acted is not None:
+        return True
+    quoted = await session.scalar(
+        select(QuotationRecord.id).where(
+            QuotationRecord.created_by == user_id
+        ).limit(1)
+    )
+    return quoted is not None
 
 
 async def _counts() -> dict[str, int]:

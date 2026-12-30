@@ -137,8 +137,8 @@ async def answer(snapshot: AgentTaskSnapshot) -> dict[str, object]:
         return body
 
 
-async def main() -> int:
-    runner = AgentTaskRunner(
+async def main(*, runner: AgentTaskRunner | None = None) -> int:
+    runner = runner or AgentTaskRunner(
         session_factory=SessionFactory,
         handler=answer,
         worker_id=WORKER_ID,
@@ -150,9 +150,22 @@ async def main() -> int:
     await _patrol()
     last_patrol = time.monotonic()
     while True:
-        claimed = await runner.run_once()
+        # 单轮异常不能把进程带死（2026-12-22 审查 1.6）：进程一退，
+        # 巡检就消失，卡死任务没人判死。记录 + 退避后继续；取消信号照常上抛。
+        try:
+            claimed = await runner.run_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 兜底续命，不让 Worker 全停
+            print(
+                f"{WORKER_ID} 执行轮异常（退避 {_LOOP_ERROR_BACKOFF_SECONDS:.0f}s 后重试）："
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+            await asyncio.sleep(_LOOP_ERROR_BACKOFF_SECONDS)
+            claimed = False
         if not claimed:
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(_IDLE_SLEEP_SECONDS)
         if time.monotonic() - last_patrol >= PATROL_INTERVAL_SECONDS:
             await _patrol()
             last_patrol = time.monotonic()
@@ -160,6 +173,13 @@ async def main() -> int:
 
 #: 巡检周期（秒）。写死不给开关：它决定"发现卡死有多快"，不是部署差异。
 PATROL_INTERVAL_SECONDS = 60.0
+
+#: 空轮询间隔（秒）。
+_IDLE_SLEEP_SECONDS = 1.0
+
+#: 单轮异常后的退避（秒）。写死不给开关：连续异常时 5 秒一轮的失败日志
+#: 足够诊断，又不会把数据库按在地上摩擦。
+_LOOP_ERROR_BACKOFF_SECONDS = 5.0
 
 
 async def _patrol() -> None:
@@ -171,9 +191,11 @@ async def _patrol() -> None:
             patrol = PatrolCoordinator(uow=session)
             swept = await patrol.fail_stuck_agent_tasks()
             reminded = await patrol.remind_overdue_approvals()
-        if swept or reminded:
+            purged = await patrol.purge_idempotency_completed()
+        if swept or reminded or purged:
             print(
-                f"{WORKER_ID} 巡检：判死 {swept} 个卡死任务，补发 {reminded} 条滞留提醒。",
+                f"{WORKER_ID} 巡检：判死 {swept} 个卡死任务，补发 {reminded} 条滞留提醒，"
+                f"清理 {purged} 条过期幂等记录。",
                 flush=True,
             )
     except Exception as exc:  # noqa: BLE001 - 巡检失败只记日志，不影响取任务

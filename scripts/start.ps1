@@ -229,7 +229,28 @@ if ($startApi) {
         Write-Host "Agent 任务 Worker 已在运行，跳过"
     } else {
         Start-InNewWindow -Script 'run-worker.ps1'
-        Write-Host "Agent 任务 Worker 已在新窗口启动（队列 + 巡检）"
+        # 2026-12-22 审查 1.4：不能只打印"已启动"—— 新窗口可能因为路径或
+        # 依赖问题闪退，而它的输出只在那个窗口里，闪退后什么证据都不剩。
+        # 轮询确认进程真的起来并且**站稳**（先见到、隔 1 秒还在，才算活）；
+        # 起不来就如实报失败，不再假报成功。
+        $workerOk = $false
+        $deadline = (Get-Date).AddSeconds(15)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+            $workerRunning = Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+                Where-Object { $_.CommandLine -like '*agent_task_worker.py*' }
+            if (-not $workerRunning) { continue }
+            Start-Sleep -Seconds 1
+            $workerRunning = Get-CimInstance Win32_Process -Filter "Name like 'python%'" |
+                Where-Object { $_.CommandLine -like '*agent_task_worker.py*' }
+            if ($workerRunning) { $workerOk = $true; break }
+        }
+        if ($workerOk) {
+            Write-Host "Agent 任务 Worker 已在新窗口启动（队列 + 巡检）"
+        } else {
+            Write-Error "Agent 任务 Worker 启动失败：15 秒内没看到稳定的 agent_task_worker.py 进程。手动验证：在仓库根跑 pwsh -File scripts\run-worker.ps1，报错会直接显示。"
+            exit 1
+        }
     }
 }
 

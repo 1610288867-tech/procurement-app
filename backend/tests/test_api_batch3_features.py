@@ -425,6 +425,49 @@ async def test_copy_rejects_active_status_and_other_owner(world: World) -> None:
     assert finance.status_code == 403, finance.text
 
 
+async def test_copy_of_empty_draft_is_422_not_500(world: World) -> None:
+    """零明细的丢弃草稿 → **422**，不复制出空单（口径 D6，2026-12-22）。
+
+    修复前：`parse_lines([])` 抛未注册的 `PurchaseError` → 500。
+    复制的意义是"重建需求"，需求为空就该走"新建"。
+    """
+    draft = await world.requester.post(
+        "/api/v1/requests",
+        json={"category_id": world.category["id"], "title": "还没填明细的草稿"},
+    )
+    assert draft.status_code == 201, draft.text
+    body = draft.json()
+    world.requests.append(uuid.UUID(body["id"]))
+
+    discarded = await world.requester.post(
+        f"/api/v1/requests/{body['id']}/discard",
+        json={"version": body["version"]},
+    )
+    assert discarded.status_code == 200, discarded.text
+
+    copied = await world.requester.post(f"/api/v1/requests/{body['id']}/copy")
+    assert copied.status_code == 422, copied.text
+    assert copied.json()["error"]["code"] == "COPY_SOURCE_EMPTY_ITEMS"
+
+
+async def test_copy_truncates_title_to_column_limit(world: World) -> None:
+    """200 字标题复制 → **201**，总长按字符截到 200（不再 503 溢出）。"""
+    long_title = "长" * 200
+    draft = await _draft_with_items(world, title=long_title)
+    discarded = await world.requester.post(
+        f"/api/v1/requests/{draft['id']}/discard",
+        json={"version": draft["version"]},
+    )
+    assert discarded.status_code == 200, discarded.text
+
+    copied = await world.requester.post(f"/api/v1/requests/{draft['id']}/copy")
+    assert copied.status_code == 201, copied.text
+    body = copied.json()
+    world.requests.append(uuid.UUID(body["id"]))
+    assert len(body["title"]) == 200, "标题列是 String(200)，总长必须不超"
+    assert body["title"].endswith("（副本）"), "截的是源标题，后缀必须完整"
+
+
 # ================================================================ 2. 草稿合并接口
 
 
@@ -556,6 +599,40 @@ async def test_correct_quotation_supersedes_and_keeps_history(world: World) -> N
         ).json()["events"]
     ]
     assert "QUOTATION_CORRECTED" not in requester_events
+
+
+async def test_corrected_quotation_counts_as_one_supplier(world: World) -> None:
+    """家数不算 SUPERSEDED 历史行（2B.4 / #28，2026-12-22）。
+
+    更正后同一家挂两行：跟踪页的「X 家报价」与证据包的 `quotation_count`
+    都必须说 **1 家**，而不是把同一家数成两家；证据包的报价明细仍保留
+    两行（历史行是"当时报过多少"的证据，只影响计数、不删行）。
+    """
+    request = await _drive_to_sourcing(world)
+    supplier = await world.add_supplier("被更正家数")
+    quoted = await _quote(world, request["id"], supplier["id"], 40_000)
+    corrected = await world.procurement.post(
+        f"/api/v1/requests/{request['id']}/quotations/{quoted['id']}/correct",
+        json={"amount_fen": 36_000},
+    )
+    assert corrected.status_code == 201, corrected.text
+
+    tracking = (
+        await world.procurement.get(f"/api/v1/requests/{request['id']}/tracking")
+    ).json()
+    sourcing_stage = next(s for s in tracking["stages"] if s["key"] == "sourcing")
+    assert "1 家报价" in sourcing_stage["detail"], sourcing_stage["detail"]
+
+    evidence = (
+        await world.procurement.get(f"/api/v1/requests/{request['id']}/control-evidence")
+    ).json()
+    sourcing = evidence["record"]["sourcing"]["data"]
+    assert sourcing["quotation_count"] == 1, sourcing["quotation_count"]
+    assert len(sourcing["quotations"]) == 2, "明细仍保留 SUPERSEDED 历史行"
+    assert {row["status"] for row in sourcing["quotations"]} == {
+        "SUBMITTED",
+        "SUPERSEDED",
+    }
 
 
 async def test_correct_quotation_guards(world: World) -> None:

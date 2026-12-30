@@ -188,7 +188,13 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         if record is None:
             raise NotFoundError(f"采购申请不存在：{request_id}")
         items = await self._requests.list_items(request_id)
-        timeline = self._timeline_for(roles, await self._events.list_for_request(request_id))
+        timeline = self._timeline_for(
+            roles,
+            await self._events.list_for_request(request_id),
+            quotation_attachment_ids=await self._requester_quotation_ids(
+                roles, request_id
+            ),
+        )
         return record, items, timeline
 
     async def get_request_detail_by_code(
@@ -214,18 +220,35 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         if record is None:
             raise NotFoundError(f"采购申请不存在，或你没有权限查看：{code}")
         items = await self._requests.list_items(record.id)
-        timeline = self._timeline_for(roles, await self._events.list_for_request(record.id))
+        timeline = self._timeline_for(
+            roles,
+            await self._events.list_for_request(record.id),
+            quotation_attachment_ids=await self._requester_quotation_ids(
+                roles, record.id
+            ),
+        )
         return record, items, timeline
+
+    async def _requester_quotation_ids(
+        self, roles: Sequence[str], request_id: uuid.UUID
+    ) -> list[Any]:
+        """非商业角色才需要报价附件判据数据（商业角色原样，不多查一次）。"""
+        if sees_commercial_details(roles):
+            return []
+        return await self.quotation_attachment_ids(request_id)
 
     @staticmethod
     def _timeline_for(
-        roles: Sequence[str], timeline: Sequence[RequestEventView]
+        roles: Sequence[str],
+        timeline: Sequence[RequestEventView],
+        quotation_attachment_ids: Sequence[Any] = (),
     ) -> Sequence[RequestEventView]:
         """按**申请人的信息口径**过滤时间线（口径①，同源唯一实现）。
 
         商业角色（采购/财务/GM/管理员）原样返回；其余角色走
         `events.requester_visible_event`：各家报价整条剔除、定标事件裁掉
-        理由与各家报价。申请详情、独立 timeline 端点与 Agent 工具
+        理由与各家报价，报价附件的 `ATTACHMENT_*` 事件整条剔除。
+        申请详情、独立 timeline 端点与 Agent 工具
         （`get_purchase_request*`）都经 `get_request_detail*` 走到这里 ——
         一处收口，旁路不存在。
         """
@@ -234,7 +257,9 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         filtered: list[RequestEventView] = []
         for event in timeline:
             keep, payload = requester_visible_event(
-                event.event_type, dict(event.payload or {})
+                event.event_type,
+                dict(event.payload or {}),
+                quotation_attachment_ids=quotation_attachment_ids,
             )
             if not keep:
                 continue
@@ -483,6 +508,25 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         }
     )
 
+    #: 标题列上限（`purchase_requests.title` 是 `String(200)`）。
+    #: 复制要追加 `（副本）`，源标题必须给后缀留位置。
+    TITLE_MAX_LENGTH = 200
+    COPY_TITLE_SUFFIX = "（副本）"
+
+    @classmethod
+    def _copy_title(cls, source_title: str) -> str:
+        """复制标题 = 源标题 + `（副本）`，总长按**字符**截到 200 以内。
+
+        不截的话 200 字源标题一复制就溢出列宽，报出来的是 503
+        "数据库不可用" —— 把容量超限伪装成基础设施故障。
+        Python 字符串按 Unicode 码点切片，全角字符不会数错。
+        """
+        keep = cls.TITLE_MAX_LENGTH - len(cls.COPY_TITLE_SUFFIX)
+        base = (source_title or "").strip()
+        if len(base) > keep:
+            base = base[:keep]
+        return f"{base}{cls.COPY_TITLE_SUFFIX}"
+
     async def copy_as_draft(
         self,
         *,
@@ -513,12 +557,38 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
                 "只有已撤回/已驳回/已丢弃/已终止的申请可以复制为新草稿"
             )
         source_items = await self._requests.list_items(request_id)
+        # 空明细（丢弃草稿可能没填明细）→ **422** 明确拒绝，不复制出一张空单
+        #（口径 D6，2026-12-22 拍板）。原来会走 `parse_lines([])` 抛
+        # 未注册的 PurchaseError → 500；空草稿该走"新建"而不是"复制"。
+        if not source_items:
+            raise BusinessError(
+                "来源申请没有任何明细，无法复制为新草稿；请直接新建申请",
+                status_code=422,
+                code="COPY_SOURCE_EMPTY_ITEMS",
+            )
+        try:
+            lines = parse_lines(
+                [
+                    {
+                        "name": item.name,
+                        "spec": item.spec,
+                        "quantity": item.quantity,
+                        "unit": item.unit,
+                        "unit_price_fen": item.unit_price,
+                    }
+                    for item in source_items
+                ]
+            )
+        except PurchaseError as exc:
+            # 历史数据的明细不满足现行校验时给出 422，而不是把
+            # PurchaseError 漏成 500（与提交/改明细的错误映射同一条约定）。
+            raise BusinessError(str(exc), status_code=422, code="INVALID_REQUEST") from exc
 
         draft = await self.create_draft(
             actor_id=actor_id,
             department_id=department_id,
             category_id=source.category_id,
-            title=f"{source.title}（副本）",
+            title=self._copy_title(source.title),
             reason=source.reason,
             urgency=source.urgency,
             form_data=dict(source.form_data or {}),
@@ -530,18 +600,7 @@ class PurchaseRequestOpsMixin(PurchaseOpsCore):
         replaced = await self._requests.replace_items(
             request_id=draft.id,
             expected_version=draft.version,
-            lines=parse_lines(
-                [
-                    {
-                        "name": item.name,
-                        "spec": item.spec,
-                        "quantity": item.quantity,
-                        "unit": item.unit,
-                        "unit_price_fen": item.unit_price,
-                    }
-                    for item in source_items
-                ]
-            ),
+            lines=lines,
         )
         if not replaced:  # pragma: no cover - 刚建的草稿必然可写
             raise ConflictError("复制明细失败，请重试")

@@ -522,12 +522,158 @@ async def test_application_can_shutdown_shared_runtime() -> None:
     runtime = shared_llamacpp_runtime(settings)
     process = FakeProcess(RuntimeSpec(key="probe", command=("fake",)))
     monitor = asyncio.create_task(runtime._monitor("probe", process))
-    runtime._states["probe"] = (process, monitor)
+    runtime._states["probe"] = (process, monitor, True)
 
     await shutdown_llamacpp_runtime()
 
     assert process.terminated
     assert process.waited
+
+
+# ============================ 复用探测（审查 1.5，2026-12-22） ============================
+
+
+async def test_ensure_started_adopts_verified_runtime_without_spawning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """端口上已有 /health 200 且模型身份对得上的服务 → 复用，不再 spawn。
+
+    API 与 Worker 是两个进程、共用 8081/8082：后起的一方必须复用先起的，
+    否则 spawn 撞端口以"提前退出"收场，看起来像功能坏了。
+    """
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        return httpx.Response(
+            200, json={"data": [{"id": "Qwen3-4B-Instruct-2507-Q4_K_M"}]}
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.shared_http_client", lambda: client
+    )
+
+    spawned: list[FakeProcess] = []
+
+    async def factory(spec: RuntimeSpec) -> FakeProcess:
+        spawned.append(FakeProcess(spec))
+        return spawned[-1]
+
+    runtime = LlamaCppRuntime(process_factory=factory)
+    spec = RuntimeSpec(
+        key="llamacpp-chat",
+        command=("llama-server",),
+        port=8081,
+        identity_hints=("qwen3-4b-instruct-2507-q4km", "Qwen3-4B-Instruct-2507-Q4_K_M"),
+    )
+    handle = await runtime.ensure_started(spec)
+    assert spawned == [], "身份确认的复用不得再 spawn 第二个进程"
+    from app.infrastructure.llamacpp_runtime import _AdoptedRuntime
+
+    assert isinstance(handle, _AdoptedRuntime)
+
+    # shutdown 只停监视任务，绝不 terminate 复用的服务
+    #（_AdoptedRuntime.terminate 被设计成一调用就断言失败 —— 没抛就是没调）
+    await runtime.shutdown()
+    await client.aclose()
+
+
+async def test_ensure_started_refuses_occupant_with_wrong_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """端口上的服务模型身份对不上 → 不复用；spawn 撞端口提前退出并如实报错。"""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        return httpx.Response(200, json={"data": [{"id": "some-other-model"}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.shared_http_client", lambda: client
+    )
+
+    class PortBlockedProcess:
+        """模拟 spawn 后因端口被占立即退出的 llama-server。"""
+
+        def __init__(self) -> None:
+            self.returncode = 1
+            self.terminated = False
+
+        def terminate(self) -> None:
+            self.terminated = True
+
+        def kill(self) -> None:
+            self.terminated = True
+
+        async def wait(self) -> int:
+            return 1
+
+    created: list[PortBlockedProcess] = []
+
+    async def factory(spec: RuntimeSpec) -> PortBlockedProcess:
+        process = PortBlockedProcess()
+        created.append(process)
+        return process
+
+    runtime = LlamaCppRuntime(process_factory=factory)
+    spec = RuntimeSpec(
+        key="llamacpp-chat",
+        command=("llama-server",),
+        port=8081,
+        identity_hints=("qwen3-4b-instruct-2507-q4km",),
+    )
+    from app.infrastructure.llamacpp_runtime import ModelManifestError
+
+    with pytest.raises(ModelManifestError, match="提前退出"):
+        await runtime.ensure_started(spec)
+    assert created and created[0].terminated, "探测失败必须收掉自己拉起的子进程"
+    await client.aclose()
+
+
+async def test_shutdown_leaves_adopted_runtime_alone() -> None:
+    """shutdown 对复用句柄只取消监视：不 terminate、不 kill 真进程。"""
+    spawned: list[FakeProcess] = []
+
+    async def factory(spec: RuntimeSpec) -> FakeProcess:
+        process = FakeProcess(spec)
+        spawned.append(process)
+        return process
+
+    runtime = LlamaCppRuntime(process_factory=factory)
+
+    async def instant_probe(process: FakeProcess, spec: RuntimeSpec) -> None:
+        return None
+
+    runtime._readiness_probe = instant_probe
+    owned = await runtime.ensure_started(RuntimeSpec(key="owned", command=("x",)))
+    adopted_handle = _AdoptedRuntimeGuard()
+    monitor = asyncio.create_task(runtime._monitor("adopted", adopted_handle))
+    runtime._states["adopted"] = (adopted_handle, monitor, False)
+
+    await runtime.shutdown()
+
+    assert owned.terminated, "自有进程照常回收"
+    assert adopted_handle.termination_attempts == 0, "复用的服务不许碰"
+
+
+class _AdoptedRuntimeGuard:
+    """记录 terminate/kill 调用的假复用句柄。"""
+
+    def __init__(self) -> None:
+        self.termination_attempts = 0
+        self._stopped = asyncio.Event()
+
+    returncode: int | None = None
+
+    def terminate(self) -> None:
+        self.termination_attempts += 1
+
+    def kill(self) -> None:
+        self.termination_attempts += 1
+
+    async def wait(self) -> int:
+        await self._stopped.wait()
+        return 0
 
 
 async def test_knowledge_factories_select_llamacpp_without_fallback(
@@ -604,3 +750,54 @@ async def test_policy_factory_selects_llamacpp_without_remote_resilience(
     assert isinstance(model_port, SettingsLlamaCppChat)
     assert not isinstance(model_port, ResilientChatModel)
     await shutdown_llamacpp_runtime()
+
+
+async def test_acquire_timeout_raises_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """等待推理名额超时要给**明确的**错（2C.8 / #37，2026-12-22）。
+
+    之前无限等：名额被占住时调用方永远挂起，HTTP 请求与任务 Worker
+    一起卡死，谁也说不清是"还在跑"还是"死锁了"。
+    """
+    async def factory(spec: RuntimeSpec) -> FakeProcess:
+        return FakeProcess(spec)
+
+    async def probe(process: FakeProcess, spec: RuntimeSpec) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.infrastructure.llamacpp_runtime.ACQUIRE_TIMEOUT_SECONDS", 0.05
+    )
+    runtime = LlamaCppRuntime(
+        process_factory=factory, readiness_probe=probe, max_concurrency=1
+    )
+    spec = RuntimeSpec(key="chat", command=("llama-server", "--port", "0"))
+    async with runtime.acquire(spec):
+        # 名额被占：第二个等待者在超时窗口内拿不到 → 明确报错而不是无限等
+        with pytest.raises(RuntimeError, match="等待模型推理空闲超时"):
+            async with runtime.acquire(spec):
+                pass  # pragma: no cover - 不可达
+    await runtime.shutdown()
+
+
+async def test_specs_have_independent_semaphores() -> None:
+    """聊天与向量**各排各的队**（2C.8 / #37）：慢聊天不再顶住 embedding。"""
+    async def factory(spec: RuntimeSpec) -> FakeProcess:
+        return FakeProcess(spec)
+
+    async def probe(process: FakeProcess, spec: RuntimeSpec) -> None:
+        return None
+
+    runtime = LlamaCppRuntime(
+        process_factory=factory, readiness_probe=probe, max_concurrency=1
+    )
+    chat = RuntimeSpec(key="chat", command=("llama-server", "--port", "0"))
+    embed = RuntimeSpec(key="embedding", command=("llama-server", "--port", "0"))
+    async with runtime.acquire(chat):
+        # 聊天名额占满，向量名额**不受影响**（拆分前共享一个名额会互相阻塞）
+        embed_entered = False
+        async with asyncio.timeout(0.5):
+            async with runtime.acquire(embed):
+                embed_entered = True
+        assert embed_entered is True
+    assert set(runtime._semaphores) == {"chat", "embedding"}
+    await runtime.shutdown()

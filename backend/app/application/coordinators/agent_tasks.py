@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib
+import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -21,11 +21,14 @@ from app.domain.agent_task import (
     TASK_RUNNING,
     TASK_SUCCEEDED,
 )
+from app.domain.model_resilience import model_failure_reason
 from app.errors import ConflictError, NotFoundError
 from app.infrastructure.records.agent_task import AgentTaskRecord
 from app.infrastructure.repositories.agent_task_repo import AgentTaskRepository
 
 TaskHandler = Callable[["AgentTaskSnapshot"], Awaitable[dict[str, Any]]]
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -329,19 +332,29 @@ class AgentTaskRunner:
             nonlocal version
             while True:
                 await asyncio.sleep(self._heartbeat_seconds)
-                async with self._factory() as session:
-                    repo = AgentTaskRepository(session)
-                    saved = await repo.heartbeat(
-                        task_id=task_id,
-                        expected_version=version,
-                        worker_id=self._worker_id,
-                    )
-                    if saved:
-                        version += 1
-                        await session.commit()
-                    else:
-                        await session.rollback()
-                        return
+                try:
+                    async with self._factory() as session:
+                        repo = AgentTaskRepository(session)
+                        saved = await repo.heartbeat(
+                            task_id=task_id,
+                            expected_version=version,
+                            worker_id=self._worker_id,
+                        )
+                        if saved:
+                            version += 1
+                            await session.commit()
+                        else:
+                            await session.rollback()
+                            return
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    # 单次心跳失败不掀翻执行（2026-12-22 审查 1.6）：数据库抖动
+                    # 时停止续约即可 —— 租约到期后 finish() 的版本栅栏会兜底
+                    # 判胜负。异常要是从这里抛出去，收尾的 `await beat` 会把它
+                    # 再抛一遍，成功的结果也会被盖成失败。
+                    _LOGGER.warning("任务 %s 心跳失败，停止续约：%s", task_id, exc)
+                    return
 
         beat = asyncio.create_task(heartbeat())
         try:
@@ -372,13 +385,25 @@ class AgentTaskRunner:
         except Exception as exc:  # noqa: BLE001 - Worker 显式归类后继续退出
             final_status = TASK_FAILED
             value = None
-            failure_reason: str | None = str(exc)[:500]
+            # 固定话术落库（2C.5 / #34）：`failure_reason` 会进任务列表与前端展示，
+            # 异常原文可能带内部路径/上游地址；原文只进日志供排障。
+            _LOGGER.warning("任务 %s 执行失败：%s", task_id, exc, exc_info=exc)
+            failure_reason: str | None = (
+                f"任务执行失败：{model_failure_reason(exc)}"
+            )
         else:
             failure_reason = None
         finally:
             beat.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await beat
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                # 心跳任务自身的异常不得盖过执行结果（2026-12-22 审查 1.6）：
+                # 正常路径 beat 已被 cancel；它带病退出说明数据库在抖，
+                # 这里只记日志，收尾照常走 finish() 的条件更新兜底。
+                _LOGGER.warning("任务 %s 心跳任务退出：%s", task_id, exc)
 
         async with self._factory() as session:
             repo = AgentTaskRepository(session)

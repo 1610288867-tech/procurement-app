@@ -707,10 +707,10 @@ async def test_same_key_different_payload_returns_409(
     first = await _submit(client, draft["id"], ready["version"], key)
     assert first.status_code == 200
 
-    # 同一个 key，但版本不同 = 不同载荷
+    # 同一个 key，但版本不同 = 不同载荷；专用错误码用于前端区分冲突与换键
     again = await _submit(client, draft["id"], ready["version"] + 1, key)
     assert again.status_code == 409
-    assert again.json()["error"]["code"] == "CONFLICT"
+    assert again.json()["error"]["code"] == "IDEMPOTENCY_KEY_MISMATCH"
 
 
 async def test_concurrent_same_key_submits_once(world: dict, fixture: Fixture) -> None:

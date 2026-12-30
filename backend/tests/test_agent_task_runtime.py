@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 from collections.abc import AsyncIterator
 
@@ -213,7 +214,98 @@ async def test_runner_reports_failure_without_requeue(
     async with SessionFactory() as session:
         stored = await session.get(AgentTaskRecord, task_id)
     assert stored is not None and stored.status == "FAILED"
-    assert "模型不可用" in str(stored.failure_reason)
+    # 2C.5 / #34：落库的是**固定话术**，异常原文（可能带内部地址）只进日志
+    assert "任务执行失败" in str(stored.failure_reason)
+    assert "模型不可用" not in str(stored.failure_reason)
+
+
+@pytest.mark.unit
+async def test_heartbeat_failure_does_not_sink_a_successful_task(
+    created: list[uuid.UUID],
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """心跳抛异常不得让 run_once 报错、更不得把成功任务标失败（审查 1.6）。
+
+    修复前：heartbeat 任务的异常会从收尾的 `await beat` 再抛一遍，
+    成功执行的结果被盖成异常向上传播 —— 上一层的 Worker 主循环又没有
+    兜底，进程直接退出，巡检跟着消失。
+    """
+    account = await user_factory(roles=["REQUESTER"])
+    actor_id = _track(created, account.id)
+    async with SessionFactory() as session:
+        record = await AgentTaskRepository(session).create(
+            actor_id=actor_id, title="心跳抖动", question="只读"
+        )
+        await session.commit()
+        task_id = record.id
+
+    async def broken_heartbeat(
+        self, *, task_id, expected_version, worker_id
+    ):
+        raise RuntimeError("数据库抖一下")
+
+    monkeypatch.setattr(AgentTaskRepository, "heartbeat", broken_heartbeat)
+
+    async def handler(snapshot) -> dict[str, object]:
+        await asyncio.sleep(0.15)  # 跨过至少一次心跳周期
+        return {"answer": "完成"}
+
+    runner = AgentTaskRunner(
+        session_factory=SessionFactory,
+        handler=handler,
+        worker_id="beat-worker",
+        heartbeat_seconds=0.05,
+    )
+    assert await runner.run_once() is True
+
+    async with SessionFactory() as session:
+        stored = await session.get(AgentTaskRecord, task_id)
+    assert stored is not None and stored.status == "SUCCEEDED"
+    assert stored.result == {"answer": "完成"}
+
+
+@pytest.mark.unit
+async def test_worker_main_loop_survives_run_once_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """run_once 抛异常：Worker 主循环退避重试不退出，巡检照跑（审查 1.6）。"""
+    import scripts.agent_task_worker as worker
+
+    monkeypatch.setattr(worker, "_IDLE_SLEEP_SECONDS", 0.0)
+    monkeypatch.setattr(worker, "_LOOP_ERROR_BACKOFF_SECONDS", 0.0)
+    monkeypatch.setattr(worker, "PATROL_INTERVAL_SECONDS", 0.0)
+
+    patrols = {"count": 0}
+
+    async def fake_patrol() -> None:
+        patrols["count"] += 1
+
+    monkeypatch.setattr(worker, "_patrol", fake_patrol)
+
+    class FlakyRunner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def run_once(self) -> bool:
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("第一轮炸了")
+            return False
+
+    flaky = FlakyRunner()
+    task = asyncio.create_task(worker.main(runner=flaky))
+    try:
+        for _ in range(1000):
+            await asyncio.sleep(0)
+            if flaky.calls >= 3 and patrols["count"] >= 2:
+                break
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    assert flaky.calls >= 3, "异常后主循环必须继续取任务"
+    assert patrols["count"] >= 2, "巡检不能因为执行异常而停"
 
 
 @pytest.mark.unit

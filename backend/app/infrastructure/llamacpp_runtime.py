@@ -31,6 +31,11 @@ from app.infrastructure.http_client import shared_http_client
 
 _CHUNK_SIZE = 1024 * 1024
 _START_TIMEOUT_SECONDS = 120.0
+#: 推理名额的等待上限（秒）。写死不给开关：它决定"排队等多久才放弃"，
+#: 不是部署差异（2C.8 / #37，2026-12-22）。之前无限等 —— 队列一卡，
+#: HTTP 请求 / 任务 Worker 跟着永远挂起。上界要盖过一次完整 Agent 的
+#: 总预算（180 秒）里的模型段，又不能无限；取 120 秒。
+ACQUIRE_TIMEOUT_SECONDS = 120.0
 #: 模型下载的总超时（秒）。2GB 权重在慢速链路下的宽裕上界；
 #: 没有总超时的话，"连接活着但不再吐数据"的半开状态会永久卡住下载并占着安装锁。
 _DOWNLOAD_TIMEOUT_SECONDS = 3_600.0
@@ -257,10 +262,42 @@ class RuntimeSpec:
     command: tuple[str, ...]
     port: int | None = None
     env: Mapping[str, str] | None = None
+    #: 复用探测的身份线索（2026-12-22 审查 1.5）：/v1/models 返回的模型 id 里
+    #: 能对上其中**任意一个**（大小写不敏感的包含匹配）才允许复用端口上的服务。
+    #: 清单里放模型名与 gguf 文件名主干两样 —— llama-server 的 models id
+    #: 可能是别名也可能是文件路径，两个线索覆盖两种形状。
+    identity_hints: tuple[str, ...] = ()
+
+
+class _AdoptedRuntime:
+    """复用外部 llama-server 时的占位句柄：**真进程不归本进程管**。
+
+    Worker 与 API 是两个进程、共享同一对端口（2026-12-22 审查 1.5）：
+    后起的一方探测到先起的一方已就位时复用它，但绝不持有对方的进程句柄 ——
+    terminate/kill 在这里显式失败而不是静默跳过，谁误调谁露馅。
+    """
+
+    returncode: int | None = None
+
+    def terminate(self) -> None:  # pragma: no cover - 只在误用时触发
+        raise AssertionError("复用的 llama-server 不归本进程管，禁止 terminate")
+
+    def kill(self) -> None:  # pragma: no cover - 只在误用时触发
+        raise AssertionError("复用的 llama-server 不归本进程管，禁止 kill")
+
+    async def wait(self) -> int:
+        # 只会随 shutdown 取消监视任务而被中断
+        await asyncio.Event().wait()
+        return 0
 
 
 class LlamaCppRuntime:
-    """按 key 维护进程级单例；推理调用进入有界队列，停机统一回收。"""
+    """按 key 维护进程级单例；推理调用进入有界队列，停机统一回收。
+
+    `_states` 的值是 `(process, monitor, owned)`：`owned=False` 表示端口上的
+    服务是**复用来的外部进程**，shutdown 只停止自己的监视任务、不碰真进程
+    （杀掉它会让另一个还活着的应用进程的推理立刻断掉）。
+    """
 
     def __init__(
         self,
@@ -273,20 +310,44 @@ class LlamaCppRuntime:
             raise ValueError("max_concurrency 至少为 1")
         self._process_factory = process_factory or _create_process
         self._readiness_probe = readiness_probe or _probe_process
-        self._semaphore = asyncio.Semaphore(max_concurrency)
-        self._states: dict[str, tuple[Any, asyncio.Task[None]]] = {}
+        self._max_concurrency = max_concurrency
+        # 按 **spec.key 拆信号量**（2C.8 / #37，2026-12-22）：聊天与向量是两个
+        # 独立的 llama-server，共享一个名额时一次慢聊天就把 embedding 顶住
+        # （文档上传卡死，而聊天那边其实在自己的队列里慢慢跑）。
+        # 每把锁一个名额队列，互不阻塞。
+        self._semaphores: dict[str, asyncio.Semaphore] = {}
+        self._states: dict[str, tuple[Any, asyncio.Task[None], bool]] = {}
         self._start_locks: dict[str, asyncio.Lock] = {}
+
+    def _semaphore_for(self, key: str) -> asyncio.Semaphore:
+        semaphore = self._semaphores.get(key)
+        if semaphore is None:
+            semaphore = asyncio.Semaphore(self._max_concurrency)
+            self._semaphores[key] = semaphore
+        return semaphore
 
     def acquire(self, spec: RuntimeSpec) -> AbstractAsyncContextManager[Any]:
         return self._acquire(spec)
 
     @asynccontextmanager
     async def _acquire(self, spec: RuntimeSpec) -> AsyncIterator[Any]:
-        await self._semaphore.acquire()
+        try:
+            await asyncio.wait_for(
+                self._semaphore_for(spec.key).acquire(),
+                timeout=ACQUIRE_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            # 等待要有**明确的**失败（2C.8 / #37）：之前无限等，
+            # 队列卡住时调用方（HTTP 请求 / 任务 Worker）跟着永远挂起，
+            # 谁也说不清是"还在跑"还是"死锁了"。
+            raise RuntimeError(
+                f"等待模型推理空闲超时（超过 {ACQUIRE_TIMEOUT_SECONDS:.0f} 秒），"
+                "请稍后重试；若持续出现请检查 llama-server 是否卡死"
+            ) from None
         try:
             yield await self.ensure_started(spec)
         finally:
-            self._semaphore.release()
+            self._semaphore_for(spec.key).release()
 
     async def ensure_started(self, spec: RuntimeSpec) -> Any:
         lock = self._start_locks.get(spec.key)
@@ -297,6 +358,16 @@ class LlamaCppRuntime:
             state = self._states.get(spec.key)
             if state is not None:
                 return state[0]
+            # 先探后起（2026-12-22 审查 1.5）：另一个应用进程可能已经把
+            # 同配置的 llama-server 拉起来了（两个进程共享 8081/8082）。
+            # 直接 spawn 会因端口被占而提前退出 —— 那是"功能坏了"的观感。
+            # 身份确认（/health + /v1/models 对上模型清单）才复用；
+            # 对不上的占用者不复用，让 spawn 自己失败并如实报错。
+            adopted = await self._try_adopt(spec)
+            if adopted is not None:
+                monitor = asyncio.create_task(self._monitor(spec.key, adopted))
+                self._states[spec.key] = (adopted, monitor, False)
+                return adopted
             process = await self._process_factory(spec)
             try:
                 await self._readiness_probe(process, spec)
@@ -309,15 +380,17 @@ class LlamaCppRuntime:
                     await asyncio.wait_for(process.wait(), timeout=5.0)
                 raise
             monitor = asyncio.create_task(self._monitor(spec.key, process))
-            self._states[spec.key] = (process, monitor)
+            self._states[spec.key] = (process, monitor, True)
             return process
 
     async def shutdown(self) -> None:
         states = list(self._states.values())
         self._states.clear()
-        for process, _monitor in states:
+        owned = [(process, monitor) for process, monitor, is_owned in states if is_owned]
+        adopted = [(process, monitor) for process, monitor, is_owned in states if not is_owned]
+        for process, _monitor in owned:
             process.terminate()
-        for process, monitor in states:
+        for process, monitor in owned:
             try:
                 await asyncio.wait_for(process.wait(), timeout=5.0)
             except TimeoutError:
@@ -328,6 +401,42 @@ class LlamaCppRuntime:
                 transport.close()
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
+        for _process, monitor in adopted:
+            # 复用的服务不终止（另一个应用进程还在用它），只停自己的监视任务
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+
+    async def _try_adopt(self, spec: RuntimeSpec) -> Any | None:
+        """端口上已有**确认身份**的 llama-server 时返回复用句柄；否则 None。"""
+        if spec.port is None or not spec.identity_hints:
+            return None
+        client = shared_http_client()
+        try:
+            health = await client.get(
+                f"http://127.0.0.1:{spec.port}/health", timeout=2.0
+            )
+            if health.status_code != 200:
+                return None
+            models = await client.get(
+                f"http://127.0.0.1:{spec.port}/v1/models", timeout=2.0
+            )
+            models.raise_for_status()
+            payload = models.json()
+        except (httpx.HTTPError, ValueError):
+            # 探测失败 ≠ 端口空闲：可能正被别的服务占着 —— 不复用，
+            # 走 spawn 路径让"端口被占"以进程提前退出的形式显式失败。
+            return None
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, list):
+            return None
+        model_ids = [
+            str(item.get("id") or "").lower() for item in data if isinstance(item, dict)
+        ]
+        for hint in spec.identity_hints:
+            normalized = hint.lower()
+            if any(normalized in model_id for model_id in model_ids):
+                return _AdoptedRuntime()
+        return None
 
     async def _monitor(self, key: str, process: Any) -> None:
         try:
@@ -336,8 +445,22 @@ class LlamaCppRuntime:
             self._states.pop(key, None)
 
 
+#: 子进程环境变量**白名单**（2C.8 / #37，2026-12-22）：llama-server 只需要
+#: 这几样就能跑 —— 全量继承会把数据库口令、API 密钥等一并带给子进程
+#: （llama-server 由本机 llama.cpp 运行时启动，进程环境对所有能看
+#: 进程列表的用户可见）。缺了必需项时用显式默认兜底。
+_CHILD_ENV_ALLOWLIST: tuple[str, ...] = (
+    "PATH",  # 可执行文件与 CUDA 后端 DLL 的查找
+    "SYSTEMROOT",  # Windows：winsock 初始化必需
+    "COMSPEC",  # Windows：子进程的 shell 解析
+    "TEMP",
+    "TMP",  # 临时目录（日志转储等）
+    "GGML_BACKEND_PATH",  # 随包 CUDA 后端（显式配置优先，见 _runtime_backend_env）
+)
+
+
 async def _create_process(spec: RuntimeSpec) -> Any:
-    environment = os.environ.copy()
+    environment = {name: os.environ[name] for name in _CHILD_ENV_ALLOWLIST if name in os.environ}
     if spec.env:
         environment.update(spec.env)
 
@@ -517,6 +640,7 @@ async def build_llamacpp_chat_spec(
         command=command,
         port=settings.llamacpp_chat_port,
         env=_runtime_backend_env(executable),
+        identity_hints=(manifest.model_name, Path(manifest.file_name).stem),
     )
     _ = runtime
     return manifest, spec
@@ -559,6 +683,7 @@ async def build_llamacpp_embedding_spec(
         command=command,
         port=settings.llamacpp_embedding_port,
         env=_runtime_backend_env(executable),
+        identity_hints=(manifest.model_name, Path(manifest.file_name).stem),
     )
     _ = runtime
     return manifest, spec
