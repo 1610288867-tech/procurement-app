@@ -16,7 +16,7 @@
  * 后端 `domain/budget_policy.available_fen` 是那条公式的唯一落点。
  */
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { useBoardBudgets, useBudgetTransactions } from "../../api/hooks/useCatalog";
 import type { BudgetTransactionKind } from "../../api/client";
@@ -53,6 +53,19 @@ const KIND_CLASS: Record<BudgetTransactionKind, string> = {
 const WARN_RATIO = 0.7;
 const DANGER_RATIO = 0.9;
 
+/** 组织本地时区：预算是业务年度，"当前年度"跟业务所在地的日历一致 ——
+ *  与后端 `domain/budget_policy.resolve_budget_year`（Asia/Shanghai）同一口径。 */
+const ORGANIZATION_TIMEZONE = "Asia/Shanghai";
+
+function currentBudgetYear(): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: ORGANIZATION_TIMEZONE,
+      year: "numeric",
+    }).format(new Date()),
+  );
+}
+
 function UsageBar({ ratio }: { ratio: number }) {
   const percent = Math.min(100, Math.max(0, ratio * 100));
   // 用掉得越多越紧张：>=90% 红、>=70% 黄、其余绿。
@@ -76,23 +89,38 @@ export default function BudgetBoard() {
   const budgets = useBoardBudgets();
   const transactions = useBudgetTransactions();
 
+  // 年度筛选（2B.5 / #22，2026-12-22）：默认只看**当前业务年度**。
+  // 之前没有筛选，种子了两年预算时合计直接翻倍 —— 财务照着"总可用"批付款
+  // 会把两年的额度当成一年的。选「全部年度」才把所有行加进来。
+  const [selectedYear, setSelectedYear] = useState<number | "all">(() => currentBudgetYear());
+
+  const availableYears = useMemo(
+    () =>
+      [...new Set((budgets.data ?? []).map((budget) => budget.year))].sort(
+        (a, b) => b - a,
+      ),
+    [budgets.data],
+  );
+
   const rows = useMemo(() => {
-    return (budgets.data ?? []).map((budget) => {
-      const available =
-        budget.amount_total_fen -
-        budget.amount_reserved_fen -
-        budget.amount_spent_fen;
-      return {
-        ...budget,
-        available_fen: available,
-        used_ratio:
-          budget.amount_total_fen > 0
-            ? (budget.amount_reserved_fen + budget.amount_spent_fen) /
-              budget.amount_total_fen
-            : 0,
-      };
-    });
-  }, [budgets.data]);
+    return (budgets.data ?? [])
+      .filter((budget) => selectedYear === "all" || budget.year === selectedYear)
+      .map((budget) => {
+        const available =
+          budget.amount_total_fen -
+          budget.amount_reserved_fen -
+          budget.amount_spent_fen;
+        return {
+          ...budget,
+          available_fen: available,
+          used_ratio:
+            budget.amount_total_fen > 0
+              ? (budget.amount_reserved_fen + budget.amount_spent_fen) /
+                budget.amount_total_fen
+              : 0,
+        };
+      });
+  }, [budgets.data, selectedYear]);
 
   const totals = rows.reduce(
     (acc, row) => ({
@@ -112,35 +140,71 @@ export default function BudgetBoard() {
         breadcrumb={[{ label: "首页", to: "/" }, { label: "预算看板" }]}
       />
 
-      <Card title="合计">
+      <Card
+        title="合计"
+        action={
+          <label className="flex items-center gap-2 text-sm text-muted">
+            年度
+            <select
+              value={selectedYear === "all" ? "all" : String(selectedYear)}
+              onChange={(event) =>
+                setSelectedYear(
+                  event.target.value === "all"
+                    ? "all"
+                    : Number(event.target.value),
+                )
+              }
+              className="rounded-md border border-line bg-card px-2 py-1 text-sm text-ink"
+              aria-label="预算年度筛选"
+            >
+              {availableYears.map((year) => (
+                <option key={year} value={String(year)}>
+                  {year} 年
+                </option>
+              ))}
+              <option value="all">全部年度</option>
+            </select>
+          </label>
+        }
+      >
         <ErrorNote error={budgets.error} />
         {budgets.isPending && <SkeletonTable rows={1} />}
         {budgets.data && (
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-            {[
-              ["总额", totals.total],
-              ["已预留", totals.reserved],
-              ["已花", totals.spent],
-              ["可用", totals.available],
-            ].map(([label, value]) => (
-              <div key={label as string}>
-                <p className="text-xs text-muted">{label}</p>
-                <p
-                  className={
-                    "font-mono text-lg " +
-                    (label === "可用"
-                      ? (value as number) > 0
-                        ? "text-success"
-                        : "text-danger"
-                      : "text-ink")
-                  }
-                  title={`${fenToYuan(value as number)} 元`}
-                >
-                  {formatFen(value as number)}
-                </p>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              {[
+                ["总额", totals.total],
+                ["已预留", totals.reserved],
+                ["已花", totals.spent],
+                ["可用", totals.available],
+              ].map(([label, value]) => (
+                <div key={label as string}>
+                  <p className="text-xs text-muted">{label}</p>
+                  <p
+                    className={
+                      "font-mono text-lg " +
+                      (label === "可用"
+                        ? (value as number) > 0
+                          ? "text-success"
+                          : "text-danger"
+                        : "text-ink")
+                    }
+                    title={`${fenToYuan(value as number)} 元`}
+                  >
+                    {formatFen(value as number)}
+                  </p>
+                </div>
+              ))}
+            </div>
+            {/* 跨年提示：库里还有别的年度没进这份合计（2B.5 / #22） */}
+            {selectedYear !== "all" && availableYears.length > 1 && (
+              <p className="mt-3 text-xs text-muted">
+                当前合计只含 {selectedYear} 年；库里还有{" "}
+                {availableYears.filter((year) => year !== selectedYear).join("、")}{" "}
+                年的预算 —— 切到「全部年度」看全量。
+              </p>
+            )}
+          </>
         )}
       </Card>
 

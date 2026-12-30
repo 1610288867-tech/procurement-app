@@ -37,19 +37,48 @@ import {
   Wallet,
 } from "lucide-react";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { useEffect } from "react";
 import { BrowserRouter, Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import { useLogout, useMe } from "./api/hooks/useAuth";
 import { useTodoList } from "./api/hooks/useApprovals";
+import { ApiError } from "./api/client";
 import { useRequests } from "./api/hooks/useRequests";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { FeedbackProvider } from "./components/Feedback";
+import { FeedbackProvider, useToast } from "./components/Feedback";
 import { canFulfill as canFulfillByRole, canSeeBudgets as canSeeBudgetsByRole } from "./lib/roles";
 import AppRoutes from "./router";
 
+/** 这是"数据被别人改了"的 409 吗？（2B.6 / #23，2026-12-22）
+ *
+ * 全局处理只认 `CONFLICT`（乐观锁版本过期 / 状态已变化）：
+ *   - `IDEMPOTENCY_KEY_MISMATCH` 是"键配载荷"对不上，该换键（D8），
+ *     刷页面拿不到任何"新版本"，由各表单自己处理；
+ *   - 其余 409（同键异载荷之外的幂等瞬时冲突等）也不属于"页面数据旧了"。
+ */
+export function isVersionConflict(error: unknown): boolean {
+  return (
+    error instanceof ApiError && error.status === 409 && error.code === "CONFLICT"
+  );
+}
+
+/** 版本冲突的页面事件：QueryClient 建在 React 树外面拿不到 toast，
+ *  这里发一个窗口事件，树内的 `ConflictToastBridge` 负责亮提示。 */
+const VERSION_CONFLICT_EVENT = "procurement:version-conflict";
+
 const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (error) => handleGlobalConflict(error),
+  }),
+  mutationCache: new MutationCache({
+    onError: (error) => handleGlobalConflict(error),
+  }),
   defaultOptions: {
     queries: {
       // 只重试"值得重试"的错误：401（登录页接管）、403（无权，重试也没用）、
@@ -65,6 +94,17 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+/** 全局版本冲突处理（2B.6 / #23）：失效查询让页面拿到**新版本**，
+ *  并发一个窗口事件让树内的桥组件亮"请重试"提示。
+ *  只认 CONFLICT —— 幂等键冲突（IDEMPOTENCY_KEY_MISMATCH）等不走这里。
+ *  表单自己的 onError 照常执行：全局这层**不碰表单状态**，
+ *  用户填的金额、理由、意见一个字都不会丢。 */
+function handleGlobalConflict(error: unknown): void {
+  if (!isVersionConflict(error)) return;
+  void queryClient.invalidateQueries();
+  window.dispatchEvent(new CustomEvent(VERSION_CONFLICT_EVENT));
+}
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   "relative flex h-10 shrink-0 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors duration-150 " +
@@ -522,10 +562,25 @@ function Shell() {
   );
 }
 
+/** 版本冲突提示桥（2B.6 / #23）：QueryClient 在 React 树外，
+ *  全局 409 处理通过窗口事件把"请重试"递进树内来亮 toast。
+ *  只提示，不打断 —— 表单里填的东西原样保留，用户核对后自己重提交。 */
+export function ConflictToastBridge() {
+  const toast = useToast();
+  useEffect(() => {
+    const onConflict = () =>
+      toast.info("数据刚被他人更新：页面数据已自动刷新，请核对后重试（你填写的内容未丢失）");
+    window.addEventListener(VERSION_CONFLICT_EVENT, onConflict);
+    return () => window.removeEventListener(VERSION_CONFLICT_EVENT, onConflict);
+  }, [toast]);
+  return null;
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <FeedbackProvider>
+        <ConflictToastBridge />
         <BrowserRouter>
           <Shell />
         </BrowserRouter>

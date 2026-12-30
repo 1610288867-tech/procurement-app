@@ -279,3 +279,16 @@ def deal_unit_price_fen(quotations: Sequence[QuotationFacts], *, supplier_id: st
 def usable_supplier_ids(quotations: Iterable[QuotationFacts]) -> set[str]:
     """合格供应商的 id 集合（给"同一家不许报两次"之类的校验用）。"""
     return {item.supplier_id for item in quotations if item.supplier_usable}
+
+
+def count_counted_quotations(statuses: Iterable[str]) -> int:
+    """报价家数：`SUPERSEDED`（被更正的历史行）**不算一家**（2B.4 / #28）。
+
+    ============================ 为什么它必须是纯函数 ============================
+    "还差几家"的口径散在两处 —— 跟踪页的「X 家报价」文案与证据包的
+    `quotation_count`。更正报价后同一家挂两行（SUPERSEDED 旧行 + 新行），
+    直接 `len()` 会把同一家数成两家，两处一起错。口径写死在这一处，
+    两边都调它；有效报价的家数（`check_awardable`）另走 `is_effective`，
+    `SUPERSEDED` 本来就不在其中 —— 不需要重复拦截。
+    """
+    return sum(1 for status in statuses if status != QUOTE_SUPERSEDED)

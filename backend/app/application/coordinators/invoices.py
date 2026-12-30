@@ -63,8 +63,11 @@ class InvoicesOpsMixin(SettlementOpsCore):
     ) -> dict[str, Any]:
         """带幂等的登记发票（边界层走这个）。
 
-        载荷哈希含**发票号与金额**：同键但换了票 = 改了主意 → 409，
+        载荷哈希含**票面的全部实质字段**（2B.2 / #26，2026-12-22）：
+        同键但换了供应商、税额、开票日、附件或预期版本 = 改了主意 → 409，
         而不是静默拿回第一张票的结果（用户会以为第二张也登记上了）。
+        发票号与金额只是其中两格 —— 只拦它们的话，
+        "同键换供应商"会被当成重放，发票记到错误供应商头上。
         """
 
         async def work() -> dict[str, Any]:
@@ -88,8 +91,15 @@ class InvoicesOpsMixin(SettlementOpsCore):
             key=idempotency_key,
             payload={
                 "request_id": str(request_id),
+                "supplier_id": str(supplier_id),
                 "invoice_no": invoice_no,
                 "amount_fen": int(amount_fen),
+                "tax_amount_fen": int(tax_amount_fen),
+                "issued_on": issued_on.isoformat() if issued_on is not None else None,
+                "attachment_id": (
+                    str(attachment_id) if attachment_id is not None else None
+                ),
+                "expected_version": int(expected_version),
             },
             work=work,
             dump=lambda value: value,

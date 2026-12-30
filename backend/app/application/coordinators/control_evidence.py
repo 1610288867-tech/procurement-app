@@ -21,6 +21,7 @@ from app.domain.permissions import (
     ROLE_RECEIVER,
     sees_commercial_details,
 )
+from app.domain.sourcing_policy import count_counted_quotations
 from app.infrastructure.repositories.fulfillment_repo import FulfillmentRepository
 from app.infrastructure.repositories.quotation_repo import QuotationRepository
 
@@ -203,7 +204,10 @@ class ControlEvidenceCoordinator:
                 sourcing_section = _section(
                     "OK",
                     {
-                        "quotation_count": len(quotation_rows),
+                        # 家数不算 SUPERSEDED（更正报价后的历史行）——2B.4 / #28
+                        "quotation_count": count_counted_quotations(
+                            row.status for row in quotation_rows
+                        ),
                         "effective_quote_count": len(effective_amounts),
                         "lowest_effective_unit_price_fen": (
                             min(effective_amounts) if effective_amounts else None
@@ -395,13 +399,22 @@ class ControlEvidenceCoordinator:
         # 非商业角色走与时间线**同一个**收口函数（events.requester_visible_event）：
         # 各家报价整条剔除、定标事件裁掉理由与各家报价，保留成交供应商与成交价。
         commercial_viewer = sees_commercial_details(roles)
+        # 口径①（2026-12-22）：报价附件的 ATTACHMENT_* 事件对非商业角色
+        # 整条剔除 —— 判据数据只查一次，与时间线同一收口函数。
+        requester_quotation_ids = (
+            ()
+            if commercial_viewer
+            else await self._purchase.quotation_attachment_ids(request_id)
+        )
 
         def _release_row(row: Any) -> dict[str, Any]:
             if commercial_viewer:
                 payload: Any = row.payload
             else:
                 keep, trimmed = requester_visible_event(
-                    row.event_type, dict(row.payload or {})
+                    row.event_type,
+                    dict(row.payload or {}),
+                    quotation_attachment_ids=requester_quotation_ids,
                 )
                 payload = trimmed if keep else row.payload
             return {
@@ -419,7 +432,11 @@ class ControlEvidenceCoordinator:
             _release_row(row)
             for row in releases
             if commercial_viewer
-            or requester_visible_event(row.event_type, dict(row.payload or {}))[0]
+            or requester_visible_event(
+                row.event_type,
+                dict(row.payload or {}),
+                quotation_attachment_ids=requester_quotation_ids,
+            )[0]
         ]
 
         return {

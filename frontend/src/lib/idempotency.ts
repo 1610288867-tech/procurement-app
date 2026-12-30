@@ -13,11 +13,32 @@
  */
 import { useState } from "react";
 
+import { ApiError } from "../api/client";
+
 export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** 这次失败该不该把幂等键换掉？（D8 拍板，2026-12-22）
+ *
+ * 只对**确定性拒绝**换键：服务端明确回答了"这把键 + 这份载荷不会成功"
+ * （同键异载荷的 409、422 等 4xx）—— 留着旧键只会一次次撞同一堵墙。
+ *
+ * 这些情况**绝不换**（服务端可能已经执行，重试必须同键重放）：
+ *   - 网络中断 / 超时（`ApiError` status 0）
+ *   - 5xx（后端在执行路上挂了，结果未知）
+ *   - 429（限流是暂时的，重试同一把键语义不变）
+ */
+export function shouldRotateIdempotencyKey(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429
+  );
 }
 
 /** 给「会改变结果」的动作配一把**会随动作轮换**的幂等键（React hook）。

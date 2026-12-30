@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -546,6 +547,93 @@ async def test_concurrent_awards_one_wins_and_one_conflicts(world: World) -> Non
     codes = sorted([first.status_code, second.status_code])
     assert codes == [200, 409], (
         f"并发定标应当一胜一败，实际 {codes}：{first.text} / {second.text}"
+    )
+
+
+async def test_concurrent_awards_with_expired_quote_keep_serialized(world: World) -> None:
+    """并发定标 + 场上有一张**已过期**报价：锁仍然全程持有（2B.1 / #25）。
+
+    修复前：`award` 持主单行锁后调 `quotations_ready`，惰性结算一有变化
+    就在锁内 `commit()` —— 锁被提前放掉，并发的第二个定标可以插进来。
+    修复后：结算并入定标主事务，两个并发定标仍然一胜一败，
+    且过期报价的结算随胜者事务一起落库。
+    """
+    draft = await world.requester.post(
+        "/api/v1/requests",
+        json={"category_id": world.category["id"], "title": "过期并发定标"},
+    )
+    body = draft.json()
+    world.requests.append(uuid.UUID(body["id"]))
+    items = await world.requester.put(
+        f"/api/v1/requests/{body['id']}/items",
+        json={
+            "version": body["version"],
+            "items": [
+                {"name": "A4 复印纸", "quantity": 10, "unit": "包", "unit_price_fen": 2_500}
+            ],
+        },
+    )
+    assert items.status_code == 200, items.text
+    submitted = await world.requester.post(
+        f"/api/v1/requests/{body['id']}/submit",
+        json={"version": items.json()["version"]},
+        headers={"Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert submitted.status_code == 200, submitted.text
+    await _approve_my_level(world.manager, body["id"])
+
+    valid_supplier = await world.add_supplier("过期并发-有效")
+    expired_supplier = await world.add_supplier("过期并发-过期")
+    past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    quoted_valid = await world.procurement.post(
+        f"/api/v1/requests/{body['id']}/quotations",
+        json={"supplier_id": valid_supplier["id"], "amount_fen": 2_000},
+    )
+    assert quoted_valid.status_code == 201, quoted_valid.text
+    quoted_expired = await world.procurement.post(
+        f"/api/v1/requests/{body['id']}/quotations",
+        json={
+            "supplier_id": expired_supplier["id"],
+            "amount_fen": 1_800,
+            "valid_until": past,
+        },
+    )
+    assert quoted_expired.status_code == 201, quoted_expired.text
+
+    version = (await world.requester.get(f"/api/v1/requests/{body['id']}")).json()[
+        "request"
+    ]["version"]
+
+    async def _award(supplier_id: str):
+        return await world.procurement.post(
+            f"/api/v1/requests/{body['id']}/award",
+            json={"supplier_id": supplier_id, "version": version},
+            headers={"Idempotency-Key": uuid.uuid4().hex},
+        )
+
+    first, second = await asyncio.gather(
+        _award(valid_supplier["id"]), _award(valid_supplier["id"])
+    )
+    codes = sorted([first.status_code, second.status_code])
+    assert codes == [200, 409], (
+        f"并发定标应当一胜一败，实际 {codes}：{first.text} / {second.text}"
+    )
+
+    # 胜者的事务把结算一起提交了：场上没有留在 SUBMITTED 的行，
+    # 且恰好一条 SELECTED（锁提前释放/双定标都会破坏这一点）
+    async with SessionFactory() as session:
+        rows = (
+            await session.execute(
+                select(QuotationRecord.supplier_id, QuotationRecord.status).where(
+                    QuotationRecord.request_id == uuid.UUID(body["id"])
+                )
+            )
+        ).all()
+    statuses = {str(supplier_id): status for supplier_id, status in rows}
+    assert len(rows) == 2, statuses
+    assert statuses[valid_supplier["id"]] == "SELECTED", statuses
+    assert statuses[expired_supplier["id"]] != "SUBMITTED", (
+        "过期报价的结算应随定标事务落库，不应停在 SUBMITTED"
     )
 
 

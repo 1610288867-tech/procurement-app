@@ -33,7 +33,8 @@ from typing import Any
 from app.application.coordinators.policy_audit import PolicyAuditCoordinator
 from app.database import SessionFactory
 from app.domain.event_routing import (
-    deviation_notification_event_id,
+    deviation_alert_fingerprint,
+    deviation_alert_notification_id,
     route_deviation_event,
 )
 from app.infrastructure.repositories.approval_repo import ApprovalRepository
@@ -83,9 +84,13 @@ def approval_deviation_refresher(session: Any) -> Any:
                     EventOutboxRepository,
                 )
 
+                # 2A.9（2026-12-22）：通知 id 按**告警内容指纹**派生 ——
+                # 告警集合不变时后续事件算出同一个 id，被 Outbox 去重压掉，
+                # 不再逐事件刷屏；新缺口出现（指纹变化）才会真正打扰管理员。
+                fingerprint = deviation_alert_fingerprint(dict(record.payload))
                 await EventOutboxRepository(session).route(
                     route,
-                    event_id=deviation_notification_event_id(record.source_event_id),
+                    event_id=deviation_alert_notification_id(fingerprint),
                     source_event_seq=int(record.source_event_seq),
                     payload=dict(record.payload),
                     owner_id=None,

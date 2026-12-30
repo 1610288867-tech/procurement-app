@@ -41,6 +41,12 @@ APPROVAL_OVERDUE_DAYS = 3
 #: 提醒窗口（天）：同一张申请每 7 天最多提醒一次。
 OVERDUE_REMIND_WINDOW_DAYS = 7
 
+#: 幂等 COMPLETED 行保留期（天）。**写死不给开关**（2B.3 / #27，2026-12-22）：
+#: 它就是幂等重放窗口 —— 响应体留存多久，客户端就能原样重放多久。
+#: 30 天足够任何真实重试场景；更久的"重放"本来就该重新执行（业务守卫会拦）。
+#: 全量口径见 `IdempotencyRepository.purge_completed`。
+IDEMPOTENCY_COMPLETED_RETENTION_DAYS = 30
+
 _KNOWN_TASK_STATUSES = (
     TASK_QUEUED,
     TASK_RUNNING,
@@ -64,6 +70,23 @@ class PatrolCoordinator:
         if swept:
             await self._uow.commit()
         return swept
+
+    async def purge_idempotency_completed(self) -> int:
+        """清掉超过保留期的幂等 COMPLETED 行（2B.3 / #27，2026-12-22）。
+
+        挪进巡检的理由：原来只有 `purge_stale_in_progress`（挂每个写请求上），
+        COMPLETED 行则**没人清**，表只增不减。放 Worker 巡检而不是写请求里，
+        是清理的紧迫度（省几十 KB 磁盘）配不上拖慢每个写请求。
+        保留期口径见 `IDEMPOTENCY_COMPLETED_RETENTION_DAYS`。
+        """
+        from app.infrastructure.repositories.idempotency_repo import IdempotencyRepository
+
+        purged = await IdempotencyRepository(self._uow).purge_completed(
+            older_than_days=IDEMPOTENCY_COMPLETED_RETENTION_DAYS
+        )
+        if purged:
+            await self._uow.commit()
+        return purged
 
     async def remind_overdue_approvals(self, *, now: datetime | None = None) -> int:
         """审批滞留提醒：PENDING 超阈值 → 给申请人发一条 Outbox 通知。

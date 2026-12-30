@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -138,6 +138,32 @@ class IdempotencyRepository:
             .where(
                 IdempotencyRecord.status == STATUS_IN_PROGRESS,
                 IdempotencyRecord.created_at < datetime.fromtimestamp(cutoff, tz=UTC),
+            )
+            .returning(IdempotencyRecord.id)
+        )
+        result = await self.session.execute(statement)
+        return len(list(result.scalars().all()))
+
+    async def purge_completed(self, *, older_than_days: int) -> int:
+        """清掉超过保留期的 COMPLETED 行（2B.3 / #27，2026-12-22）。
+
+        COMPLETED 行只为幂等重放服务：响应体留存多久，客户端就能原样重放多久。
+        永不清理的话这张表只增不减（每笔带幂等键的写请求一行）；
+        由巡检按保留期统一清（`PatrolCoordinator`，Worker 每 60 秒一轮）。
+
+        保留期（`IDEMPOTENCY_COMPLETED_RETENTION_DAYS = 30` 天）就是**重放窗口**：
+        超过 30 天的同一键重放会重新执行业务（再占一次位）。写操作要么早已完成、
+        重放窗口早已关（重执行会撞业务守卫得到 409/422），要么窗口还在
+        （30 天足够任何真实重试场景）—— 不存在"删掉后静默重复扣款"的路径：
+        付款/下单都有数据库守卫与唯一约束兜底。保留期写死不给开关：
+        它是制度参数（窗口多长才够），不是部署差异。
+        """
+        cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
+        statement = (
+            delete(IdempotencyRecord)
+            .where(
+                IdempotencyRecord.status == STATUS_COMPLETED,
+                IdempotencyRecord.created_at < cutoff,
             )
             .returning(IdempotencyRecord.id)
         )

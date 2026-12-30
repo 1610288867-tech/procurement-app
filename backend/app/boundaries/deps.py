@@ -21,6 +21,8 @@ from app.config import get_settings
 from app.database import get_session
 from app.errors import PermissionDeniedError, UnauthorizedError
 from app.infrastructure.login_throttle import login_throttle
+from app.infrastructure.repositories.approval_repo import ApprovalRepository
+from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.user_repo import UserRepository
 
 # Cookie 名字只在这里定义一次，边界层其他文件都从这里取
@@ -36,6 +38,7 @@ def auth_coordinator(
     """装配依赖。仓库与会话在结构上满足 application/ports.py 里的协议。
 
     `audit` 只有管理员建号会传；登录/刷新不写审计。
+    `approvals` / `catalog` 给 D5 待办守卫（停用/改部门/去角色前查名下待办）。
     """
     return AuthCoordinator(
         users=UserRepository(session),
@@ -43,6 +46,8 @@ def auth_coordinator(
         secret=get_settings().jwt_secret,
         throttle=login_throttle,
         audit=audit,
+        approvals=ApprovalRepository(session),
+        catalog=CatalogRepository(session),
     )
 
 

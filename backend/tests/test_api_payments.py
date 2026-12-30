@@ -2034,3 +2034,64 @@ async def test_six_computer_invoice_correction_chain(world: World) -> None:
     )
     assert paid.status_code == 200, paid.text
     assert paid.json()["amount_fen"] == 5_750_000
+
+
+async def test_invoice_idempotency_payload_covers_all_fields(world: World) -> None:
+    """发票幂等载荷含票面全部实质字段（2B.2 / #26，2026-12-22）。
+
+    修复前 payload 只有 `request_id/invoice_no/amount_fen`：
+    同一键换供应商、换税额、换开票日、换附件或预期版本都会被当成
+    **重放**，静默拿回第一张票的响应 —— 发票记到错误供应商头上。
+    修复后：同键改任一字段 → 409；同载荷重放逐字节一致。
+    """
+    case = await _six_computer_case_to_received(world, "发票幂等")
+    request_id = case["request_id"]
+
+    body_template: dict = {}
+
+    async def _invoice(**overrides):
+        # 请求体只建一次、之后在它上面改单字段：真实的"重试/改主意"
+        # 发的是同一个请求体，不该重取 version（version 一变载荷哈希就变）。
+        if not body_template:
+            body_template.update(
+                {
+                    "supplier_id": case["supplier_id"],
+                    "invoice_no": "INV-IDEM-001",
+                    "amount_fen": 5_800_800,
+                    "tax_amount_fen": 0,
+                    "issued_on": "2026-12-20",
+                    "attachment_id": None,
+                    "version": await _version(request_id),
+                }
+            )
+        return await world.finance.post(
+            f"/api/v1/requests/{request_id}/invoices",
+            json=body_template | overrides,
+            headers={"Idempotency-Key": "idem-invoice-payload-26"},
+        )
+
+    first = await _invoice()
+    assert first.status_code == 201, first.text
+
+    # 同键同载荷 → 重放：逐字节等于第一次的响应（状态码与响应体都一致，
+    # 不会真的再登记一张，也不会动 version）
+    replay = await _invoice()
+    assert replay.status_code == first.status_code, replay.text
+    assert replay.content == first.content, "同键同载荷的重放必须返回第一次的响应"
+
+    # 同键换供应商 → 409（修复前会被当成重放，静默成功）
+    other = await world.add_supplier("发票幂等-另一家")
+    switched = await _invoice(supplier_id=other["id"])
+    assert switched.status_code == 409, switched.text
+
+    # 同键换税额 → 409
+    tax = await _invoice(tax_amount_fen=1)
+    assert tax.status_code == 409, tax.text
+
+    # 同键换开票日 → 409
+    dated = await _invoice(issued_on="2026-12-21")
+    assert dated.status_code == 409, dated.text
+
+    # 同键换附件 → 409
+    attached = await _invoice(attachment_id=str(uuid.uuid4()))
+    assert attached.status_code == 409, attached.text

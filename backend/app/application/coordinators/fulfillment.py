@@ -36,6 +36,7 @@ from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
+from app.application.coordinators.purchase_core import require_no_pending_termination
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import UnitOfWork
 from app.domain.enums import RequestStatus
@@ -327,6 +328,12 @@ class FulfillmentCoordinator:
                 f"这张单子现在是 {request.status}，不能下单"
                 "（只有已定标（AWARDED）的申请可以生成订单）"
             )
+        # D1（2026-12-22 拍板）：挂起中的终止冻结下单。下单没有拿主单锁
+        # （靠 ④ 的条件更新兜底并发），这里的判定是同一判据的前置闸；
+        # 真并发时"终止确认先行"会让条件更新在过期版本上失败 409。
+        await require_no_pending_termination(
+            self._events, request_id, action="下单"
+        )
 
         # ② 定标结果：供应商与成交单价都从**选中的那条报价**来
         awarded = await self._quotations.selected_of(request_id)

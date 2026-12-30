@@ -43,6 +43,7 @@ from app.infrastructure.repositories.catalog_repo import CatalogRepository
 from app.infrastructure.repositories.decision_repo import DecisionRepository
 from app.infrastructure.repositories.event_repo import RequestEventRepository
 from app.infrastructure.repositories.purchase_repo import PurchaseRepository
+from app.infrastructure.repositories.quotation_repo import QuotationRepository
 from app.infrastructure.runtime import new_session as runtime_new_session
 
 router = APIRouter(prefix="/api/v1/requests", tags=["采购申请"])
@@ -83,6 +84,8 @@ def purchase_coordinator(session: SessionDep) -> PurchaseCoordinator:
         attachments=AttachmentRepository(session),
         objects=LocalObjectStore(Path(settings.upload_dir)),
         image_decoder=decode_image,
+        # 口径①（2026-12-22）：附件与时间线按"是否被报价行引用"过滤报价底牌
+        quotations=QuotationRepository(session),
     )
 
 

@@ -72,7 +72,7 @@ import {
   Select,
   Table,
 } from "../components/ui";
-import { useIdempotencyKey } from "../lib/idempotency";
+import { shouldRotateIdempotencyKey, useIdempotencyKey } from "../lib/idempotency";
 import { formatDateTime } from "../lib/datetime";
 import { formatFen, fenToYuan, yuanToFen } from "../lib/money";
 import { PAYMENT_STATUS_LABEL, QUOTATION_STATUS_LABEL } from "../api/fulfillment";
@@ -618,10 +618,13 @@ export function ComparePanel({
                           selection_reason: awardReason.trim() || null,
                           idempotencyKey: awardKey,
                         },
-                        // 失败之后换键：下一次点击是新的一次动作，
-                        // 不能带着上一次失败那条请求的键（那会撞 409「同键不同载荷」）
+                        // 确定性拒绝（409 同键异载荷 / 422 等）才换键 —— 下一次
+                        // 点击是新的一次动作；超时/5xx/429 **不换**（D8）：
+                        // 服务端可能已执行，重试必须同键重放。
                         {
-                          onError: rotateAwardKey,
+                          onError: (error) => {
+                            if (shouldRotateIdempotencyKey(error)) rotateAwardKey();
+                          },
                           onSuccess: () => {
                             setAwardTarget(null);
                             setAwardReason("");
@@ -852,7 +855,12 @@ function OrderPanel({
                 onClick={() =>
                   place.mutate(
                     { version, promisedOn: promisedOn || null, idempotencyKey: placeKey },
-                    { onError: rotatePlaceKey },
+                    // 确定性拒绝才换键；超时/5xx/429 保持同键重放（D8）
+                    {
+                      onError: (error) => {
+                        if (shouldRotateIdempotencyKey(error)) rotatePlaceKey();
+                      },
+                    },
                   )
                 }
               >
@@ -957,9 +965,14 @@ function OrderPanel({
                             version,
                             idempotencyKey: receiveKey,
                           },
-                          // 失败（例如"没齐，差订书机 1 件"）之后换键：
-                          // 用户改完数量再提交是新的一次动作，不该复用旧键
-                          { onError: rotateReceiveKey },
+                          // 失败（例如"没齐，差订书机 1 件"= 422 确定拒绝）之后换键：
+                          // 用户改完数量再提交是新的一次动作，不该复用旧键。
+                          // 超时/5xx/429 不换 —— 服务端可能已登记收货（D8）
+                          {
+                            onError: (error) => {
+                              if (shouldRotateIdempotencyKey(error)) rotateReceiveKey();
+                            },
+                          },
                         )
                       }
                     >
@@ -1051,6 +1064,12 @@ function InvoicePanel({
           // 下一次登记是一张**新票**，所以要换一把新键 ——
           // 复用同一把会被服务端判成「同键不同载荷」（409 改了主意）。
           rotateAddKey();
+        },
+        onError: (error) => {
+          // 4xx 确定拒绝换键（改了票面再点，同一把键必撞 409）；
+          // 超时/5xx/429 不换，同键重放（D8）。顺便把失败亮出来。
+          if (shouldRotateIdempotencyKey(error)) rotateAddKey();
+          setLocalError((error as Error).message);
         },
       },
     );
@@ -1490,10 +1509,15 @@ function PaymentPanel({
                 onClick={() =>
                   create.mutate(createKey, {
                     // 成功后换一把新键：下一张付款单是新动作。
-                    // 失败时**不换** —— 超时后的重试必须复用同一把，才叫幂等。
+                    // 超时/5xx/429 失败**不换** —— 重试必须复用同一把，才叫幂等；
+                    // 确定性拒绝（4xx）换掉，别让用户带旧键撞同一堵墙（D8）。
                     onSuccess: () => {
                       rotateCreateKey();
                       toast.success("付款单已创建，可以执行付款");
+                    },
+                    onError: (error) => {
+                      if (shouldRotateIdempotencyKey(error)) rotateCreateKey();
+                      toast.error((error as Error).message);
                     },
                   })
                 }
@@ -1523,19 +1547,21 @@ function PaymentPanel({
                     pay.mutate(
                       { paymentId: active.id, version, idempotencyKey: payKey },
                       {
-                        // 成功后换一把：下一笔付款是新动作。失败时保持同一把，
-                        // 超时重试才会被服务端认成"同一件事"。
+                        // 成功后换一把：下一笔付款是新动作。超时/5xx/429 保持同一把，
+                        // 超时重试才会被服务端认成"同一件事"；确定性拒绝（4xx）换掉（D8）。
                         onSuccess: () => {
                           rotatePayKey();
                           toast.success("付款完成，预留差额已释放");
                         },
-                        onError: (error) =>
+                        onError: (error) => {
+                          if (shouldRotateIdempotencyKey(error)) rotatePayKey();
                           toast.error(
                             error instanceof ApiError &&
                               error.code === "PAYMENT_AMOUNT_STALE"
                               ? "付款单金额已过期：请先标记本次付款失败，再按当前有效发票重新创建付款单。"
                               : (error as Error).message,
-                          ),
+                          );
+                        },
                       },
                     );
                   }}
@@ -1699,6 +1725,9 @@ function PaymentPanel({
                           toast.success(`已退款 ${formatFen(result.amount_fen)}`);
                         },
                         onError: (error) => {
+                          // 4xx 确定拒绝换键（比如改成别的金额再点，同一把键必撞
+                          // 「同键异载荷」409）；超时/5xx/429 不换，同键重放（D8）
+                          if (shouldRotateIdempotencyKey(error)) rotateRefundKey();
                           setFormError((error as Error).message);
                           toast.error((error as Error).message);
                         },
@@ -1879,6 +1908,8 @@ function PaymentPanel({
                           );
                         },
                         onError: (error) => {
+                          // 4xx 确定拒绝换键；超时/5xx/429 不换，同键重放（D8）
+                          if (shouldRotateIdempotencyKey(error)) rotateCorrectKey();
                           setFormError((error as Error).message);
                           toast.error((error as Error).message);
                         },

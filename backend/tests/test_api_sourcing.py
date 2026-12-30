@@ -690,6 +690,49 @@ async def test_non_lowest_award_requires_and_persists_a_reason(world: World) -> 
     assert "selection_reason" not in requester_event["payload"]
 
 
+async def test_requester_compare_trims_reason_and_attachment(world: World) -> None:
+    """口径①补漏（2026-12-22）：申请人可见的**成交行**不外发定标理由与附件入口。
+
+    比价表对申请人只留成交供应商与成交价；`selection_reason` 与
+    `attachment_id`（报价单原件入口）随成交行一起置空 ——
+    商业角色（采购）仍看完整字段。
+    """
+    request = await _drive_to_sourcing(world.requester, world, 50_000)
+    supplier_a = await world.add_supplier("甲")
+    supplier_b = await world.add_supplier("乙")
+    assert (
+        await _quote(world.procurement, request["id"], supplier_a["id"], 40_000)
+    ).status_code == 201
+    assert (
+        await _quote(world.procurement, request["id"], supplier_b["id"], 45_000)
+    ).status_code == 201
+
+    awarded = await _award(
+        world.procurement,
+        request["id"],
+        supplier_a["id"],
+        request["version"],
+        selection_reason="价格最低且交期可控",
+    )
+    assert awarded.status_code == 200, awarded.text
+
+    compare = await world.requester.get(f"/api/v1/requests/{request['id']}/quotations")
+    assert compare.status_code == 200, compare.text
+    rows = compare.json()["quotations"]
+    assert len(rows) == 1, "申请人只看到成交那一行"
+    assert rows[0]["status"] == QUOTE_SELECTED
+    assert rows[0]["supplier_id"] == supplier_a["id"]
+    assert rows[0]["amount_fen"] == 40_000
+    assert rows[0]["selection_reason"] is None, "定标理由是比价底牌"
+    assert rows[0]["attachment_id"] is None, "报价附件入口是比价底牌"
+
+    full = await world.procurement.get(f"/api/v1/requests/{request['id']}/quotations")
+    assert full.status_code == 200, full.text
+    selected = [row for row in full.json()["quotations"] if row["status"] == QUOTE_SELECTED]
+    assert len(selected) == 1
+    assert selected[0]["selection_reason"] == "价格最低且交期可控"
+
+
 async def test_award_rejects_a_supplier_that_did_not_quote(world: World) -> None:
     """定标给一家**没参与报价**的供应商 → 422（不是 500、也不是默默成交）。"""
     request = await _drive_to_sourcing(world.requester, world, 50_000)

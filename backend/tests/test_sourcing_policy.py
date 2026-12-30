@@ -26,6 +26,7 @@ from app.domain.sourcing_policy import (
     QuotationFacts,
     award_plan,
     check_awardable,
+    count_counted_quotations,
     deal_unit_price_fen,
     expired_ids,
     is_effective,
@@ -308,3 +309,11 @@ def test_non_lowest_quote_requires_a_selection_reason() -> None:
 def test_usable_supplier_ids_filters_the_unusable() -> None:
     quotes = [quote("s1", 1), quote("s2", 1, usable=False)]
     assert usable_supplier_ids(quotes) == {"s1"}
+
+
+def test_count_counted_quotations_excludes_superseded() -> None:
+    """报价家数不算 SUPERSEDED（2B.4 / #28）：更正后同一家挂两行只算一家。"""
+    statuses = ["SUBMITTED", "SUPERSEDED", "EXPIRED", "NOT_SELECTED", "SELECTED"]
+    assert count_counted_quotations(statuses) == 4
+    assert count_counted_quotations(["SUPERSEDED", "SUPERSEDED"]) == 0
+    assert count_counted_quotations([]) == 0

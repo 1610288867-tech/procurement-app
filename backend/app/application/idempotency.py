@@ -45,7 +45,7 @@ from typing import Any, TypeVar
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.errors import ConflictError
+from app.errors import BusinessError, ConflictError
 from app.infrastructure.records.purchase import IdempotencyRecord
 from app.infrastructure.repositories.idempotency_repo import (
     STATUS_COMPLETED,
@@ -213,8 +213,14 @@ class IdempotencyCoordinator:
     def _decide(record: Any, fingerprint: str) -> IdempotentResult:
         """拿到已存在的那一行之后怎么办。"""
         if record.payload_hash != fingerprint:
-            raise ConflictError(
-                "同一个 Idempotency-Key 被用于不同的请求内容，请换一把新的键"
+            # 2B.6（#23，2026-12-22）：给这个 409 一个**可区分的码** ——
+            # 它不是"数据被别人改了"（不用刷页面拿新版本），
+            # 是"这把键配这份载荷"对不上（客户端该换键，见 D8）。
+            # 前端的全局 409 处理只认 CONFLICT，跳过本码。
+            raise BusinessError(
+                "同一个 Idempotency-Key 被用于不同的请求内容，请换一把新的键",
+                status_code=409,
+                code="IDEMPOTENCY_KEY_MISMATCH",
             )
         if record.status == STATUS_IN_PROGRESS:
             raise ConflictError("该请求正在处理中，请稍后重试")

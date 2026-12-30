@@ -10,6 +10,7 @@ from typing import Any
 
 from app.domain.org import descendant_ids, parent_map
 from app.domain.permissions import resolve_request_scope, sees_commercial_details
+from app.domain.sourcing_policy import count_counted_quotations
 from app.domain.tracking import amount_summary, derive_tracking_stages, match_summary
 from app.errors import NotFoundError
 from app.infrastructure.repositories.catalog_repo import CatalogRepository
@@ -60,7 +61,10 @@ class TrackingCoordinator:
             flow_status=(flow or {}).get('status'),
             steps=[],
             tasks=tasks,
-            quotation_count=len(quotations),
+            # 家数不算 SUPERSEDED（更正报价后的历史行）——2B.4 / #28，口径在领域层
+            quotation_count=count_counted_quotations(
+                str(q.get("status") or "") for q in quotations
+            ),
             order_status=(order or {}).get('status'),
             receipt_status=(receipt or {}).get('status'),
             invoice_statuses=[str(i.get('status') or '') for i in invoices],

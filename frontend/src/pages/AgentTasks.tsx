@@ -70,6 +70,32 @@ const EVENT_STATUS: Record<string, { label: string; tone: "neutral" | "success" 
   FAILED: { label: "失败", tone: "danger" },
 };
 
+/** 这些状态还会自己变化：RUNNING/QUEUED 由 worker 推进，
+ *  CANCELLING 要等 worker 确认取消 —— 有它们在列表里就继续轮询（2B.8 / #29）。
+ *  之前漏了 CANCELLING：点了「取消」之后列表停在"取消中"永不变成"已取消"，
+ *  用户只能手动刷新才能看到结果。 */
+export function agentTaskNeedsPolling(
+  tasks: ReadonlyArray<{ status: string }> | undefined,
+): boolean {
+  return (
+    tasks?.some(
+      (task) =>
+        task.status === "RUNNING" ||
+        task.status === "QUEUED" ||
+        task.status === "CANCELLING",
+    ) ?? false
+  );
+}
+
+/** 尝试次数的统一口径（2B.8 / #29）：
+ *  `attempts` 是**已经失败重试了几次**（0 = 从没重试过）。
+ *  从没跑过（QUEUED 且 0）就说"等待执行"，不编造"第 1 次尝试"；
+ *  其余显示"第 N 次尝试"，N = attempts + 1（正在进行的这次也算一次）。 */
+export function agentTaskAttemptsLabel(task: { status: string; attempts: number }): string {
+  if (task.status === "QUEUED" && task.attempts === 0) return "等待执行";
+  return `第 ${task.attempts + 1} 次尝试`;
+}
+
 export default function AgentTasks() {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
@@ -78,9 +104,7 @@ export default function AgentTasks() {
     queryKey: ["agent-tasks"],
     queryFn: () => request<{ items: AgentTask[]; total: number }>("/api/v1/agent-tasks?limit=50"),
     refetchInterval: (query) =>
-      query.state.data?.items.some((task) => task.status === "RUNNING" || task.status === "QUEUED")
-        ? 3_000
-        : false,
+      agentTaskNeedsPolling(query.state.data?.items) ? 3_000 : false,
   });
   const nextNotificationSeq = useRef(0);
   const [notifications, setNotifications] = useState<AgentTaskNotification[]>([]);
@@ -275,7 +299,7 @@ export default function AgentTasks() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-ink">{task.title}</p>
                     <p className="mt-1 text-xs text-muted">
-                      {formatDateTime(task.created_at)} · 第 {task.attempts + 1} 次尝试
+                      {formatDateTime(task.created_at)} · {agentTaskAttemptsLabel(task)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">

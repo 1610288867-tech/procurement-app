@@ -228,6 +228,15 @@ class UserRepositoryPort(Protocol):
 
     async def roles_of(self, user_id: Any) -> Sequence[str]: ...
 
+    async def find_by_role(
+        self,
+        role: str,
+        *,
+        department_ids: Collection[Any] | None = None,
+    ) -> Sequence[UserView]:
+        """按角色找启用的账号（D5 待办守卫算"唯一候选人"用，2026-12-22）。"""
+        ...
+
     async def create_user(
         self,
         *,
@@ -260,6 +269,14 @@ class UserRepositoryPort(Protocol):
     async def set_full_name(self, user_id: Any, full_name: str) -> None: ...
 
     async def replace_roles(self, user_id: Any, roles: Sequence[str]) -> None: ...
+
+    async def lock_active_admins(self) -> None:
+        """锁住全部活跃 ADMIN 行（"最后一个管理员"判定的并发前提，2026-12-22）。"""
+        ...
+
+    async def count_active_admins(self, *, exclude_user_id: Any = None) -> int:
+        """当前活跃 ADMIN 数；`exclude_user_id` 排除本次改动的账号。"""
+        ...
 
 
 # ---------------------------------------------------------------- 采购申请（M5）
@@ -346,6 +363,10 @@ class AttachmentRepositoryPort(Protocol):
     ) -> AttachmentView: ...
 
     async def get(self, attachment_id: Any) -> AttachmentView | None: ...
+
+    async def get_including_deleted(self, attachment_id: Any) -> AttachmentView | None:
+        """含已软删的取数（2A.14 管理员只读下载，2026-12-22）。"""
+        ...
 
     async def list_for_request(self, request_id: Any) -> Sequence[AttachmentView]: ...
 
@@ -784,6 +805,10 @@ class ApprovalRepositoryPort(Protocol):
     async def list_tasks(
         self, *, flow_id: Any | None = None, request_id: Any | None = None
     ) -> Sequence[ApprovalTaskView]: ...
+
+    async def list_pending_step_tasks(self) -> Sequence[tuple[ApprovalTaskView, Any]]:
+        """全部「当前级且 PENDING」的任务及其申请部门（D5 待办守卫，2026-12-22）。"""
+        ...
 
     async def step_tasks(
         self, *, flow_id: Any, step_order: int

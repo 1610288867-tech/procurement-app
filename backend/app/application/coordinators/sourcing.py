@@ -29,10 +29,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
+from app.application.coordinators.purchase_core import require_no_pending_termination
 from app.application.idempotency import IdempotencyCoordinator
 from app.application.ports import (
     CatalogRepositoryPort,
@@ -105,6 +107,29 @@ def _quotation_payload(row: Any, supplier_name: str) -> dict[str, Any]:
         "created_by": str(row.created_by),
         "created_at": row.created_at.isoformat(),
     }
+
+
+def _requester_quotation_view(row: Any) -> Any:
+    """成交行对**非商业角色**的裁剪视图（口径①，2026-12-22 补漏）。
+
+    口径①保留"成交供应商与成交价"，但**定标理由**（为什么选中这家）
+    与 **attachment_id**（报价单原件的入口）是比价底牌，不随成交行外发。
+    返回只读视图而不是改 ORM 对象：payload/列被改脏会写回库。
+    定标理由判据与领域层一致：`selection_reason` 只进商业角色的响应。
+    """
+    return SimpleNamespace(
+        id=row.id,
+        request_id=row.request_id,
+        supplier_id=row.supplier_id,
+        amount=row.amount,
+        currency=row.currency,
+        status=row.status,
+        selection_reason=None,
+        valid_until=row.valid_until,
+        attachment_id=None,
+        created_by=row.created_by,
+        created_at=row.created_at,
+    )
 
 
 def build_sourcing_coordinator(
@@ -238,7 +263,7 @@ class SourcingCoordinator:
     # ------------------------------------------------------------------ 比价表
 
     async def quotations_ready(
-        self, request_id: uuid.UUID
+        self, request_id: uuid.UUID, *, commit: bool = True
     ) -> tuple[list[QuotationView], list[QuotationFacts]]:
         """**唯一**该被用来"按状态数报价"的读法：先惰性结算，再读。
 
@@ -256,9 +281,16 @@ class SourcingCoordinator:
         这样"忘了结算"这件事从"每处都要记得"变成"根本绕不过去"。
         数据量上来之后，这里的惰性结算可以换成"写入时算过期"或物化视图，
         **但那个唯一入口不用变** —— 这正是把它单独拎出来的意义。
+
+        ============================ `commit` 什么时候关 ============================
+        2B.1（审查 #25，2026-12-22）：`award` 持主单行锁期间调用本方法，
+        这里若提前 `commit()` 会**释放那把锁** —— 并发定标/终止确认在锁上的
+        串行化就失效了。持锁调用方传 `commit=False`，让结算随定标主事务
+        一起提交（定标失败整体回滚也无妨：判定只认时间，下次读会重新结算）。
+        独立的列表读取保持默认 `commit=True` 不变。
         """
         settled = await self._quotations.expire_overdue(request_id)
-        if settled:
+        if settled and commit:
             # 只在真的改了行时提交：没改动就不必多一次事务往返。
             # ⚠️ 不提交的话请求结束会回滚，结算被丢掉 —— 那是静默失效
             # （界面上永远看不到 EXPIRED，而判定又是对的）。
@@ -285,7 +317,9 @@ class SourcingCoordinator:
 
         ============================ 申请人视角（口径①，2026-12-21 拍板） ============================
         落选各家报价是比价底牌，只给**商业角色**；申请人调这个接口时只回
-        **成交（SELECTED）那一行** —— 保留"成交供应商与成交价"，其余藏起。
+        **成交（SELECTED）那一行**，且该行经 `_requester_quotation_view` 裁剪：
+        定标理由与报价附件入口一并置空（2026-12-22 补漏——原先整行原样外发，
+        申请人能从成交行读到"为什么选它"和报价单原件 id）。
         "还差几家"的定标说明对申请人没有意义，一并置空。
         """
         request = await self._require_visible_request(
@@ -296,7 +330,11 @@ class SourcingCoordinator:
         )
         rows, facts = await self.quotations_ready(request_id)
         if not sees_commercial_details(roles):
-            visible = [row for row in rows if row.status == QUOTE_SELECTED]
+            visible = [
+                _requester_quotation_view(row)
+                for row in rows
+                if row.status == QUOTE_SELECTED
+            ]
             names = {
                 str(row.id): await self._supplier_name(row.supplier_id) for row in visible
             }
@@ -358,6 +396,10 @@ class SourcingCoordinator:
             raise ConflictError(
                 f"这张单子现在是 {request.status}，只有询价中（SOURCING）的申请可以登记报价"
             )
+        # D1（2026-12-22 拍板）：挂起中的终止冻结询价 —— 锁后判定，与状态闸同形状
+        await require_no_pending_termination(
+            self._events, request_id, action="登记报价"
+        )
         if amount_fen <= 0:
             raise BusinessError("报价金额必须大于 0", status_code=422, code="QUOTATION_AMOUNT_INVALID")
 
@@ -457,6 +499,10 @@ class SourcingCoordinator:
                 f"这张单子现在是 {request.status}，"
                 "只有询价中（SOURCING）的申请可以更正报价"
             )
+        # D1（2026-12-22 拍板）：挂起中的终止冻结更正报价（同一把锁后判定）
+        await require_no_pending_termination(
+            self._events, request_id, action="更正报价"
+        )
         target = await self._quotations.get(quotation_id)
         if target is None or target.request_id != request_id:
             raise NotFoundError(f"报价不存在：{quotation_id}")
@@ -573,10 +619,18 @@ class SourcingCoordinator:
                 f"这张单子现在是 {request.status}，不能定标"
                 "（只有询价中的申请可以定标；已定标的单子会一直停在 AWARDED）"
             )
+        # D1（2026-12-22 拍板）：挂起中的终止冻结定标 —— 终止确认与定标共用
+        # 同一把主单锁，先到者胜：终止先发起（已挂意愿）则定标进不来，
+        # 定标先提交则终止确认在锁上等、拿到锁后状态已 AWARDED 仍可确认。
+        await require_no_pending_termination(
+            self._events, request_id, action="定标"
+        )
 
         # ① 先惰性结算再读（**唯一入口** `quotations_ready`）：
-        #    这样"判定用的家数"与"界面上看到的家数"是同一份事实
-        rows, facts = await self.quotations_ready(request_id)
+        #    这样"判定用的家数"与"界面上看到的家数"是同一份事实。
+        #    commit=False（2B.1 / #25）：此刻手里还握着主单行锁，
+        #    这里提前提交会把锁放掉 —— 结算并入 ④⑥ 之后的那次统一提交。
+        rows, facts = await self.quotations_ready(request_id, commit=False)
 
         # ② 纯函数判定：返回**问题列表**，原样进 422 的 message
         problems = check_awardable(

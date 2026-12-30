@@ -666,13 +666,25 @@ async def test_invoice_registration_is_idempotent(world: World) -> None:
     driven = await _drive_to_received(world)
     request_id = driven["request_id"]
     key = uuid.uuid4().hex
+    # 重放必须携带第一次请求时的同一 version（2B.2 / #26 将 expected_version 纳入载荷哈希）
+    version = await _current_version(request_id)
 
     first = await _add_invoice(
-        world, request_id, invoice_no="INV-REPLAY", amount_fen=ORDER_AMOUNT_FEN, key=key
+        world,
+        request_id,
+        invoice_no="INV-REPLAY",
+        amount_fen=ORDER_AMOUNT_FEN,
+        version=version,
+        key=key,
     )
     assert first.status_code == 201, first.text
     replay = await _add_invoice(
-        world, request_id, invoice_no="INV-REPLAY", amount_fen=ORDER_AMOUNT_FEN, key=key
+        world,
+        request_id,
+        invoice_no="INV-REPLAY",
+        amount_fen=ORDER_AMOUNT_FEN,
+        version=version,
+        key=key,
     )
     assert replay.status_code == 201, replay.text
     assert replay.json() == first.json()
